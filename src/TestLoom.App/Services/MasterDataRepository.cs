@@ -37,7 +37,7 @@ public class MasterDataRepository<T> where T : MasterEntity
     private readonly Predicate<T>? _preserveWhenOmitted;
     private readonly bool _fileExistedAtConstruction;
     private int _successfulWriteSinceConstruction;
-    private (DateTime Mtime, byte[] Json)? _cache;
+    private (DateTime Mtime, long Length, byte[] Json)? _cache;
     private readonly object _gate = new();
     private readonly ConditionalWeakTable<List<T>, LoadedListState> _loadedLists = new();
     private readonly ConditionalWeakTable<T, LoadedEntityState> _loadedEntities = new();
@@ -108,8 +108,12 @@ public class MasterDataRepository<T> where T : MasterEntity
             return TrackLoadedList(new List<T>(), fileExisted: false, sourceBytes: null);
         }
 
+        // Chiave della cache: data di modifica E dimensione. Una scrittura di un'altra istanza/postazione nello stesso
+        // tick di timestamp del filesystem non cambia la data ma quasi sempre la dimensione: con la sola data si
+        // restituiva una lettura obsoleta del file appena riscritto.
         DateTime mtime;
-        try { mtime = File.GetLastWriteTimeUtc(_path); }
+        long length;
+        try { var fi = new FileInfo(_path); mtime = fi.LastWriteTimeUtc; length = fi.Length; }
         catch (Exception ex)
         {
             lock (_gate) _cache = null;
@@ -119,7 +123,7 @@ public class MasterDataRepository<T> where T : MasterEntity
         byte[] json;
         lock (_gate)
         {
-            if (_cache is not { } cached || cached.Mtime != mtime)
+            if (_cache is not { } cached || cached.Mtime != mtime || cached.Length != length)
             {
                 byte[] bytes;
                 try { bytes = JsonIo.ReadAllBytesShared(_path); }
@@ -128,7 +132,7 @@ public class MasterDataRepository<T> where T : MasterEntity
                     _cache = null;
                     throw new MasterDataReadException(_path, "Il file master esiste ma non e leggibile.", ex);
                 }
-                cached = (mtime, bytes);
+                cached = (mtime, length, bytes);
                 _cache = cached;
             }
             json = cached.Json;

@@ -523,6 +523,24 @@
                         </StackPanel>
                     </Border>
 
+                    <Border Classes="Card" IsVisible="{Binding HaRevisioniConcorrenti}" AutomationProperties.AutomationId="RevConcorrenti_Card">
+                        <StackPanel Spacing="10">
+                            <TextBlock Text="{Binding Source={x:Static services:LocalizationService.Instance}, Path=Lingua, Converter={x:Static services:TraduciConverter.Instance}, ConverterParameter=RevConcorrentiTitolo}" Classes="SectionTitle" />
+                            <ItemsControl ItemsSource="{Binding TestConRevisioniConcorrenti}">
+                                <ItemsControl.ItemTemplate>
+                                    <DataTemplate x:DataType="vm:RevisioniConcorrentiRiga">
+                                        <Grid ColumnDefinitions="*,Auto" ColumnSpacing="10" Margin="0,3">
+                                            <TextBlock Text="{Binding Riepilogo}" TextWrapping="Wrap" VerticalAlignment="Center" />
+                                            <Button Grid.Column="1" Content="{Binding Source={x:Static services:LocalizationService.Instance}, Path=Lingua, Converter={x:Static services:TraduciConverter.Instance}, ConverterParameter=RevConcorrentiUnisciBtn}" Classes="Secondary" VerticalAlignment="Center"
+                                                    Command="{Binding #Root.((vm:ImpostazioniViewModel)DataContext).UnisciRevisioniCommand}"
+                                                    CommandParameter="{Binding}" />
+                                        </Grid>
+                                    </DataTemplate>
+                                </ItemsControl.ItemTemplate>
+                            </ItemsControl>
+                        </StackPanel>
+                    </Border>
+
                     <Border Classes="Card" AutomationProperties.AutomationId="ConflittoCopia_Card">
                         <StackPanel Spacing="10">
                             <Grid ColumnDefinitions="*,Auto">
@@ -654,6 +672,23 @@
 
                     <Border Classes="Card">
                         <StackPanel Spacing="8">
+                            <TextBlock Text="{Binding Source={x:Static services:LocalizationService.Instance}, Path=Lingua, Converter={x:Static services:TraduciConverter.Instance}, ConverterParameter=PolarionCopieTitolo}" Classes="SectionTitle" />
+                            <TextBlock Text="{Binding Source={x:Static services:LocalizationService.Instance}, Path=Lingua, Converter={x:Static services:TraduciConverter.Instance}, ConverterParameter=PolarionCopieDescrizione}" Classes="Muted" TextWrapping="Wrap" />
+                            <StackPanel Orientation="Horizontal" Spacing="10">
+                                <Button Content="{Binding Source={x:Static services:LocalizationService.Instance}, Path=Lingua, Converter={x:Static services:TraduciConverter.Instance}, ConverterParameter=PolarionCopieEsegui}" Classes="Secondary" HorizontalAlignment="Left" Command="{Binding PulisciCopiePolarionCommand}" AutomationProperties.AutomationId="Impostazioni_Ticketing_PulisciCopie_Button" IsEnabled="{Binding PuoPulireCopiePolarion}" />
+                                <ProgressBar Width="120" IsIndeterminate="True" IsVisible="{Binding PuliziaCopiePolarionInCorso}" />
+                            </StackPanel>
+                            <TextBlock Text="{Binding Source={x:Static services:LocalizationService.Instance}, Path=Lingua, Converter={x:Static services:TraduciConverter.Instance}, ConverterParameter=NcDuplicateTitolo}" Classes="SectionTitle" Margin="0,8,0,0" />
+                            <TextBlock Text="{Binding Source={x:Static services:LocalizationService.Instance}, Path=Lingua, Converter={x:Static services:TraduciConverter.Instance}, ConverterParameter=NcDuplicateDescrizione}" Classes="Muted" TextWrapping="Wrap" />
+                            <StackPanel Orientation="Horizontal" Spacing="10">
+                                <Button Content="{Binding Source={x:Static services:LocalizationService.Instance}, Path=Lingua, Converter={x:Static services:TraduciConverter.Instance}, ConverterParameter=NcDuplicateEsegui}" Classes="Secondary" HorizontalAlignment="Left" Command="{Binding RinumeraNcDuplicateCommand}" AutomationProperties.AutomationId="Impostazioni_Nc_Rinumera_Button" IsEnabled="{Binding PuoRinumerareNcDuplicate}" />
+                                <ProgressBar Width="120" IsIndeterminate="True" IsVisible="{Binding RinumerazioneNcInCorso}" />
+                            </StackPanel>
+                        </StackPanel>
+                    </Border>
+
+                    <Border Classes="Card">
+                        <StackPanel Spacing="8">
                             <TextBlock Text="{Binding Source={x:Static services:LocalizationService.Instance}, Path=Lingua, Converter={x:Static services:TraduciConverter.Instance}, ConverterParameter=BackupDatiTitolo}" Classes="SectionTitle" />
                             <TextBlock Text="{Binding Source={x:Static services:LocalizationService.Instance}, Path=Lingua, Converter={x:Static services:TraduciConverter.Instance}, ConverterParameter=SnapshotZipTesto}" Classes="Muted" TextWrapping="Wrap" />
                             <TextBlock Text="{Binding Source={x:Static services:LocalizationService.Instance}, Path=Lingua, Converter={x:Static services:TraduciConverter.Instance}, ConverterParameter=RetentionAutomaticaTesto}" Classes="Muted" TextWrapping="Wrap" />
@@ -692,6 +727,8 @@
                             <StackPanel Orientation="Horizontal" Spacing="10">
                                 <Button Content="{Binding Source={x:Static services:LocalizationService.Instance}, Path=Lingua, Converter={x:Static services:TraduciConverter.Instance}, ConverterParameter=ApriCartellaAllegatiBtn}" Classes="Secondary" Command="{Binding ApriCartellaAllegatiCommand}" />
                                 <Button Content="{Binding Source={x:Static services:LocalizationService.Instance}, Path=Lingua, Converter={x:Static services:TraduciConverter.Instance}, ConverterParameter=LiberaSpazioAllegatiBtn}" Classes="Secondary" Command="{Binding LiberaSpazioAllegatiCommand}" IsVisible="{Binding MostraAzioniCloudFiles}" />
+                                <Button Content="{Binding Source={x:Static services:LocalizationService.Instance}, Path=Lingua, Converter={x:Static services:TraduciConverter.Instance}, ConverterParameter=RigeneraIndiceAllegatiBtn}" Classes="Secondary" Command="{Binding RigeneraIndiceAllegatiCommand}" IsEnabled="{Binding !RigenerazioneIndiceAllegatiInCorso}"
+                                        ToolTip.Tip="{Binding Source={x:Static services:LocalizationService.Instance}, Path=Lingua, Converter={x:Static services:TraduciConverter.Instance}, ConverterParameter=RigeneraIndiceAllegatiTooltip}" AutomationProperties.AutomationId="Impostazioni_Allegati_RigeneraIndice_Button" />
                             </StackPanel>
                         </StackPanel>
                     </Border>

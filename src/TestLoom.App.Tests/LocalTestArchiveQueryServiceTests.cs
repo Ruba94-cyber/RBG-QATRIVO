@@ -458,9 +458,9 @@ public sealed class LocalTestArchiveQueryServiceTests : IDisposable
     {
         var store = new LocalTestIndexStore(_root, _local);
         var now = DateTime.UtcNow;
-        var standard = new Requisito { Id = "REQ-STD", ApplicabileBanco = true, ApplicabileVeicolo = true };
-        var untested = new Requisito { Id = "REQ-EMPTY", ApplicabileBanco = true, ApplicabileVeicolo = true };
-        var extra = new Requisito { Id = "REQ-Extra", ApplicabileBanco = true, ApplicabileVeicolo = true };
+        var standard = new Requisito { Id = "REQ-STD" };
+        var untested = new Requisito { Id = "REQ-EMPTY" };
+        var extra = new Requisito { Id = "REQ-Extra" };
         RequisitoApplicabilita.ImpostaTipo(extra, TipoRequisito.Extra);
         RequisitoApplicabilita.ImpostaSottoveicoli(extra, ["Dalia", "Alpha"]);
 
@@ -493,9 +493,9 @@ public sealed class LocalTestArchiveQueryServiceTests : IDisposable
             store.Upsert(Path.Combine(_root, tc.Id + ".json"), tc.UltimaModifica, 100, tc);
 
         var requisiti = new List<Requisito> { standard, extra, untested };
-        var expected = CoverageService.PerRequisito(requisiti, tests, soloBanco: false, soloVeicolo: false);
+        var expected = CoverageService.PerRequisito(requisiti, tests);
         var actual = new LocalTestArchiveQueryService(store.DatabasePath)
-            .GetRequirementCoverage(requisiti, soloBanco: false, soloVeicolo: false);
+            .GetRequirementCoverage(requisiti);
 
         Assert.Equal(expected.Conformi, actual.Conformi);
         Assert.Equal(expected.ConformiConDeviazioni, actual.ConformiConDeviazioni);
@@ -534,8 +534,8 @@ public sealed class LocalTestArchiveQueryServiceTests : IDisposable
     {
         var store = new LocalTestIndexStore(_root, _local);
         var now = DateTime.UtcNow;
-        var standard = new Requisito { Id = "REQ-STD-ONLY", ApplicabileBanco = true, ApplicabileVeicolo = true };
-        var untested = new Requisito { Id = "REQ-UNTESTED", ApplicabileBanco = true, ApplicabileVeicolo = true };
+        var standard = new Requisito { Id = "REQ-STD-ONLY" };
+        var untested = new Requisito { Id = "REQ-UNTESTED" };
         var test = NewTest(1, now);
         test.RequisitoId = [standard.Id];
         test.Esecuzioni = [new Esecuzione { Data = now, Esito = Esito.Conforme }];
@@ -547,7 +547,7 @@ public sealed class LocalTestArchiveQueryServiceTests : IDisposable
         var requisiti = new List<Requisito> { standard, untested };
 
         var actual = service.GetRequirementCoverage(requisiti);
-        var expected = CoverageService.PerRequisito(requisiti, [test], soloBanco: false, soloVeicolo: false);
+        var expected = CoverageService.PerRequisito(requisiti, [test]);
 
         Assert.Equal(0, d4dReads);
         Assert.Equal(expected.Conformi, actual.Conformi);
@@ -559,8 +559,8 @@ public sealed class LocalTestArchiveQueryServiceTests : IDisposable
     public void RequirementCoverage_WithoutAnyRevision_SkipsBothRankingsAndCountsRequirementsAsUntested()
     {
         var store = new LocalTestIndexStore(_root, _local);
-        var standard = new Requisito { Id = "REQ-STD-NO-REV", ApplicabileBanco = true, ApplicabileVeicolo = true };
-        var extra = new Requisito { Id = "REQ-Extra-NO-REV", ApplicabileBanco = true, ApplicabileVeicolo = true };
+        var standard = new Requisito { Id = "REQ-STD-NO-REV" };
+        var extra = new Requisito { Id = "REQ-Extra-NO-REV" };
         RequisitoApplicabilita.ImpostaTipo(extra, TipoRequisito.Extra);
         RequisitoApplicabilita.ImpostaSottoveicoli(extra, ["Dalia", "Alpha"]);
         var test = NewTest(11, DateTime.UtcNow);
@@ -577,7 +577,7 @@ public sealed class LocalTestArchiveQueryServiceTests : IDisposable
         var requisiti = new List<Requisito> { standard, extra };
 
         var actual = service.GetRequirementCoverage(requisiti);
-        var expected = CoverageService.PerRequisito(requisiti, [test], soloBanco: false, soloVeicolo: false);
+        var expected = CoverageService.PerRequisito(requisiti, [test]);
 
         Assert.Equal(0, standardReads);
         Assert.Equal(0, d4dReads);
@@ -591,7 +591,7 @@ public sealed class LocalTestArchiveQueryServiceTests : IDisposable
     {
         var store = new LocalTestIndexStore(_root, _local);
         var now = DateTime.UtcNow;
-        var requisito = new Requisito { Id = "REQ-Extra-SNAPSHOT", ApplicabileBanco = true, ApplicabileVeicolo = true };
+        var requisito = new Requisito { Id = "REQ-Extra-SNAPSHOT" };
         RequisitoApplicabilita.ImpostaTipo(requisito, TipoRequisito.Extra);
         RequisitoApplicabilita.ImpostaSottoveicoli(requisito, ["Dalia"]);
 
@@ -712,7 +712,7 @@ public sealed class LocalTestArchiveQueryServiceTests : IDisposable
         cancellato.Eliminato = true;
         store.Upsert(Path.Combine(_root, "t4.json"), cancellato.UltimaModifica, 100, cancellato);
 
-        var requisito = new Requisito { Id = "REQ-1", ApplicabileBanco = true, ApplicabileVeicolo = true };
+        var requisito = new Requisito { Id = "REQ-1" };
         testloomConcluso.RequisitoId = [requisito.Id];
         store.Upsert(Path.Combine(_root, "t2.json"), testloomConcluso.UltimaModifica, 101, testloomConcluso);
         var requisiti = new List<Requisito> { requisito };
@@ -739,7 +739,7 @@ public sealed class LocalTestArchiveQueryServiceTests : IDisposable
 
         var expectedEcu = service.GetEcuFilterValues();
         var expectedSummary = service.GetHomeSummary("Mario");
-        var expectedCoverage = service.GetRequirementCoverage(requisiti, soloBanco: false, soloVeicolo: false);
+        var expectedCoverage = service.GetRequirementCoverage(requisiti);
         var expectedFleet = service.GetCustomFieldValues("Fleet");
         var expectedTodo = service.Query(todoQuery);
         var expectedDone = service.Query(doneQuery);
@@ -764,7 +764,7 @@ public sealed class LocalTestArchiveQueryServiceTests : IDisposable
 
     /// <summary>
     /// Addendum prestazioni 2026-09-26 (Home a 100k, rivisita): GetRequirementCoverage/GetHomeAggiornaBatch
-    /// cachano ora il bucket per (Generazione, PRAGMA data_version, requisiti, soloBanco, soloVeicolo) — stessa
+    /// cachano ora il bucket per (Generazione, PRAGMA data_version, requisiti) — stessa
     /// politica già in produzione per LocalHomeDashboardQueryService. Una rivisita a dati invariati non deve
     /// ripetere ne' il ranking standard ne' quello Extra: gli observer, entrambi già usati per verificare quante
     /// volte le query vengono davvero eseguite, devono restare a 1 dopo una seconda chiamata identica.
@@ -774,7 +774,7 @@ public sealed class LocalTestArchiveQueryServiceTests : IDisposable
     {
         var store = new LocalTestIndexStore(_root, _local);
         var now = DateTime.UtcNow;
-        var extra = new Requisito { Id = "REQ-CACHE-Extra", ApplicabileBanco = true, ApplicabileVeicolo = true };
+        var extra = new Requisito { Id = "REQ-CACHE-Extra" };
         RequisitoApplicabilita.ImpostaTipo(extra, TipoRequisito.Extra);
         RequisitoApplicabilita.ImpostaSottoveicoli(extra, ["Dalia"]);
 
@@ -872,7 +872,7 @@ public sealed class LocalTestArchiveQueryServiceTests : IDisposable
     {
         var store = new LocalTestIndexStore(_root, _local);
         var now = DateTime.UtcNow;
-        var requisito = new Requisito { Id = "REQ-CACHE-EDIT", ApplicabileBanco = true, ApplicabileVeicolo = true };
+        var requisito = new Requisito { Id = "REQ-CACHE-EDIT" };
 
         var testDalia = NewTest(1, now);
         testDalia.RequisitoId = [requisito.Id];

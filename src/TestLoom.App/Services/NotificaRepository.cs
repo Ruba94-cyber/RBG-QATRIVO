@@ -538,7 +538,7 @@ public sealed class NotificaRepository
     private void WriteCheckpointAtomic(NotificationLedgerCheckpoint checkpoint)
     {
         checkpoint.SchemaVersion = LedgerSchemaVersion;
-        Directory.CreateDirectory(_deviceDir);
+        WorkspaceRootGuard.CreateDirectoryUnderRoot(_deviceDir);
         var temp = _checkpointPath + "." + Guid.NewGuid().ToString("N") + ".tmp";
         try
         {

@@ -92,8 +92,6 @@ public sealed class PerfMasterEditorBenchmarkTests
             {
                 Id = $"REQ-BENCH-{n:D6}",
                 Testo = $"Requisito di prova {n} per il banco editor",
-                ApplicabileBanco = true,
-                ApplicabileVeicolo = true,
             });
             seme.Scrivi("veicoli", VeicoliBanco, n => new Veicolo { Nome = $"VEI-BENCH-{n:D4}", GammaNome = GammaBanco });
 

@@ -131,11 +131,12 @@ public class LocalOperationalStatisticsServiceTests
 
             var stats = new LocalOperationalStatisticsService(store.DatabasePath);
             var archive = stats.GetArchiveStatistics();
-            Assert.Equal(3, archive.OperationAttemptCount); // rev1: Y+Z = 2; rev2: solo Y = 1
+            Assert.Equal(1, archive.OperationAttemptCount); // solo l'ultima revisione: Y = 1
             Assert.Equal(2, archive.RevisionCount);
 
             var operators = stats.GetByOperator().ToDictionary(x => x.Operator);
-            Assert.Equal(2, operators["Paolo"].OperationAttemptCount);
+            // La revisione superata non porta piu' operazioni in questo indice.
+            Assert.Equal(0, operators.TryGetValue("Paolo", out var paolo) ? paolo.OperationAttemptCount : 0);
             Assert.Equal(1, operators["Collega"].OperationAttemptCount);
         }
         finally

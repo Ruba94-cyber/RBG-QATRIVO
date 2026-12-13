@@ -1,4 +1,7 @@
 using System.Collections.Concurrent;
+using System.Security.Cryptography;
+using System.Text.Json;
+using System.Text.Json.Nodes;
 using System.Text.RegularExpressions;
 using TestLoom.App.Models;
 
@@ -11,13 +14,26 @@ namespace TestLoom.App.Services;
 public sealed class PolarionSnapshotStore(DataPaths paths, bool sharedWriteAllowed = true)
 {
     internal bool SharedWriteAllowed => sharedWriteAllowed;
+    /// <summary>
+    /// A fetch that returns the same content does not rewrite the shared file: with several PCs each
+    /// rewrite is a potential OneDrive conflict copy. The shared copy is still refreshed once it is this
+    /// old, because PCs that do not fetch read their "last retrieved" time from it (obsolete badge: 24 h).
+    /// </summary>
+    internal static readonly TimeSpan SharedFreshnessWindow = TimeSpan.FromHours(12);
     private static readonly Regex KeyPattern = new("^[A-Za-z][A-Za-z0-9_]*(-[0-9]+)?$", RegexOptions.CultureInvariant);
     // Serializes read/compare/replace for this process only. OneDrive replication is not an
     // atomic multi-device compare-and-swap; later replicas must still reconcile remote forks.
     private static readonly ConcurrentDictionary<string, object> FileLocks =
         new(StringComparer.OrdinalIgnoreCase);
 
+    /// <summary>Shared snapshot, with this PC's later retrieval time when it fetched the very same content.</summary>
     public PolarionTicketSnapshot? Load(string projectId, string ticketId)
+    {
+        var shared = LoadShared(projectId, ticketId);
+        return shared is null ? null : WithLocalFreshness(shared);
+    }
+
+    private PolarionTicketSnapshot? LoadShared(string projectId, string ticketId)
     {
         var path = FilePath(projectId, ticketId);
         if (!File.Exists(path)) return null;
@@ -50,7 +66,8 @@ public sealed class PolarionSnapshotStore(DataPaths paths, bool sharedWriteAllow
         var file = FilePath(snapshot.ProjectId, snapshot.Id);
         lock (FileLocks.GetOrAdd(file, _ => new object()))
         {
-            var current = Load(snapshot.ProjectId, snapshot.Id);
+            var shared = LoadShared(snapshot.ProjectId, snapshot.Id);
+            var current = shared is null ? null : WithLocalFreshness(shared);
             if (current is not null)
             {
                 // Never overwrite a verified revision with an older revision, even if the
@@ -70,6 +87,13 @@ public sealed class PolarionSnapshotStore(DataPaths paths, bool sharedWriteAllow
                         "Conflicting TICKET status or resolution at the same Ticketing revision; cache unchanged.");
                 if (current.RetrievedAtUtc >= snapshot.RetrievedAtUtc)
                     return false;
+                var hash = ContentHash(snapshot);
+                if (snapshot.RetrievedAtUtc - shared!.RetrievedAtUtc < SharedFreshnessWindow &&
+                    hash == ContentHash(shared))
+                {
+                    SaveLocalFreshness(snapshot, hash);
+                    return true; // Accepted: the cache reflects this fetch, nothing to publish.
+                }
             }
             Directory.CreateDirectory(Path.GetDirectoryName(file)!);
             JsonIo.WriteAtomic(file, snapshot);
@@ -84,6 +108,54 @@ public sealed class PolarionSnapshotStore(DataPaths paths, bool sharedWriteAllow
         if (!sharedWriteAllowed) return;
         WorkspaceWritePolicy.EnsureCanWrite(paths, "Ticketing status history");
         new PolarionStatusHistoryService(paths).Observe(snapshot);
+    }
+
+    private sealed class Freshness
+    {
+        public string ContentHash { get; set; } = "";
+        public DateTimeOffset RetrievedAtUtc { get; set; }
+    }
+
+    private PolarionTicketSnapshot WithLocalFreshness(PolarionTicketSnapshot shared)
+    {
+        try
+        {
+            var local = JsonIo.TryRead<Freshness>(FreshnessFile(shared.ProjectId, shared.Id), out _);
+            return local is not null && local.RetrievedAtUtc > shared.RetrievedAtUtc &&
+                   local.ContentHash == ContentHash(shared)
+                ? shared with { RetrievedAtUtc = local.RetrievedAtUtc }
+                : shared;
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or ArgumentException)
+        {
+            return shared;
+        }
+    }
+
+    private void SaveLocalFreshness(PolarionTicketSnapshot snapshot, string hash)
+    {
+        try
+        {
+            var file = FreshnessFile(snapshot.ProjectId, snapshot.Id);
+            Directory.CreateDirectory(Path.GetDirectoryName(file)!);
+            JsonIo.WriteAtomic(file, new Freshness { ContentHash = hash, RetrievedAtUtc = snapshot.RetrievedAtUtc });
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            // Only a bandwidth hint: without it the next pass fetches the ticket again.
+        }
+    }
+
+    /// <summary>Local to this PC, outside the shared folder.</summary>
+    private string FreshnessFile(string projectId, string ticketId) =>
+        Path.Combine(WorkspaceLocalPaths.GetWorkspaceDirectory(paths.Root), "ticketing-freshness",
+            projectId, ticketId + ".json");
+
+    private static string ContentHash(PolarionTicketSnapshot snapshot)
+    {
+        var node = JsonSerializer.SerializeToNode(snapshot, JsonIo.CompactOptions)!.AsObject();
+        node.Remove(nameof(PolarionTicketSnapshot.RetrievedAtUtc));
+        return Convert.ToHexString(SHA256.HashData(System.Text.Encoding.UTF8.GetBytes(node.ToJsonString())));
     }
 
     private string FilePath(string projectId, string ticketId)

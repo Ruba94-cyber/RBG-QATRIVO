@@ -4,7 +4,8 @@ namespace TestLoom.App.Services;
 /// Manutenzione conservativa dello storage TestLoom. Elimina esclusivamente artefatti tecnici/effimeri:
 /// lock scaduti, notifiche oltre retention, snapshot di backup oltre retention, recovery di riparazione
 /// ridondanti e file temporanei lasciati da scritture atomiche interrotte. NON elimina mai
-/// Test/NC/CR/Segnalazioni/master data/audit/report/allegati.
+/// Test/NC/CR/Segnalazioni/master data/audit/report/allegati. Compatta inoltre lo storico TICKET di questo PC
+/// (vedi PolarionStatusHistoryService.CompactLegacyFiles), senza perdere osservazioni.
 ///
 /// I database SQLite locali sono ricostruibili e vivono fuori da OneDrive. La manutenzione standard esegue
 /// WAL checkpoint + PRAGMA optimize; VACUUM è opt-in per la pulizia manuale/aggressiva, perché richiede un
@@ -86,6 +87,19 @@ public static class StorageMaintenanceService
 
         if (Prosegui()) try { emptyTechnicalDirs = CleanupEmptyTechnicalDirectories(paths.Root); }
         catch (Exception ex) { errors++; CrashLogService.Registra("Manutenzione storage: cartelle tecniche vuote", ex); }
+
+        if (Prosegui() && !string.IsNullOrEmpty(localWorkspaceDirectory)) try
+        {
+            // Storico TICKET: i file per-ticket di QUESTO PC confluiscono in pochi file compatti; gli originali
+            // vengono spostati in un archivio locale, mai cancellati. Idempotente: senza file vecchi non fa nulla.
+            var storico = new PolarionStatusHistoryService(paths).CompactLegacyFiles(
+                PolarionLocalArchive.NewDirectory(localWorkspaceDirectory), annullamento);
+            if (storico.Compacted + storico.Skipped > 0)
+                DiagnosticTraceService.Registra("Ticketing.History",
+                    "compacted=" + storico.Compacted + " skipped=" + storico.Skipped);
+        }
+        catch (OperationCanceledException) { }
+        catch (Exception ex) { errors++; CrashLogService.Registra("Manutenzione storage: storico TICKET", ex); }
 
         if (Prosegui()) try { sqliteResult = LocalSqliteMaintenanceService.OptimizeWorkspace(localWorkspaceDirectory, vacuumLocalSqlite, ottimizzaStatisticheSqlite); }
         catch (Exception ex) { errors++; CrashLogService.Registra("Manutenzione storage: SQLite locale", ex); }

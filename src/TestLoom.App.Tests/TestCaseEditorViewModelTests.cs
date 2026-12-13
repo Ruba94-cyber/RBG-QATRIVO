@@ -168,16 +168,17 @@ public sealed class TestCaseEditorViewModelTests : IDisposable
     }
 
     [Fact]
-    public void TestRichiedeEcu_VeroSuTestNuovoSenzaEcu()
+    public void TestRichiedeEcu_FalsoAncheSuTestNuovoSenzaEcu()
     {
+        // 7.7.0 (feedback 2026-11-30, C): allegati e pacchetto Ticketing non richiedono più il componente.
         SeedDemoDataService.Genera(_dir);
         var state = TestStateFactory.Create();
         Directory.CreateDirectory(_dir); // Il bootstrap non ricrea una cartella condivisa assente.
         state.InizializzaCartella(_dir);
         var vm = new TestCaseEditorViewModel(state, testCaseId: null, tornaAllaLista: () => { }, navigaATest: _ => { });
 
-        Assert.True(vm.TestRichiedeEcu);
-        Assert.NotNull(vm.PreparaPolarionTooltip);
+        Assert.False(vm.TestRichiedeEcu);
+        Assert.Null(vm.PreparaPolarionTooltip);
 
         vm.AggiungiEcuCommand.Execute("BCM");
 
@@ -254,7 +255,7 @@ public sealed class TestCaseEditorViewModelTests : IDisposable
         Assert.Equal("BCM", vm.TestCase.Componente);
         Assert.Contains("BCM", vm.TestCase.Componente.AsEnumerable());
         Assert.Equal("Alpha 24", vm.TestCase.Veicolo);
-        Assert.Equal("Alpha 24", vm.VeicoloSelezionato);
+        Assert.Equal("", vm.VeicoloSelezionato); // selettore solo per aggiungere (feedback 2026-11-27, punto 5)
     }
 
     [Fact]
@@ -276,7 +277,8 @@ public sealed class TestCaseEditorViewModelTests : IDisposable
         Assert.Equal(template.Uid, vm.TestCase.TestTemplateUid);
         Assert.Same(vm.TemplatesDisponibili.Single(t => t.Uid == template.Uid), vm.TemplateSelezionato);
         Assert.Contains("BCM", vm.TestCase.Componente.AsEnumerable());
-        Assert.Equal("Alpha 24", vm.VeicoloSelezionato);
+        Assert.Equal(new[] { "Alpha 24" }, vm.TestCase.Veicoli);
+        Assert.Equal("", vm.VeicoloSelezionato); // selettore solo per aggiungere (feedback 2026-11-27, punto 5)
         Assert.False(vm.ModificheNonSalvate);
     }
 
@@ -305,12 +307,15 @@ public sealed class TestCaseEditorViewModelTests : IDisposable
         Assert.Contains(vm.TemplatesDisponibili, t => t.Uid == template.Uid);
         Assert.Equal(template.Uid, vm.TemplateSelezionato?.Uid);
         Assert.Contains(veicolo.Nome, vm.VeicoliDisponibili);
-        Assert.Equal(veicolo.Nome, vm.VeicoloSelezionato);
+        Assert.Equal(veicolo.Nome, vm.TestCase.Veicolo);
+        Assert.Equal("", vm.VeicoloSelezionato); // selettore solo per aggiungere (feedback 2026-11-27, punto 5)
     }
 
     [Fact]
-    public void CreaTicket_SuTestNuovoConEcu_SalvaInAutomaticoSenzaSalvataggioManuale()
+    public void CreaTicket_SuTestNuovoConEcu_CreaPacchettoSenzaScrivereIlTestSuDisco()
     {
+        // 7.7.0 (review C, M2): il pacchetto Ticketing nasce dalla fotografia in memoria; il Test arriva su disco solo
+        // con il Salva esplicito (prima un Test incompleto restava nella cartella condivisa anche annullando).
         SeedDemoDataService.Genera(_dir);
         var state = TestStateFactory.Create();
         Directory.CreateDirectory(_dir); // Il bootstrap non ricrea una cartella condivisa assente.
@@ -324,8 +329,57 @@ public sealed class TestCaseEditorViewModelTests : IDisposable
         vm.CreaTicketCommand.Execute(new RichiestaPacchettoPolarion(destinazione, new HashSet<string> { PolarionSezioni.DatiGenerali }));
 
         Assert.False(string.IsNullOrEmpty(vm.TestCase.Id));
-        Assert.NotNull(state.TestCases.GetById(vm.TestCase.Id));
+        Assert.Null(state.TestCases.GetById(vm.TestCase.Id));
         Assert.True(Directory.Exists(destinazione) && Directory.GetFiles(destinazione, "*.zip").Length > 0);
+    }
+
+    private (AppState State, TestCaseEditorViewModel Vm) CreaEditorNuovoVuoto()
+    {
+        SeedDemoDataService.Genera(_dir);
+        var state = TestStateFactory.Create();
+        Directory.CreateDirectory(_dir);
+        state.InizializzaCartella(_dir);
+        var vm = new TestCaseEditorViewModel(state, testCaseId: null, tornaAllaLista: () => { }, navigaATest: _ => { });
+        return (state, vm);
+    }
+
+    private static int FileTestSuDisco(AppState state) =>
+        Directory.EnumerateFiles(state.Paths.TestCasesDir, "testcase_*.json", SearchOption.AllDirectories).Count();
+
+    [Fact]
+    public void PreparaDatiPolarion_SuTestNuovoVuoto_NessunTestScrittoSuDisco()
+    {
+        var (state, vm) = CreaEditorNuovoVuoto();
+        var prima = FileTestSuDisco(state);
+        var destinazione = Path.Combine(_dir, "ticketing-vuoto");
+
+        vm.CreaTicketCommand.Execute(new RichiestaPacchettoPolarion(destinazione, new HashSet<string> { PolarionSezioni.DatiGenerali }));
+
+        Assert.Equal(prima, FileTestSuDisco(state));
+        Assert.Null(state.TestCases.GetById(vm.TestCase.Id));
+        Assert.True(Directory.GetFiles(destinazione, "*.zip").Length > 0);
+    }
+
+    [Fact]
+    public async Task AggiungiAllegatoECollegaFile_SuTestNuovoVuoto_NessunTestScrittoSuDisco()
+    {
+        var (state, vm) = CreaEditorNuovoVuoto();
+        var prima = FileTestSuDisco(state);
+        var sorgente = Path.Combine(_dir, "evidenza-bozza.txt");
+        File.WriteAllText(sorgente, "evidenza");
+        var sorgente2 = Path.Combine(_dir, "file-campo.txt");
+        File.WriteAllText(sorgente2, "campo");
+        var campo = new CampoStrumentoValore(new Dictionary<string, string>(), "UnitLogger",
+            new DefinizioneCampoStrumento { Nome = "Trace", Tipo = TipoCampoStrumento.Testo });
+
+        await vm.AggiungiAllegatoCommand.ExecuteAsync(sorgente);
+        await vm.CollegaFileCampoStrumento(campo, sorgente2);
+
+        Assert.Empty(vm.ErroriValidazione);
+        Assert.Equal(2, vm.TestCase.Allegati.Count);
+        Assert.Equal("file-campo.txt", campo.Valore);
+        Assert.Equal(prima, FileTestSuDisco(state));
+        Assert.Null(state.TestCases.GetById(vm.TestCase.Id));
     }
 
     [Fact]

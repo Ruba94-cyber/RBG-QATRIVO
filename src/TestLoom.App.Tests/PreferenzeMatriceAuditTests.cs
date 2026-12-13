@@ -94,7 +94,7 @@ public sealed class PreferenzeMatriceAuditTests
     {
         Assert.Equal(Componente, PreferenzeMatriceAudit.Deserializza("{non json").OrdineVisibile(Componente));
         var r = PreferenzeMatriceAudit.Deserializza(
-            "{\"Versione\":1,\"LarghezzaRequisito\":9999,\"LarghezzeEcu\":{\"componente01\":1,\"\":50},\"OrdineEcu\":[\"\",\"componente02\",\"componente02\"],\"AltezzeRighe\":{\"A\":5000}}");
+            "{\"Versione\":1,\"LarghezzaRequisito\":9999,\"LarghezzeEcu\":{\"componente01\":1,\"\":50},\"OrdineEcu\":[\"\",\"Componente02\",\"componente02\"],\"AltezzeRighe\":{\"A\":5000}}");
         Assert.Equal(PreferenzeMatriceAudit.LarghezzaRequisitoMassima, r.LarghezzaRequisito);
         Assert.Equal(PreferenzeMatriceAudit.LarghezzaEcuMinima, r.LarghezzeEcu["Componente01"]);
         Assert.Single(r.LarghezzeEcu);

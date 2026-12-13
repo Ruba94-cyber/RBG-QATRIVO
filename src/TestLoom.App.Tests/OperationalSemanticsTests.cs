@@ -8,7 +8,7 @@ namespace TestLoom.App.Tests;
 /// oggi), ma la regola di conteggio che implementa è già definita e deve restare corretta prima che qualcosa
 /// la usi. Blinda qui il contratto: un'operazione mai eseguita vale 0, un'operazione ambigua (nessuna componente
 /// dichiarata su un Test multi-componente) vale 0 e non inventa un tentativo, e il contatore cresce di una unità per
-/// ogni componente realmente coinvolta a ogni revisione che contiene un'esecuzione o una ripetizione reale.
+/// operazione (anche su più componente) a ogni revisione che contiene un'esecuzione o una ripetizione reale.
 /// </summary>
 public sealed class OperationalSemanticsTests
 {
@@ -52,13 +52,13 @@ public sealed class OperationalSemanticsTests
     }
 
     [Fact]
-    public void CondizioneSuDueEcu_ContaDueUnita()
+    public void CondizioneSuDueEcu_ContaUnaSolaUnita()
     {
         var testCase = TestCaseCon(componente: new[] { "BCM", "ECM" });
         testCase.Esecuzioni.Add(EsecuzioneCon(CondizioneCon(new[] { "BCM", "ECM" })));
 
-        Assert.Equal(2, OperationalSemantics.CountAttemptUnits(testCase));
-        Assert.Equal(2, OperationalSemantics.CountEffectiveUnits(testCase));
+        Assert.Equal(1, OperationalSemantics.CountAttemptUnits(testCase));
+        Assert.Equal(1, OperationalSemantics.CountEffectiveUnits(testCase));
     }
 
     [Fact]

@@ -37,11 +37,13 @@ public sealed class TempoExportParitaTests : IDisposable
             CampiY = [DimensioniMatrice.Funzionalita],
             ModalitaCella = ModalitaCellaMatrice.TempoTotale,
             BaseTempo = BaseTempoMatrice.TutteLeEsecuzioni,
+            // Dal 2026-11-30 il riepilogo "Totale: ..." compare solo con la percentuale per riga/colonna attiva (opt-in).
+            PercentualeRighe = true,
         };
         var vista = ReportMatriceService.Genera(state.TestCases.GetAll(), configurazione, state.Master.Veicoli.Load(),
             state.Master.Funzionalita.Load(), state.Master.TestTemplate.Load());
         var cella = vista.Righe.Single(r => r.Riga == "Lettura guasto").Celle.Single(c => c.Colonna == "BCM");
-        Assert.Equal("30 min · 2/2", cella.TestoVisualizzato);
+        Assert.Equal("10 min · 1/1", cella.TestoVisualizzato); // solo l'ultima revisione
 
         var bytes = ReportService.GeneraExcel(new ReportFilter(), state, "Op", configurazione);
         using var stream = new MemoryStream(bytes);

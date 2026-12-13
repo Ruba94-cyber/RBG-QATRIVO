@@ -41,7 +41,7 @@ public sealed class MasterWuReportCoverageAuditUiTests : UiTestBase
         });
         state.Master.Requisiti.Save(new List<Requisito>
         {
-            new() { Id = RequisitoId, Testo = "Requisito QA per l'audit", ApplicabileBanco = true, ModificatoDa = "UITests" },
+            new() { Id = RequisitoId, Testo = "Requisito QA per l'audit", ModificatoDa = "UITests" },
         });
         var tc = new TestCase { Id = "TC-AUD-QA", Componente = Componente, RequisitoId = { RequisitoId }, Veicolo = VeicoloOrigine };
         tc.Esecuzioni.Add(new Esecuzione

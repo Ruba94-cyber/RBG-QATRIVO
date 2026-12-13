@@ -39,7 +39,7 @@ public class CoverageServiceTests
         var requisiti = new List<Requisito> { new() { Id = "R1" } };
         var testCases = new List<TestCase> { ConRequisiti(Esito.ConformeConDeviazioni, "R1") };
 
-        var bucket = CoverageService.PerRequisito(requisiti, testCases, soloBanco: false, soloVeicolo: false);
+        var bucket = CoverageService.PerRequisito(requisiti, testCases);
 
         Assert.Equal(0, bucket.Conformi);
         Assert.Equal(1, bucket.ConformiConDeviazioni);
@@ -54,27 +54,31 @@ public class CoverageServiceTests
         var requisiti = new List<Requisito> { new() { Id = "R1", Archiviata = true } };
         var testCases = new List<TestCase> { ConRequisiti(Esito.Conforme, "R1") };
 
-        var bucket = CoverageService.PerRequisito(requisiti, testCases, soloBanco: false, soloVeicolo: false);
+        var bucket = CoverageService.PerRequisito(requisiti, testCases);
 
         Assert.Equal(0, bucket.Totale);
     }
 
+    /// <summary>7.5.0: i flag storici Banco/Veicolo sono rimossi dal prodotto. Un requisito letto da un JSON vecchio che li
+    /// contiene (anche "false") resta conteggiato normalmente: nessun filtro nascosto sopravvive nei dati.</summary>
     [Fact]
-    public void PerRequisito_SoloBanco_EscludeRequisitiNonApplicabiliABanco()
+    public void PerRequisito_FlagLegacyBancoVeicoloNelJson_NonEscludonoIlRequisito()
     {
-        var requisiti = new List<Requisito> { new() { Id = "R1", ApplicabileBanco = false, ApplicabileVeicolo = true } };
+        var legacy = System.Text.Json.JsonSerializer.Deserialize<Requisito>(
+            "{\"Id\":\"R1\",\"ApplicabileBanco\":false,\"ApplicabileVeicolo\":false}", JsonIo.Options)!;
         var testCases = new List<TestCase> { ConRequisiti(Esito.Conforme, "R1") };
 
-        var bucket = CoverageService.PerRequisito(requisiti, testCases, soloBanco: true, soloVeicolo: false);
+        var bucket = CoverageService.PerRequisito(new List<Requisito> { legacy }, testCases);
 
-        Assert.Equal(0, bucket.Totale);
+        Assert.Equal(1, bucket.Totale);
+        Assert.Equal(1, bucket.Conformi);
     }
 
     [Fact]
     public void PerRequisito_RequisitoSenzaTest_ContaComeNonTestato()
     {
         var requisiti = new List<Requisito> { new() { Id = "R1" } };
-        var bucket = CoverageService.PerRequisito(requisiti, new List<TestCase>(), soloBanco: false, soloVeicolo: false);
+        var bucket = CoverageService.PerRequisito(requisiti, new List<TestCase>());
 
         Assert.Equal(1, bucket.NonTestati);
         Assert.Equal(0, bucket.PercentualeCompletamento);

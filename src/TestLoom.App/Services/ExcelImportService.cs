@@ -132,6 +132,59 @@ public static class ExcelImportService
         };
     }
 
+    /// <summary>Valori (trim) della riga di intestazione scelta, letti con la stessa selezione di foglio di
+    /// <see cref="LeggiRigheOrdinate"/>. Serve a riconoscere i layout obsoleti prima di importare per posizione.</summary>
+    public static List<string> LeggiIntestazione(Stream file, string? nomeFoglio, int rigaIntestazione)
+    {
+        if (rigaIntestazione < 1)
+            throw new ArgumentOutOfRangeException(nameof(rigaIntestazione), "La riga di intestazione deve essere >= 1.");
+        return RilevaFormato(file) switch
+        {
+            Formato.Xlsx => IntestazioneConClosedXml(file, nomeFoglio, rigaIntestazione),
+            Formato.XlsLegacy => IntestazioneConExcelDataReader(file, nomeFoglio, rigaIntestazione),
+            _ => throw ErroreFormatoIgnoto(),
+        };
+    }
+
+    private static List<string> IntestazioneConClosedXml(Stream file, string? nomeFoglio, int rigaIntestazione)
+    {
+        XLWorkbook wb;
+        try { wb = new XLWorkbook(file); }
+        catch (Exception ex) { throw ErroreLettura(ex); }
+        using (wb)
+        {
+            var ws = string.IsNullOrWhiteSpace(nomeFoglio) ? wb.Worksheets.FirstOrDefault()
+                : wb.Worksheets.FirstOrDefault(w => w.Name.Equals(nomeFoglio, StringComparison.OrdinalIgnoreCase))
+                  ?? throw ErroreFoglio(nomeFoglio);
+            if (ws == null) return new List<string>();
+            var riga = ws.Row(rigaIntestazione);
+            var ultimaColonna = riga.LastCellUsed()?.Address.ColumnNumber ?? 0;
+            return Enumerable.Range(1, ultimaColonna).Select(i => riga.Cell(i).GetString().Trim()).ToList();
+        }
+    }
+
+    private static List<string> IntestazioneConExcelDataReader(Stream file, string? nomeFoglio, int rigaIntestazione)
+    {
+        AssicuraCodePages();
+        byte[] contenuto;
+        using (var buffer = new MemoryStream()) { file.CopyTo(buffer); contenuto = buffer.ToArray(); }
+        using var ms = new MemoryStream(contenuto);
+        using var reader = ExcelReaderFactory.CreateBinaryReader(ms);
+        do
+        {
+            if (!string.IsNullOrWhiteSpace(nomeFoglio) && !reader.Name.Equals(nomeFoglio, StringComparison.OrdinalIgnoreCase)) continue;
+            var numeroRiga = 0;
+            while (reader.Read())
+            {
+                if (++numeroRiga != rigaIntestazione) continue;
+                var ultimaColonna = UltimaColonnaUsata(reader);
+                return Enumerable.Range(0, ultimaColonna + 1).Select(i => (reader.GetValue(i)?.ToString() ?? "").Trim()).ToList();
+            }
+            return new List<string>();
+        } while (reader.NextResult());
+        return string.IsNullOrWhiteSpace(nomeFoglio) ? new List<string>() : throw ErroreFoglio(nomeFoglio);
+    }
+
     private static List<List<string>> LeggiConClosedXml(Stream file, string? nomeFoglio, int rigaIntestazione, List<string>? avvisi)
     {
         var righe = new List<List<string>>();

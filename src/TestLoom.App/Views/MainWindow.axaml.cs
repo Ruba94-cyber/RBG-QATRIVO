@@ -71,7 +71,10 @@ public partial class MainWindow : Window
             // Chiusura con la X / Esc / Alt+F4: ShowDialog restituisce null (nessun risultato impostato). Va
             // trattata come annullamento, altrimenti i chiamanti (ScegliEcu, ScegliFunzionalita...) andavano in
             // NullReferenceException non gestita (crash.log dell'altro PC, 2026-08-21 -> 2026-10-06).
-            return await dialog.ShowDialog<IReadOnlyList<VoceSelezionabile>?>(this) ?? Array.Empty<VoceSelezionabile>();
+            // Da un dialogo modale (editor template, export, ticket...) il picker deve aprirsi sopra quello, non dietro.
+            var proprietario = (Application.Current?.ApplicationLifetime as Avalonia.Controls.ApplicationLifetimes.IClassicDesktopStyleApplicationLifetime)?
+                .Windows.LastOrDefault(w => w.IsActive) ?? this;
+            return await dialog.ShowDialog<IReadOnlyList<VoceSelezionabile>?>(proprietario) ?? Array.Empty<VoceSelezionabile>();
         };
 
         MergeConflittoDialogService.Handler = async conflitti =>
@@ -80,9 +83,13 @@ public partial class MainWindow : Window
             return await dialog.ShowDialog<IReadOnlyDictionary<string, SceltaMerge>?>(this);
         };
 
+        // Creazione guidata dall'editor test con suggerimento duplicati (feedback 2026-11-27 §4).
+        CreazioneGuidataDialogService.Handler = richiesta => CreazioneVoceGuidataDialog.MostraAsync(this, richiesta);
+
         // Risoluzione conflitti sul record reale: confronto campo per campo e scelta della versione intera (mai JSON).
         ConflictResolverUi.MergeHandler = richiesta => RecordMergeWindow.MostraAsync(this, richiesta);
         ConflictResolverUi.WholeVersionHandler = richiesta => WholeVersionWindow.MostraAsync(this, richiesta);
+        ConflictResolverUi.UnioneRevisioniHandler = richiesta => TestMergeDecisionsWindow.MostraAsync(this, richiesta);
     }
 
     private void AggiornaLayout(Size dimensione)
@@ -129,6 +136,35 @@ public partial class MainWindow : Window
     /// combinazioni. Ogni ramo marca e.Handled SOLO se l'azione è stata davvero eseguita, altrimenti la
     /// combinazione resta disponibile al controllo che ha il fuoco (es. Ctrl+F dentro un campo di testo su
     /// una pagina che non dichiara un filtro).</summary>
+    /// <summary>Apre la guida per chi ha causato un salvataggio interrotto (passi, cosa ha fatto TestLoom, recupero bozza).</summary>
+    private void OnAvvisoCapito(object? sender, Avalonia.Interactivity.RoutedEventArgs e)
+    {
+        if (DataContext is MainViewModel vm) vm.SegnaAvvisoCapito();
+    }
+
+    private async void OnApriGuidaIncidente(object? sender, Avalonia.Interactivity.RoutedEventArgs e)
+    {
+        if (DataContext is not MainViewModel vm || vm.SaluteStorage == null) return;
+        try { await new IncidentGuideWindow(vm.SaluteStorage, vm.StatoApplicativo.Config.CartellaCondivisa ?? "").ShowDialog(this); }
+        catch (Exception ex) { CrashLogService.Registra("Apertura guida incidente", ex); }
+    }
+
+    /// <summary>Clic sul chip di stato operativo: apre il centro integrita' esteso con lo stato dello storage (Master: anche diagnostica guidata).</summary>
+    private async void OnApriStatoStorage(object? sender, Avalonia.Interactivity.RoutedEventArgs e)
+    {
+        if (DataContext is not MainViewModel vm) return;
+        try
+        {
+            var stato = vm.StatoApplicativo;
+            await new WorkspaceDiagnosticsWindow(stato.Config.CartellaCondivisa ?? "", stato.Config.PercorsoBackupEsterno)
+                .ShowDialog(this);
+        }
+        catch (Exception ex)
+        {
+            CrashLogService.Registra("Apertura stato storage", ex);
+        }
+    }
+
     private void OnKeyDown(object? sender, KeyEventArgs e)
     {
         if (DataContext is not MainViewModel vm) return;

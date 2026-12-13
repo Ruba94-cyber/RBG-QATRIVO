@@ -47,7 +47,7 @@ public sealed class DtcRegistroAssociazioneTests : IDisposable
         Assert.Single(corrente.RequisitoId, id => id.Equals(requisito.Id, StringComparison.OrdinalIgnoreCase));
         var punteggio = Assert.Single(corrente.Esecuzioni[1].PunteggiRequisiti, p => p.RequisitoId == requisito.Id);
         Assert.Equal(PunteggioConformita.Conforme, punteggio.Valore);
-        Assert.Contains(righeDopo, r => r.RevisioneIndice == 0 && r.Requisito.Length == 0);
+        Assert.DoesNotContain(righeDopo, r => r.RevisioneIndice == 0);   // la revisione superata non si elenca piu'
         Assert.Contains(righeDopo, r => r.RevisioneIndice == 1 && r.Requisito == requisito.Id);
         Assert.Equal(StatoDtc.Validato, Assert.Single(avanzamento.PerDtc).Stato);
     }
@@ -147,8 +147,7 @@ public sealed class DtcRegistroAssociazioneTests : IDisposable
 
         Assert.True(SpinWait.SpinUntil(() => !vm.Caricamento, TimeSpan.FromSeconds(10)));
         Assert.Null(vm.Selezionata);
-        Assert.Single(vm.Righe);
-        Assert.All(vm.Righe, r => Assert.Empty(r.Requisito));
+        Assert.Empty(vm.Righe);   // l'unica riga corrente ora ha il requisito
         Assert.Contains("REV 2", vm.MessaggioPagina);
     }
 
@@ -159,14 +158,19 @@ public sealed class DtcRegistroAssociazioneTests : IDisposable
         var requisito = RequisitoD4D("R-Extra", new DtcRequisito { Codice = "P0100", Componente = "ECM", Veicolo = "V1" });
         state.Master.Requisiti.Save(new List<Requisito> { requisito });
         var test = CreaTest("T-guasto-03", "V1", new[] { "ECM" });
+        state.TestCases.Save(test, isNew: true);
+        // La riga viene letta quando la sua revisione e' ancora l'ultima, poi ne arriva una nuova.
+        var servizio = new LocalDtcRegistroQueryService(state.TestCases.LocalIndexDatabasePath!);
+        var rigaStorica = servizio.LeggiPagina(new(), 1, 20).Righe.Single();
+        test = state.TestCases.LoadCurrent(state.TestCases.GetByUid(test.Uid)!)!;
         test.Esecuzioni.Add(new Esecuzione
         {
             Iterazione = 2, Data = Day.AddDays(1), Operatore = "Master Prova", Esito = Esito.Conforme,
             Condizioni = [CreaCondizione("V1", "ECM")]
         });
-        state.TestCases.Save(test, isNew: true);
-        var rigaStorica = new LocalDtcRegistroQueryService(state.TestCases.LocalIndexDatabasePath!)
-            .LeggiPagina(new(), 1, 20).Righe.Single(r => r.RevisioneIndice == 0);
+        state.TestCases.Save(test, isNew: false);
+        // L'elenco mostra solo l'ultima revisione; la riga vecchia resta comunque non modificabile.
+        Assert.Equal(1, Assert.Single(servizio.LeggiPagina(new(), 1, 20).Righe).RevisioneIndice);
 
         var errore = Assert.Throws<DtcRegistroAssociazioneException>(() => new DtcRegistroAssociazioneService(state).Associa(rigaStorica, requisito.Id));
         var corrente = state.TestCases.LoadCurrent(state.TestCases.GetByUid(test.Uid)!)!;

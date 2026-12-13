@@ -69,7 +69,9 @@ public sealed class AnomalieFiltriAvanzatiTests : UiTestBase
             Assert.Equal(1, anomalie.TotaleFiltratoStabile(tentativiMax: 6, pausaMs: 300));
 
             anomalie.AzzeraFiltri();
-            AttendiIds(anomalie, "dopo l'azzeramento tornano tutte (anche la chiusa)", "01", "02", "03", "04", "05");
+            // La griglia mostra solo le righe che entrano nella finestra: l'azzeramento si verifica dal totale e dalla riga chiusa.
+            Wait.ForCondition(() => anomalie.IdRighe().Contains(Ids("05")[0]), "dopo l'azzeramento torna anche la chiusa");
+            Assert.Equal(5, anomalie.TotaleFiltratoStabile(tentativiMax: 6, pausaMs: 300));
             Wait.ForCondition(() => !anomalie.AzzeraFiltriVisibile, "il link di azzeramento sparisce");
         }
         catch (Exception ex) { CaptureFailureAndRethrow(nameof(FiltriMultipli_SiCumulanoInAnd_ESiAzzeranoConUnClic), ex); }

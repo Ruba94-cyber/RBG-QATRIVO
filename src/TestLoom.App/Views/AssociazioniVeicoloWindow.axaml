@@ -56,7 +56,9 @@
 
         <ListBox Grid.Row="4" ItemsSource="{Binding RigheVisibili}" SelectionMode="Single" Background="Transparent" BorderThickness="1"
                  ScrollViewer.HorizontalScrollBarVisibility="Disabled" AutomationProperties.AutomationId="Assoc_ElencoEcu_Lista">
-            <ListBox.ItemsPanel><ItemsPanelTemplate><VirtualizingStackPanel /></ItemsPanelTemplate></ListBox.ItemsPanel>
+            <!-- Non virtualizzato: le righe cambiano altezza all'espansione e con la virtualizzazione l'elenco salta
+                 quando i contenitori vengono ricreati. L'elenco e' il catalogo componente (decine di righe), quindi il costo e' basso. -->
+            <ListBox.ItemsPanel><ItemsPanelTemplate><StackPanel /></ItemsPanelTemplate></ListBox.ItemsPanel>
             <ListBox.Styles>
                 <Style Selector="ListBoxItem"><Setter Property="Padding" Value="8,6" /><Setter Property="Margin" Value="0" /><Setter Property="MinHeight" Value="0" /></Style>
             </ListBox.Styles>

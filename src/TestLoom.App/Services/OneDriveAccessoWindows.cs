@@ -179,6 +179,20 @@ public sealed class OneDriveAccessoWindows : IOneDriveAccesso
         while (stream.Read(buffer, 0, buffer.Length) > 0) ct.ThrowIfCancellationRequested();
     }
 
+    /// <summary>Segnale locale (nessuna scrittura): la radice esiste ed e' raggiungibile, non e' in sola lettura ne' un segnaposto da scaricare.</summary>
+    public bool RadiceRaggiungibileScrivibile(string radice)
+    {
+        try
+        {
+            if (!Directory.Exists(radice)) return false;
+            // L'attributo ReadOnly sulle cartelle e' solo una personalizzazione di Explorer: non e' un segnale di sola lettura.
+            using var e = Directory.EnumerateFileSystemEntries(radice).GetEnumerator();
+            e.MoveNext(); // la cartella e' leggibile
+            return true;
+        }
+        catch (Exception) { return false; }
+    }
+
     public bool InternetOnline()
     {
         try
@@ -194,10 +208,26 @@ public sealed class OneDriveAccessoWindows : IOneDriveAccesso
                 }
                 catch (Exception) { }
             }
+            // Terzo segnale: richiesta HTTPS tramite il proxy di sistema (TCP diretto sulla 443 fallisce dietro proxy/VPN).
+            // Qualunque risposta HTTP, anche un errore, prova che la rete funziona.
+            try
+            {
+                using var http = new System.Net.Http.HttpClient(new System.Net.Http.HttpClientHandler
+                {
+                    UseProxy = true,
+                    DefaultProxyCredentials = System.Net.CredentialCache.DefaultCredentials,
+                }) { Timeout = TimeSpan.FromSeconds(4) };
+                using var richiesta = new System.Net.Http.HttpRequestMessage(System.Net.Http.HttpMethod.Head, "https://www.msftconnecttest.com/connecttest.txt");
+                using var risposta = http.SendAsync(richiesta).GetAwaiter().GetResult();
+                return true;
+            }
+            catch (Exception) { }
             return false;
         }
         catch (Exception) { return true; } // errore del controllo: non e' prova di assenza di rete
     }
+
+    public bool FileEsiste(string percorso) { try { return File.Exists(percorso); } catch (Exception) { return true; } }
 
     public void Sollecita(string percorso)
     {

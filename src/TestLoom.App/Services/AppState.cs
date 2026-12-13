@@ -111,6 +111,68 @@ public class AppState : IDisposable
         private set => _statoCondivisione = value;
     }
 
+    /// <summary>Coda locale delle modifiche non scrivibili ora sul workspace condiviso (degraded-safe). Null prima dell'apertura.</summary>
+    public LocalPendingChangeQueue? CodaModificheLocali { get; private set; }
+    /// <summary>Vista per la diagnostica (conteggio e snapshot).</summary>
+    public ILocalPendingChangeQueue? PendingChanges => CodaModificheLocali;
+    private PendingChangeReplayService? _replayCodaModifiche;
+
+    private void FermaCodaModificheLocali()
+    {
+        try { _replayCodaModifiche?.Dispose(); } catch { }
+        _replayCodaModifiche = null;
+    }
+
+    private void AvviaCodaModificheLocali()
+    {
+        FermaCodaModificheLocali();
+        try
+        {
+            var coda = new LocalPendingChangeQueue(LocalPendingChangeQueue.DefaultDirectory(Paths.Root));
+            CodaModificheLocali = coda;
+            if (!_runBackgroundMaintenance) return;
+            var replay = new PendingChangeReplayService(coda, new IPendingChangeApplier[] { new TestPendingChangeApplier(TestCases) },
+                AutorizzaReplayCoda, () => !_disposed && InizializzazioneWorkspaceCompletata && WorkspaceWritePolicy.CanWrite(Paths));
+            replay.ConflictDetected += SegnalaConflittoCoda;
+            _replayCodaModifiche = replay;
+            DatiRicaricati += replay.Poke;
+            CambiamentiSuDiscoRilevati += replay.Poke;
+            replay.Start();
+        }
+        catch (Exception ex) { CrashLogService.Registra("Avvio coda modifiche locali", ex); }
+    }
+
+    /// <summary>Autorizzazione RIVALUTATA al replay: l'operatore deve esistere, essere attivo e non Viewer.</summary>
+    private PendingAuthorization AutorizzaReplayCoda(string nome)
+    {
+        var op = Master.Operatori.Load().FirstOrDefault(o => string.Equals(o.Nome, nome, StringComparison.Ordinal));
+        if (op == null) return new(false, "operatore inesistente");
+        if (op.Disattivo) return new(false, "operatore disattivato");
+        if (op.RuoloEffettivo == RuoloOperatore.Viewer) return new(false, "ruolo Viewer: sola lettura");
+        return PendingAuthorization.Ok;
+    }
+
+    /// <summary>Conflitto in replay: la modifica dell'operatore diventa una bozza di recupero con base (percorso di merge
+    /// esistente dell'editor: riapertura del Test) e parte la notifica "Conflitto". Nulla viene sovrascritto.</summary>
+    private void SegnalaConflittoCoda(PendingChangeEntry entry, string motivo)
+    {
+        try
+        {
+            var c = entry.Change;
+            if (c.EntityType != PendingChangeEntityType.Test || string.IsNullOrWhiteSpace(c.BaseJson)) return;
+            var cand = System.Text.Json.JsonSerializer.Deserialize<TestCase>(c.CandidateJson, JsonIo.Options);
+            var baseTc = System.Text.Json.JsonSerializer.Deserialize<TestCase>(c.BaseJson, JsonIo.Options);
+            if (cand != null && baseTc != null) BozzaAutosave.SalvaModifica(c.OperatorName, baseTc, cand);
+            Notifiche.Add(new NotificaApp
+            {
+                Destinatario = c.OperatorName, Tipo = "Conflitto",
+                Titolo = LocalizationService.Instance.Traduci("NotificaConflittoTitolo"),
+                Messaggio = motivo, ElementoId = c.EntityId
+            });
+        }
+        catch (Exception ex) { CrashLogService.Registra("Segnalazione conflitto coda locale", ex); }
+    }
+
     public Operatore? OperatoreCorrente { get; private set; }
 
     /// <summary>PUNTO UNICO da cui l'app legge il ruolo attivo: sempre RuoloEffettivo (sigillo verificato),
@@ -457,6 +519,7 @@ public class AppState : IDisposable
 
         // Il marcatore in sospeso e' legato alla cartella corrente: ad ogni bootstrap si riparte da zero.
         _marcatoreCatalogoPendente = false;
+        _marcatoriWuPendenti.Clear();
         // Migrazione idempotente del catalogo (RAS UnitLogger, release 6.6.1). Solo sessioni che possono scrivere: workspace
         // Operativa, non sola lettura, operatore persistito Master/Standard (mai Viewer). Un errore non blocca l'avvio:
         // il marcatore resta non registrato e la migrazione si ripete al prossimo avvio.
@@ -473,6 +536,36 @@ public class AppState : IDisposable
                 }
             }
             catch (Exception ex) { CrashLogService.Registra("Migrazione catalogo RAS UnitLogger", ex); }
+
+            // 7.5.1: campo unico "Pacchetto + rev." dello strumento UnitLogger -> campi separati (solo la definizione dello strumento,
+            // mai i Test). Stessa gate e stesso marcatore della migrazione RAS UnitLogger; un errore non blocca l'avvio e si riprova
+            // al prossimo avvio.
+            try
+            {
+                if (SessionePuoMigrareCatalogo())
+                {
+                    var risultatoWu = UdtWorkingUnitMigrationService.Esegui(Paths, Master.Strumenti, Locks, Config.OperatoreAttivo);
+                    if (risultatoWu.MarcatorePendente) _marcatoriWuPendenti[UdtWorkingUnitMigrationService.IdCampiWuSeparatiV1] = 0;
+                    DiagnosticTraceService.Registra("Catalogo.Migrazione",
+                        $"{UdtWorkingUnitMigrationService.IdCampiWuSeparatiV1} esito={risultatoWu.Esito} marcatorePendente={risultatoWu.MarcatorePendente}");
+                }
+            }
+            catch (Exception ex) { CrashLogService.Registra("Migrazione campi Pacchetto UnitLogger", ex); }
+
+            // 7.5.1, secondo passo: riferimenti alla vecchia chiave del campo unico nei tipi di test (campi nascosti) e nei default
+            // personali degli operatori. Gira solo dopo la conversione dello strumento; stesso meccanismo e stessa gate.
+            try
+            {
+                if (SessionePuoMigrareCatalogo())
+                {
+                    var risultatoRif = UdtWorkingUnitMigrationService.EseguiRiferimenti(Paths, Master.Strumenti, Master.TestTemplate,
+                        Master.Operatori, Locks, Config.OperatoreAttivo);
+                    if (risultatoRif.MarcatorePendente) _marcatoriWuPendenti[UdtWorkingUnitMigrationService.IdRiferimentiCampiWuV1] = 0;
+                    DiagnosticTraceService.Registra("Catalogo.Migrazione",
+                        $"{UdtWorkingUnitMigrationService.IdRiferimentiCampiWuV1} esito={risultatoRif.Esito} marcatorePendente={risultatoRif.MarcatorePendente}");
+                }
+            }
+            catch (Exception ex) { CrashLogService.Registra("Migrazione riferimenti campi Pacchetto UnitLogger", ex); }
         }
 
         _progress.Fase(FaseBootstrap.CaricamentoNonConformita, "Apertura dell'indice locale delle Non Conformità…");
@@ -529,6 +622,7 @@ public class AppState : IDisposable
         }
 
         InizializzazioneWorkspaceCompletata = true;
+        AvviaCodaModificheLocali();
         DiagnosticTraceService.Registra("Workspace.Apertura", $"stato={StatoCondivisione.Stato} test={TestCases.Count(includeEliminati: true)} nc={NonConformita.CountAll} durata={swTotale.ElapsedMilliseconds}ms");
 
         // Fuori dal warm-start: lock/notifiche/temp/backup/SQLite possono essere manutenuti senza ritardare UI.
@@ -561,15 +655,21 @@ public class AppState : IDisposable
     /// <summary>Marcatore RAS UnitLogger rimasto in sospeso dopo la migrazione di questo bootstrap (vedi CatalogMigrationService).</summary>
     private volatile bool _marcatoreCatalogoPendente;
 
+    /// <summary>Marcatori della migrazione dei campi Pacchetto UnitLogger (7.5.1) rimasti in sospeso dopo questo bootstrap.</summary>
+    private readonly System.Collections.Concurrent.ConcurrentDictionary<string, byte> _marcatoriWuPendenti = new(StringComparer.Ordinal);
+
     /// <summary>Riprova, nel corso della sessione, la sola scrittura del marcatore RAS UnitLogger in sospeso. Non tocca il catalogo.
     /// Gira dal giro periodico in background (AggiornaJournalENotificaFork) con la stessa gate di scrittura dell'avvio.</summary>
     private void TentaMarcatoreCatalogoPendente()
     {
-        if (!_marcatoreCatalogoPendente || Paths == null || !InizializzazioneWorkspaceCompletata || SulThreadUi()) return;
+        if ((!_marcatoreCatalogoPendente && _marcatoriWuPendenti.IsEmpty) || Paths == null || !InizializzazioneWorkspaceCompletata || SulThreadUi()) return;
         try
         {
             if (!SessionePuoMigrareCatalogo()) return;
-            if (CatalogMigrationService.RiprovaMarcatore(Paths)) _marcatoreCatalogoPendente = false;
+            if (_marcatoreCatalogoPendente && CatalogMigrationService.RiprovaMarcatore(Paths)) _marcatoreCatalogoPendente = false;
+            // 7.5.1: stessi tentativi per i marcatori della migrazione dei campi Pacchetto UnitLogger (solo il marcatore, mai i cataloghi).
+            foreach (var id in _marcatoriWuPendenti.Keys)
+                if (UdtWorkingUnitMigrationService.RiprovaMarcatore(Paths, id)) _marcatoriWuPendenti.TryRemove(id, out _);
         }
         catch (Exception ex) { CrashLogService.Registra("Migrazione catalogo: nuovo tentativo del marcatore RAS UnitLogger", ex); }
     }
@@ -856,6 +956,7 @@ public class AppState : IDisposable
     {
         if (_disposed) return;
         _disposed = true;
+        FermaCodaModificheLocali();
         _testCaseChangeTracker?.Dispose();
         _testCaseChangeTracker = null;
         ChiusuraDiagnostica.Registra("AppState: osservatore modifiche disposto");
@@ -992,6 +1093,7 @@ public class AppState : IDisposable
         Config.OperatoreAttivo = nome;
         ConfigService.Save(Config);
         OperatoreCorrente = operatore;
+        ConfermaSessioneOperatoreCertificata(operatore);
         DiagnosticTraceService.Registra("Operatore.Accesso", nome);
         return true;
     }
@@ -1009,6 +1111,7 @@ public class AppState : IDisposable
         Config.OperatoreAttivo = nome;
         ConfigService.Save(Config);
         OperatoreCorrente = operatore;
+        ConfermaSessioneOperatoreCertificata(operatore);
         DiagnosticTraceService.Registra("Operatore.Accesso", nome + " (senza PIN)");
         return true;
     }
@@ -1063,13 +1166,102 @@ public class AppState : IDisposable
         Config.OperatoreAttivo = "";
         ConfigService.Save(Config);
         OperatoreCorrente = null;
+        SessioneVerificataInLocale = false;
+        AccessoOnlineRichiesto = false;
+        UltimoEsitoOperatore = EsitoRiallineamentoOperatore.AssenteCertificato;
+        if (Paths != null) OperatorProfileCacheService.Invalida(Paths.Root);
     }
+
+    /// <summary>Esito dell'ultimo riallineamento dell'operatore corrente (P0 C1): distingue "operatore rimosso/disattivato"
+    /// (<see cref="EsitoRiallineamentoOperatore.AssenteCertificato"/>) da "catalogo non verificabile ora".</summary>
+    public EsitoRiallineamentoOperatore UltimoEsitoOperatore { get; private set; } = EsitoRiallineamentoOperatore.Trovato;
+
+    /// <summary>Vero quando la sessione corrente e' mantenuta dall'ultimo profilo validato in locale perche' il catalogo
+    /// operatori non e' leggibile (sessione verificata in locale). Non vale mai per un nuovo login con PIN.</summary>
+    public bool SessioneVerificataInLocale { get; private set; }
+
+    /// <summary>True se l'ultimo riallineamento non ha potuto usare la cache offline perche' SCADUTA (TTL): serve un accesso online alla
+    /// cartella condivisa per rinnovare la sessione. La cache scaduta resta cancellata (sicurezza invariata).</summary>
+    public bool AccessoOnlineRichiesto { get; private set; }
+
+    private DateTime? _sessioneLocaleDalUtc;
+
+    private void ConfermaSessioneOperatoreCertificata(Operatore operatore)
+    {
+        SessioneVerificataInLocale = false;
+        _sessioneLocaleDalUtc = null;
+        UltimoEsitoOperatore = EsitoRiallineamentoOperatore.Trovato;
+        if (Paths != null) OperatorProfileCacheService.Salva(Paths.Root, operatore);
+    }
+
+    private bool OperatoreValidatoInLocale(string? radice) =>
+        (OperatoreCorrente is { } corrente && corrente.Nome == Config.OperatoreAttivo) ||
+        (radice != null && OperatorProfileCacheService.Carica(radice, Config.OperatoreAttivo) != null);
 
     private void RiallineaOperatoreCorrente()
     {
-        if (string.IsNullOrEmpty(Config.OperatoreAttivo)) { OperatoreCorrente = null; return; }
-        var operatore = Master.Operatori.Load().FirstOrDefault(o => o.Nome == Config.OperatoreAttivo);
-        OperatoreCorrente = operatore != null && !operatore.Disattivo ? operatore : null;
+        if (string.IsNullOrEmpty(Config.OperatoreAttivo))
+        {
+            OperatoreCorrente = null;
+            SessioneVerificataInLocale = false;
+            UltimoEsitoOperatore = EsitoRiallineamentoOperatore.AssenteCertificato;
+            return;
+        }
+
+        var radice = Paths?.Root;
+        var lettura = OperatorCatalogReadService.Leggi(radice, () => Master.Operatori.Load());
+        if (!lettura.EIncompleto) AccessoOnlineRichiesto = false;
+        // Un catalogo "vuoto certificato" NON prova che un operatore GIA' validato in cache sia stato rimosso: un elenco vuoto con
+        // un operatore validato localmente e' piu' probabilmente una consegna/lettura anomala. Mai logout ne' Invalida della cache:
+        // trattato come NonVerificabile (l'accesso offline resta limitato dal TTL e dal sigillo del ruolo).
+        if (lettura.Stato == StatoCatalogoOperatori.VuotoCertificato && OperatoreValidatoInLocale(radice))
+            lettura = new LetturaCatalogoOperatori(StatoCatalogoOperatori.Incompleto, Array.Empty<Operatore>(),
+                "Catalogo operatori vuoto ma l'operatore corrente era stato validato in precedenza: non certificabile come rimozione.");
+        if (!lettura.EIncompleto)
+        {
+            var operatore = lettura.Operatori.FirstOrDefault(o => o.Nome == Config.OperatoreAttivo);
+            if (operatore != null && !operatore.Disattivo)
+            {
+                OperatoreCorrente = operatore;
+                ConfermaSessioneOperatoreCertificata(operatore);
+                return;
+            }
+
+            // Catalogo letto integralmente e operatore assente/disattivo: cache invalidata subito, nessun accesso offline.
+            OperatoreCorrente = null;
+            SessioneVerificataInLocale = false;
+            _sessioneLocaleDalUtc = null;
+            UltimoEsitoOperatore = EsitoRiallineamentoOperatore.AssenteCertificato;
+            if (radice != null) OperatorProfileCacheService.Invalida(radice);
+            DiagnosticTraceService.Registra("Operatore.AssenteCertificato",
+                $"'{Config.OperatoreAttivo}' {(operatore == null ? "assente dal" : "disattivo nel")} catalogo letto integralmente.");
+            return;
+        }
+
+        // NonVerificabile: l'operatore non e' stato rimosso, il catalogo non e' leggibile. Config.OperatoreAttivo resta intatto.
+        UltimoEsitoOperatore = EsitoRiallineamentoOperatore.NonVerificabile;
+        var adesso = DateTime.UtcNow;
+        var inMemoria = OperatoreCorrente is { } corrente && corrente.Nome == Config.OperatoreAttivo &&
+            (!SessioneVerificataInLocale || _sessioneLocaleDalUtc is not { } dal || adesso - dal <= OperatorProfileCacheService.TtlPer(corrente.RuoloEffettivo))
+            ? OperatoreCorrente : null;
+        var esitoCache = OperatorProfileCacheService.EsitoCache.Assente;
+        var profilo = inMemoria ?? (radice == null ? null : OperatorProfileCacheService.Carica(radice, Config.OperatoreAttivo, out esitoCache));
+        OperatoreCorrente = profilo;
+        // La cache scaduta viene cancellata: il segnale resta acceso (sticky) fino a un profilo valido o a una lettura certificata.
+        if (profilo != null) AccessoOnlineRichiesto = false;
+        else if (esitoCache == OperatorProfileCacheService.EsitoCache.Scaduta) AccessoOnlineRichiesto = true;
+        if (profilo != null)
+        {
+            if (!SessioneVerificataInLocale) _sessioneLocaleDalUtc = adesso;
+            SessioneVerificataInLocale = true;
+            DiagnosticTraceService.Registra("Operatore.SessioneDaCache",
+                $"'{Config.OperatoreAttivo}' mantenuto dal profilo validato in locale (ruolo {profilo.RuoloEffettivo}): {lettura.Motivo}");
+        }
+        else
+        {
+            SessioneVerificataInLocale = false;
+            _sessioneLocaleDalUtc = null;
+        }
     }
 
     /// <summary>Ricarica AccessoSenzaPin da accesso-config.json (piano 6.4.2, §4b). File assente = "con PIN"
@@ -1159,6 +1351,9 @@ public class AppState : IDisposable
                     Messaggio = transactionMessage,
                     VerificatoIl = DateTime.Now
                 };
+                // RC3: la barriera di transazione protegge solo i JSON di dominio. Sessione, modalità di accesso e master data
+                // continuano a riallinearsi, altrimenti un marker residuo congela per ore anche operatore e login.
+                RiallineaSessioneConBarrieraAttiva();
                 return;
             }
 
@@ -1206,6 +1401,7 @@ public class AppState : IDisposable
                 Messaggio = finalTransactionMessage,
                 VerificatoIl = DateTime.Now
             };
+            RiallineaSessioneConBarrieraAttiva();
             return;
         }
 
@@ -1233,6 +1429,24 @@ public class AppState : IDisposable
         TestTemplateDisplay.Aggiorna(templatesVisualizzati);
         EseguiManutenzioneStorage(force: false);
         RitiraCopieDiConflitto();
+    }
+
+    /// <summary>
+    /// Con la barriera di transazione chiusa i JSON di dominio (Test/NC/CR/Segnalazioni) non vengono riletti per non osservare uno stato
+    /// intermedio, ma i dati non coinvolti nelle transazioni (modalità di accesso, operatori) si riallineano comunque. Un errore qui
+    /// non deve mai peggiorare lo stato: resta valido l'ultimo operatore verificato.
+    /// </summary>
+    private void RiallineaSessioneConBarrieraAttiva()
+    {
+        try
+        {
+            CaricaModalitaAccesso();
+            RiallineaOperatoreCorrente();
+        }
+        catch (Exception ex)
+        {
+            DiagnosticTraceService.Registra("Workspace.RiallineamentoSessioneFallito", ex.Message);
+        }
     }
 
     /// <summary>Nome template dalla fotografia di QUESTA istanza: Load() deserializza a ogni chiamata,

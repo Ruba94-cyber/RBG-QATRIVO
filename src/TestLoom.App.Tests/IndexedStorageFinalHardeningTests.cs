@@ -5,6 +5,26 @@ namespace TestLoom.App.Tests;
 
 public sealed class IndexedStorageFinalHardeningTests
 {
+    [Theory]
+    [InlineData("7.8.0", "6.1.0")]   // un client precedente non alza il minimo
+    [InlineData("7.9.0", "7.9.0")]   // la cronologia accorpata richiede la 7.9.0 su tutti i PC
+    public void VersionManifest_MinimoPerCronologiaAccorpata(string client, string atteso)
+    {
+        using var temp = new TempDirectory();
+        var paths = new DataPaths(temp.Path);
+        paths.EnsureStructure();
+        JsonIo.WriteAtomic(paths.VersionManifestFile, new VersionManifest
+        {
+            VersioneCorrente = "7.8.0", VersioneMinima = "6.1.0", SchemaDatiMassimo = TestCase.CurrentSchemaVersion
+        });
+        var input = new EsitoStatoCondivisione { Stato = StatoCondivisione.Operativa, Messaggio = "ok", VerificatoIl = DateTime.Now };
+
+        var result = CompatibilitaVersioneService.Applica(paths, input, Version.Parse(client));
+
+        Assert.Equal(StatoCondivisione.Operativa, result.Stato);
+        Assert.Equal(atteso, JsonIo.TryRead<VersionManifest>(paths.VersionManifestFile, out _)!.VersioneMinima);
+    }
+
     [Fact]
     public void VersionManifest_PreJournal_Minimum_Is_Raised_To_Safe_Baseline()
     {
@@ -29,7 +49,7 @@ public sealed class IndexedStorageFinalHardeningTests
 
         Assert.Null(error);
         Assert.NotNull(manifest);
-        Assert.Equal(CompatibilitaVersioneService.JournalSafetyMinimumVersion, manifest!.VersioneMinima);
+        Assert.Equal(CompatibilitaVersioneService.CompactHistoryMinimumVersion, manifest!.VersioneMinima);
         Assert.Equal(StatoCondivisione.Operativa, result.Stato);
     }
 

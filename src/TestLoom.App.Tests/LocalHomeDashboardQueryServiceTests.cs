@@ -344,8 +344,8 @@ public sealed class LocalHomeDashboardQueryServiceTests : IDisposable
     {
         var data = Path.Combine(_root, "data-no-revisions");
         var store = new LocalTestIndexStore(data, Path.Combine(_root, "cache-no-revisions"));
-        var standard = new Requisito { Id = "REQ-STD", ApplicabileBanco = true, ApplicabileVeicolo = false };
-        var extra = new Requisito { Id = "REQ-Extra", ApplicabileBanco = true, ApplicabileVeicolo = true };
+        var standard = new Requisito { Id = "REQ-STD" };
+        var extra = new Requisito { Id = "REQ-Extra" };
         RequisitoApplicabilita.ImpostaTipo(extra, TipoRequisito.Extra);
         RequisitoApplicabilita.ImpostaSottoveicoli(extra, ["Dalia"]);
         var test = new TestCase
@@ -372,7 +372,7 @@ public sealed class LocalHomeDashboardQueryServiceTests : IDisposable
         var cache = Path.Combine(_root, "cache");
         var store = new LocalTestIndexStore(data, cache);
         var now = DateTime.UtcNow;
-        var requisito = new Requisito { Id = "REQ-HOME-Extra", ApplicabileBanco = true, ApplicabileVeicolo = true };
+        var requisito = new Requisito { Id = "REQ-HOME-Extra" };
         RequisitoApplicabilita.ImpostaTipo(requisito, TipoRequisito.Extra);
         RequisitoApplicabilita.ImpostaSottoveicoli(requisito, ["Dalia"]);
 

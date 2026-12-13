@@ -305,7 +305,7 @@ public sealed class Francese670UiTests : UiTestBase
             _ = diagnostica;
 
             var finestra = App.WaitForWindowByContent("Integrity_Title_Text");
-            Assert.Equal("Centre d'intégrité local — lecture seule",
+            Assert.Equal("État des données et de la synchronisation",
                 ElementFinders.WaitById(finestra, "Integrity_Title_Text").Name);
 
             var residui = new List<string>();

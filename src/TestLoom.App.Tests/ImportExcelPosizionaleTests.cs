@@ -153,13 +153,14 @@ public sealed class ImportExcelPosizionaleTests : IDisposable
     }
 
     [Fact]
-    public void Requisiti_ImportaQuattroColonnePosizionali()
+    public void Requisiti_ImportaColonnePosizionali_IdTestoEPolarionInColonnaE()
     {
+        // 7.5.0: A Id, B Testo, C coppie Extra, D sottoveicoli Extra, E Ticketing (le colonne Banco/Veicolo non esistono piu).
         var state = CreateMasterState();
         using var wb = new XLWorkbook();
         var ws = wb.Worksheets.Add("Sheet1");
-        ws.Cell(1, 1).Value = "Id"; ws.Cell(1, 2).Value = "Testo"; ws.Cell(1, 3).Value = "Banco"; ws.Cell(1, 4).Value = "Veicolo";
-        ws.Cell(2, 1).Value = "REQ-IMP-01"; ws.Cell(2, 2).Value = "Requisito importato"; ws.Cell(2, 3).Value = "x"; ws.Cell(2, 4).Value = "";
+        ws.Cell(1, 1).Value = "Id"; ws.Cell(1, 2).Value = "Testo"; ws.Cell(1, 3).Value = "Veicolo-componente Extra"; ws.Cell(1, 4).Value = "Sottoveicoli Extra"; ws.Cell(1, 5).Value = "Ticketing";
+        ws.Cell(2, 1).Value = "REQ-IMP-01"; ws.Cell(2, 2).Value = "Requisito importato"; ws.Cell(2, 5).Value = "REQ_PROJ/REQ-1; REQ_PROJ/REQ-2";
         var percorso = Path.Combine(_dir, "req_import.xlsx");
         wb.SaveAs(percorso);
 
@@ -170,8 +171,8 @@ public sealed class ImportExcelPosizionaleTests : IDisposable
         var importato = vm.Items.FirstOrDefault(r => r.Id == "REQ-IMP-01");
         Assert.NotNull(importato);
         Assert.Equal("Requisito importato", importato!.Testo);
-        Assert.True(importato.ApplicabileBanco);
-        Assert.False(importato.ApplicabileVeicolo);
+        Assert.Equal(new[] { "REQ_PROJ/REQ-1", "REQ_PROJ/REQ-2" }, RequisitoPolarionRegole.Tutti(importato).Select(l => l.ToString()).ToArray());
+        Assert.False(importato.ExtensionData?.ContainsKey("ApplicabileBanco") == true);
     }
 
     // Regressione end-to-end punto 5 (feedback utente 2026-08-25), stessa struttura del file reale che ha

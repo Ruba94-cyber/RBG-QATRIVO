@@ -114,6 +114,7 @@ public static class RecordMergeEngine
         if (kind == RecordMergeKind.TestCase)
         {
             pianoRev = TestRevisionMerge.Pianifica(mio!, loro!);
+            RevisioniConcorrenti.Annota(mio!, loro!, pianoRev);
             if (pianoRev is { Unibile: true })
             {
                 var unite = pianoRev.ToJsonArray();

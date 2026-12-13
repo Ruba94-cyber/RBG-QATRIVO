@@ -42,6 +42,13 @@ public sealed class MasterDataPagedReadSource<T> where T : MasterEntity
     /// lato SQL. Null = tutti (comportamento storico).</summary>
     public TipoRequisito? FiltroTipoRequisito { get; set; }
 
+    /// <summary>Solo per il catalogo requisiti (7.5.0): limita la lettura paginata ai requisiti che riferiscono questo veicolo
+    /// (sottoveicoli o coppie Extra), lato SQL. Null/vuoto = nessun filtro.</summary>
+    public string? FiltroVeicoloRequisito { get; set; }
+
+    /// <summary>Solo per il catalogo requisiti (7.5.0): limita la lettura paginata ai requisiti con una coppia Extra su questa componente.</summary>
+    public string? FiltroEcuRequisito { get; set; }
+
     public bool SupportsBoundedWrite => _canSavePatch?.Invoke() == true;
 
     /// <summary>Riallinea l'indice alla fonte autorevole verificata. Se la fonte non è leggibile l'eccezione
@@ -94,7 +101,7 @@ public sealed class MasterDataPagedReadSource<T> where T : MasterEntity
         if (pageSize is < 1 or >= 1000) throw new ArgumentOutOfRangeException(nameof(pageSize));
 
         var offset = checked((pageNumber - 1L) * pageSize);
-        var hits = LeggiIndice("pagina", () => _store.Query<T>(_catalog, query, includeArchived, offset, pageSize + 1, FiltroTipoRequisito));
+        var hits = LeggiIndice("pagina", () => _store.Query<T>(_catalog, query, includeArchived, offset, pageSize + 1, FiltroTipoRequisito, FiltroVeicoloRequisito, FiltroEcuRequisito));
         var hasNext = hits.Count > pageSize;
         var items = hits.Take(pageSize).Select(h => h.Item).ToList();
         return new MasterDataPage<T>(items, hasNext);

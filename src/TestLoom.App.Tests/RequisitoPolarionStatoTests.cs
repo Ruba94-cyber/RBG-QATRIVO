@@ -220,7 +220,7 @@ public sealed class RequisitoPolarionStatoTests : IDisposable
             Req("A", "REQ_PROJ", "REQ-1"), Req("B", "ALTRO", "SYS-1"), Req("C", "REQ_PROJ", "REQ-2", archiviato: true),
             Req("D", "TICKET_Tickets", "TICKET-5"), Req("E", "TICKET_Tickets", "TICKET-6"), Req("F")
         }, settings, new[] { "TICKET-5" });
-        Assert.Equal(new[] { "TICKET_Tickets/TICKET-6", "REQ_PROJ/REQ-1" }, links.Select(l => l.ToString()).OrderBy(x => x).ToArray());
+        Assert.Equal(new[] { "REQ_PROJ/REQ-1", "TICKET_Tickets/TICKET-6" }, links.Select(l => l.ToString()).OrderBy(x => x).ToArray());
     }
 
     private AppState CreaStatoMaster(Action<PolarionApiSettings> configura, params Requisito[] requisiti)

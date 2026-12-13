@@ -271,25 +271,26 @@ public sealed class HomeFiltroTempoTests : IDisposable
     }
 
     [Fact]
-    public void TempoTotaleTest_RipetizioneNellaStessaRevisioneOInUnaSuccessiva_SommaTuttiITentativi()
+    public void TempoTotaleTest_SommaLeRipetizioniDellaSolaUltimaRevisione()
     {
-        // Decisione utente: 20 minuti e una ripetizione da 10 danno 30, nella stessa revisione o in una revisione successiva.
+        // Decisioni utente: 20 minuti e una ripetizione da 10 danno 30 nella stessa revisione; se la ripetizione e' in una
+        // revisione successiva conta solo l'ultima (regola 2026-12), quindi 10.
         var provaStessa = Op("F1", Esito.Conforme, 20);
         var stessaRevisione = Test("R-STESSA", Rev(1, provaStessa, Op("F1", Esito.Conforme, 10, origine: provaStessa.Uid)));
         var provaSuccessiva = Op("F1", Esito.Conforme, 20);
         var revisioneSuccessiva = Test("R-SUCCESSIVA", Rev(1, provaSuccessiva), Rev(2, Op("F1", Esito.Conforme, 10, origine: provaSuccessiva.Uid)));
         var tutti = new[] { stessaRevisione, revisioneSuccessiva };
         Assert.Equal(30, ReportMatriceService.TotaleMinutiTest(stessaRevisione));
-        Assert.Equal(30, ReportMatriceService.TotaleMinutiTest(revisioneSuccessiva));
+        Assert.Equal(10, ReportMatriceService.TotaleMinutiTest(revisioneSuccessiva));
 
         var store = Indice(Path.Combine(_root, "ripetizioni"), tutti);
         var servizio = new LocalHomeDashboardQueryService(store.DatabasePath);
-        var sopraVenticinque = Filtro(totale: OperatoreDurata.Maggiore, minutiTotale: 25);   // 30 > 25
-        var sottoTrenta = Filtro(totale: OperatoreDurata.Minore, minutiTotale: 30);          // 30 non e' < 30
-        Assert.Equal(2, Conteggio(servizio, sopraVenticinque));
-        Assert.Equal(0, Conteggio(servizio, sottoTrenta));
-        Assert.Equal(2, sopraVenticinque.Applica(tutti, _ => null).Count);
-        Assert.Equal(0, sottoTrenta.Applica(tutti, _ => null).Count);
+        var sopraVenticinque = Filtro(totale: OperatoreDurata.Maggiore, minutiTotale: 25);   // solo R-STESSA (30)
+        var sottoTrenta = Filtro(totale: OperatoreDurata.Minore, minutiTotale: 30);          // solo R-SUCCESSIVA (10)
+        Assert.Equal(1, Conteggio(servizio, sopraVenticinque));
+        Assert.Equal(1, Conteggio(servizio, sottoTrenta));
+        Assert.Equal(1, sopraVenticinque.Applica(tutti, _ => null).Count);
+        Assert.Equal(1, sottoTrenta.Applica(tutti, _ => null).Count);
     }
 
     [Fact]

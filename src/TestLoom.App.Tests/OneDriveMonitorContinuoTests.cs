@@ -11,6 +11,8 @@ public sealed class OneDriveMonitorContinuoTests : IDisposable
         public bool Client = true;
         public bool Internet = true;
         public bool InternetOnline() => Internet;
+        public bool RadiceScrivibile = true;
+        public bool RadiceRaggiungibileScrivibile(string radice) => RadiceScrivibile;
         public bool DentroOneDrive = true;
         public List<FileCloud> DaAllineare = new();
         public Exception? ErroreScansione;
@@ -141,9 +143,11 @@ public sealed class OneDriveMonitorContinuoTests : IDisposable
     }
 
     [Fact]
-    public void ControlloContinuo_SenzaInternet_MettePoiToglieLaSolaLettura()
+    public void ControlloContinuo_SenzaInternetMaRadiceNonRaggiungibile_MettePoiToglieLaSolaLettura()
     {
+        // Modificato: "offline" blocca solo se anche la radice non e' raggiungibile/scrivibile (la sola sonda di rete da' falsi negativi).
         _accesso.Internet = false;
+        _accesso.RadiceScrivibile = false;
         Assert.False(OneDriveSync.ControlloContinuo(Radice));            // tolleranza iniziale
         _ora += TimeSpan.FromSeconds(61);
         Assert.True(OneDriveSync.ControlloContinuo(Radice));

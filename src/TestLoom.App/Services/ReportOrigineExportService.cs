@@ -66,6 +66,8 @@ public static class ReportOrigineExportService
             DimensioniMatrice.Esito => "MatriceDimEsito",
             DimensioniMatrice.Assegnatario => "MatriceDimAssegnatario",
             DimensioniMatrice.Requisito => "MatriceDimRequisito",
+            DimensioniMatrice.WorkingUnit => "MatriceDimWorkingUnit",
+            DimensioniMatrice.RevisioneWorkingUnit => "MatriceDimRevisioneWorkingUnit",
             _ => id
         });
 

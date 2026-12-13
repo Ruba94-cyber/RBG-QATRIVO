@@ -50,8 +50,9 @@ public class ReportExcelIndiciTests : IDisposable
                 .Select(n => n.Id);
 
             var riga = righe[req.Id];
-            Assert.Equal(string.Join(", ", testDelReq.Select(tc => tc.Id)), riga.Cell(5).GetString());
-            Assert.Equal(string.Join(", ", ncAperte), riga.Cell(7).GetString());
+            // 7.5.0: colonne Banco/Veicolo rimosse -> Rif. test in C, Rif. segnalazione in E.
+            Assert.Equal(string.Join(", ", testDelReq.Select(tc => tc.Id)), riga.Cell(3).GetString());
+            Assert.Equal(string.Join(", ", ncAperte), riga.Cell(5).GetString());
         }
     }
 
@@ -67,7 +68,7 @@ public class ReportExcelIndiciTests : IDisposable
         {
             var storico = testCases
                 .Where(tc => tc.RequisitoId.Any(id => string.Equals(id, req.Id, StringComparison.OrdinalIgnoreCase)))
-                .SelectMany(tc => tc.Esecuzioni.Select(e => (Test: tc, Esecuzione: e)))
+                .SelectMany(tc => tc.RevisioniNeiReport().Select(e => (Test: tc, Esecuzione: e)))   // solo l'ultima revisione
                 .Where(x => x.Esecuzione.PunteggiRequisiti.Any(p => string.Equals(p.RequisitoId, req.Id, StringComparison.OrdinalIgnoreCase)))
                 .OrderBy(x => x.Esecuzione.Data)
                 .Select(x =>

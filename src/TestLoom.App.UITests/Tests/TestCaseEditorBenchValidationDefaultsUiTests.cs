@@ -48,7 +48,7 @@ public sealed class TestCaseEditorBenchValidationDefaultsUiTests : UiTestBase
             template.CampiRiferimenti.Add(new CampoTemplate { Tipo = TipoCampoTemplate.CampoSistema, CampoSistemaChiave = CampiSistema.RequisitiCollegati });
         state.Master.TestTemplate.Save(templates);
 
-        var requisito = new Requisito { Id = RequisitoD4d, Testo = "Requisito Extra di collaudo", ApplicabileBanco = true, ModificatoDa = "UITests" };
+        var requisito = new Requisito { Id = RequisitoD4d, Testo = "Requisito Extra di collaudo", ModificatoDa = "UITests" };
         RequisitoApplicabilita.ImpostaTipo(requisito, TipoRequisito.Extra);
         RequisitoApplicabilita.ImpostaSottoveicoli(requisito, new[] { TestWorkspace.DefaultVehicleName });
         state.Master.Requisiti.Save(new List<Requisito> { requisito });

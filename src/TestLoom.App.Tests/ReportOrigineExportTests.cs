@@ -851,7 +851,6 @@ public sealed class ReportOrigineExportTests
         public void NoteLunghe_DueRigheDelloStessoTest_HannoRiferimentiUnivociERoundTripCompleto()
         {
             var notaA = "A" + new string('a', ExcelExportTableWriter.LimiteCaratteriCella);
-            var notaB = "B" + new string('b', ExcelExportTableWriter.LimiteCaratteriCella);
             var tc = new TestCase
             {
                 Id = "TC-NOTE-LUNGHE",
@@ -859,8 +858,12 @@ public sealed class ReportOrigineExportTests
                 Funzionalita = ["Lettura guasto"],
                 Esecuzioni =
                 [
-                    new Esecuzione { Iterazione = 1, Note = notaA, Condizioni = [new Condizione { Funzionalita = "Lettura guasto", Componente = new EcuSelection(["BCM"]), Esito = Esito.NonConforme }] },
-                    new Esecuzione { Iterazione = 2, Note = notaB, Condizioni = [new Condizione { Funzionalita = "Lettura guasto", Componente = new EcuSelection(["BCM"]), Esito = Esito.Conforme }] }
+                    // Due righe dalla sola ultima revisione (le superate non entrano negli export).
+                    new Esecuzione { Iterazione = 1, Note = notaA, Condizioni =
+                    [
+                        new Condizione { Funzionalita = "Lettura guasto", Componente = new EcuSelection(["BCM"]), Esito = Esito.NonConforme },
+                        new Condizione { Funzionalita = "Lettura guasto", Componente = new EcuSelection(["BCM"]), Esito = Esito.Conforme }
+                    ] }
                 ]
             };
             using var wb = new XLWorkbook();
@@ -878,10 +881,10 @@ public sealed class ReportOrigineExportTests
             Assert.Contains(dettagli, r => r.Cell(1).GetString().Contains("!R6 (TC-NOTE-LUNGHE)", StringComparison.Ordinal)
                 && r.Cell(4).GetString().StartsWith("A", StringComparison.Ordinal));
             Assert.Contains(dettagli, r => r.Cell(1).GetString().Contains("!R7 (TC-NOTE-LUNGHE)", StringComparison.Ordinal)
-                && r.Cell(4).GetString().StartsWith("B", StringComparison.Ordinal));
+                && r.Cell(4).GetString().StartsWith("A", StringComparison.Ordinal));
             Assert.Equal(notaA.Length, dettagli.Where(r => r.Cell(1).GetString().Contains("!R6 (TC-NOTE-LUNGHE)", StringComparison.Ordinal))
                 .Sum(r => r.Cell(4).GetString().Length));
-            Assert.Equal(notaB.Length, dettagli.Where(r => r.Cell(1).GetString().Contains("!R7 (TC-NOTE-LUNGHE)", StringComparison.Ordinal))
+            Assert.Equal(notaA.Length, dettagli.Where(r => r.Cell(1).GetString().Contains("!R7 (TC-NOTE-LUNGHE)", StringComparison.Ordinal))
                 .Sum(r => r.Cell(4).GetString().Length));
             Assert.Contains(wb.Worksheets.Single(w => w.Name.Contains("dettagli estesi", StringComparison.OrdinalIgnoreCase)).Name,
                 wb.Worksheet(LocalizationService.Instance.Traduci("OrigineFoglioOrigine")).Cell(6, 17).GetString());

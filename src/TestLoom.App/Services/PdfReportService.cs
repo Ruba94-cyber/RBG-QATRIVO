@@ -21,6 +21,15 @@ public static class PdfReportService
     internal static string? NotaTroncatura(string chiaveFmt, int totale, int massimo) =>
         totale > massimo ? string.Format(LocalizationService.Instance.Traduci(chiaveFmt), massimo, totale) : null;
 
+    /// <summary>Riassunti % della matrice nel PDF (feedback 2026-11-30): null = non scritto, perche' il flag corrispondente e' spento.
+    /// Il totale generale compare se almeno uno dei due flag e' acceso.</summary>
+    internal static string? TestoTotaleGeneraleMatrice(ConfigurazioneMatriceReport configurazione, RisultatoMatriceReport matrice) =>
+        configurazione.MostraTotaleGenerale ? $"Totale: {matrice.TotaleGenerale.Testo}" : null;
+    internal static string? TestoTotaleRigaMatrice(ConfigurazioneMatriceReport configurazione, RigaMatriceReport riga) =>
+        configurazione.PercentualeRighe ? $"Totale: {riga.TotaleRiga.Testo}" : null;
+    internal static string? TestoTotaleColonnaMatrice(ConfigurazioneMatriceReport configurazione, string totaleColonna) =>
+        configurazione.PercentualeColonne ? totaleColonna : null;
+
     /// <summary>Genera il PDF del Report. <paramref name="ct"/> viene controllato tra le pagine e tra le righe della matrice (composizione
     /// QuestPDF eseguita da <c>GeneratePdf</c>): un annullamento interrompe la generazione senza produrre alcun PDF. La matrice riceve i
     /// Test dei criteri non TIME e del totale del Test; la durata delle operazioni la applica la matrice (come sulla vista).</summary>
@@ -75,6 +84,8 @@ public static class PdfReportService
                 DimensioniMatrice.Esito => "MatriceDimEsito",
                 DimensioniMatrice.Assegnatario => "MatriceDimAssegnatario",
                 DimensioniMatrice.Requisito => "MatriceDimRequisito",
+                DimensioniMatrice.WorkingUnit => "MatriceDimWorkingUnit",
+                DimensioniMatrice.RevisioneWorkingUnit => "MatriceDimRevisioneWorkingUnit",
                 _ => chiave
             });
         var descrizioneFiltriMatrice = configurazioneMatrice.Filtri.Where(x => x.Value.Count > 0)
@@ -190,7 +201,9 @@ public static class PdfReportService
                             header.Cell().Background(Colors.Grey.Lighten3).Padding(4).Column(col =>
                             {
                                 col.Item().Text(string.Join(" › ", configurazioneMatrice.CampiY)).Bold();
-                                col.Item().Text($"Totale: {matrice.TotaleGenerale.Testo}").FontSize(6.5f).FontColor(Colors.Grey.Darken1);
+                                // Feedback 2026-11-30: riassunti % opzionali (spenti di default), come in UI ed Excel.
+                                if (TestoTotaleGeneraleMatrice(configurazioneMatrice, matrice) is { } totaleGenerale)
+                                    col.Item().Text(totaleGenerale).FontSize(6.5f).FontColor(Colors.Grey.Darken1);
                             });
                             for (var i = 0; i < colonnePagina.Count; i++)
                             {
@@ -198,7 +211,8 @@ public static class PdfReportService
                                 header.Cell().Background(Colors.Grey.Lighten3).Padding(4).Column(col =>
                                 {
                                     col.Item().Text(ReportMatriceService.EtichettaPercorso(colonnePagina[i]) is { Length: > 0 } etichettaCol ? etichettaCol : LocalizationService.Instance.Traduci(ReportMatriceService.ChiaveEtichettaModalita(configurazioneMatrice.ModalitaCella))).Bold();
-                                    col.Item().Text(totaleColonna).FontSize(6.5f).FontColor(Colors.Grey.Darken1);
+                                    if (TestoTotaleColonnaMatrice(configurazioneMatrice, totaleColonna) is { } testoColonna)
+                                        col.Item().Text(testoColonna).FontSize(6.5f).FontColor(Colors.Grey.Darken1);
                                 });
                             }
                         });
@@ -207,7 +221,8 @@ public static class PdfReportService
                             table.Cell().BorderBottom(1).BorderColor(Colors.Grey.Lighten2).Padding(4).Column(col =>
                             {
                                 col.Item().Text(riga.Percorso).SemiBold();
-                                col.Item().Text($"Totale: {riga.TotaleRiga.Testo}").FontSize(6.5f).FontColor(Colors.Grey.Darken1);
+                                if (TestoTotaleRigaMatrice(configurazioneMatrice, riga) is { } testoRiga)
+                                    col.Item().Text(testoRiga).FontSize(6.5f).FontColor(Colors.Grey.Darken1);
                             });
                             foreach (var colonna in colonnePagina)
                             {

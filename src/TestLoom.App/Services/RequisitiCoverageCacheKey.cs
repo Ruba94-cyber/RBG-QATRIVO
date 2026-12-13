@@ -8,10 +8,10 @@ namespace TestLoom.App.Services;
 /// possono piu' divergere su quali campi del Requisito rendono stantia la cache.
 ///
 /// Il catalogo Requisiti e' JSON e non fa parte del PRAGMA data_version dell'indice SQLite Test: un requisito
-/// editato (Tipo Standard/Extra, Sottoveicoli Extra, applicabilita' Banco/Veicolo) senza alcuna scrittura
+/// editato (Tipo Standard/Extra, Sottoveicoli Extra) senza alcuna scrittura
 /// sull'archivio Test non invaliderebbe altrimenti la cache, restituendo la copertura del tipo/ambito
 /// precedente. Include quindi ogni campo che GetRequirementCoverageCore legge dal Requisito: Id/Archiviata per
-/// il filtro, ApplicabileBanco/Veicolo, e Tipo/Sottoveicoli Extra (RequisitoApplicabilita.ED4D/SottoveicoliDi) per
+/// il filtro e Tipo/Sottoveicoli Extra (RequisitoApplicabilita.ED4D/SottoveicoliDi) per
 /// il ramo Extra.
 /// </summary>
 internal static class RequisitiCoverageCacheKey
@@ -21,7 +21,7 @@ internal static class RequisitiCoverageCacheKey
         var hash = requisiti.Count;
         foreach (var r in requisiti)
         {
-            hash = HashCode.Combine(hash, r.Id, r.Archiviata, r.ApplicabileBanco, r.ApplicabileVeicolo,
+            hash = HashCode.Combine(hash, r.Id, r.Archiviata,
                 RequisitoApplicabilita.ED4D(r),
                 string.Join('\u0001', RequisitoApplicabilita.SottoveicoliDi(r)));
         }

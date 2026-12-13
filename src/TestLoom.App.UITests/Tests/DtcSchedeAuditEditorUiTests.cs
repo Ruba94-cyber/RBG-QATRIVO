@@ -34,10 +34,10 @@ public sealed class DtcSchedeAuditEditorUiTests : UiTestBase
 
         var tpl = state.Master.TestTemplate.Load().First(t => t.Nome == TestWorkspace.DefaultTemplateName);
 
-        var std = new Requisito { Id = ReqStd, Testo = "Requisito standard", ApplicabileBanco = true, ModificatoDa = "UITests" };
+        var std = new Requisito { Id = ReqStd, Testo = "Requisito standard", ModificatoDa = "UITests" };
         var extra = new Requisito
         {
-            Id = ReqD4d, Testo = "Requisito Extra", ApplicabileBanco = true, ModificatoDa = "UITests",
+            Id = ReqD4d, Testo = "Requisito Extra", ModificatoDa = "UITests",
             Guasto = new List<DtcRequisito> { new() { Codice = "P0100", Componente = Componente }, new() { Codice = "P0200", Componente = Componente } }
         };
         RequisitoApplicabilita.ImpostaTipo(extra, TipoRequisito.Extra);

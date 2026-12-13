@@ -383,7 +383,9 @@ public static class ReportService
         var primaColonnaDati = livelliY + 1;
 
         // Angolo: totale generale, su tutte le intestazioni di riga e di colonna (stessa forma di prima con un campo).
-        ws.Cell(4, 1).Value = $"{string.Join(" › ", configurazione.CampiY)} \\ {string.Join(" › ", configurazione.CampiX)}\nTotale: {risultato.TotaleGenerale.Testo}";
+        // Feedback 2026-11-30: riassunti % opzionali (spenti di default); il totale generale segue i due flag.
+        ws.Cell(4, 1).Value = $"{string.Join(" › ", configurazione.CampiY)} \\ {string.Join(" › ", configurazione.CampiX)}"
+            + (configurazione.MostraTotaleGenerale ? $"\nTotale: {risultato.TotaleGenerale.Testo}" : "");
         ws.Cell(4, 1).Style.Alignment.SetWrapText(true);
         ws.Range(4, 1, 3 + livelliX, livelliY).Style.Font.SetBold().Fill.SetBackgroundColor(XLColor.LightBlue);
         UnisciSeNecessario(ws, 4, 1, 3 + livelliX, livelliY);
@@ -397,7 +399,7 @@ public static class ReportService
             {
                 ct.ThrowIfCancellationRequested();
                 var testo = fascia.Etichetta;
-                if (livello == livelliX)
+                if (livello == livelliX && configurazione.PercentualeColonne)
                 {
                     var indice = colonna - primaColonnaDati;
                     var totale = indice < risultato.TotaliColonna.Count ? risultato.TotaliColonna[indice].Testo : "—";
@@ -424,7 +426,7 @@ public static class ReportService
             {
                 ct.ThrowIfCancellationRequested();
                 var testo = fascia.Etichetta;
-                if (livello == livelliY)
+                if (livello == livelliY && configurazione.PercentualeRighe)
                 {
                     var indice = riga - primaRigaDati;
                     var totale = indice < risultato.Righe.Count ? risultato.Righe[indice].TotaleRiga.Testo : "—";
@@ -584,6 +586,8 @@ public static class ReportService
             DimensioniMatrice.Esito => "MatriceDimEsito",
             DimensioniMatrice.Assegnatario => "MatriceDimAssegnatario",
             DimensioniMatrice.Requisito => "MatriceDimRequisito",
+            DimensioniMatrice.WorkingUnit => "MatriceDimWorkingUnit",
+            DimensioniMatrice.RevisioneWorkingUnit => "MatriceDimRevisioneWorkingUnit",
             _ => "",
         };
         if (chiave.Length > 0) return LocalizationService.Instance.Traduci(chiave);
@@ -701,7 +705,7 @@ public static class ReportService
         ws.Cell(1, 1).Value = "Matrice di copertura requisiti";
         ws.Cell(1, 1).Style.Font.SetBold().Font.FontSize = 14;
 
-        var bucket = CoverageService.PerRequisito(requisiti, testCases, soloBanco: false, soloVeicolo: false);
+        var bucket = CoverageService.PerRequisito(requisiti, testCases);
         ws.Cell(3, 1).Value = "Totale requisiti applicabili:"; ws.Cell(3, 2).Value = bucket.Totale;
         ws.Cell(4, 1).Value = "Conformi:"; ws.Cell(4, 2).Value = bucket.Conformi;
         ws.Cell(5, 1).Value = "Conformi con deviazioni:"; ws.Cell(5, 2).Value = bucket.ConformiConDeviazioni;
@@ -710,7 +714,7 @@ public static class ReportService
         ws.Cell(8, 1).Value = "% completamento:"; ws.Cell(8, 2).Value = Math.Round(bucket.PercentualeCompletamento, 1);
 
         var headerRow = 10;
-        string[] headers = { "ID Requisito", "Descrizione", "Applicabile Banco", "Applicabile Veicolo", "Rif. test", "Esito", "Rif. segnalazione (se Non Conforme)" };
+        string[] headers = { "ID Requisito", "Descrizione", "Rif. test", "Esito", "Rif. segnalazione (se Non Conforme)" };
         for (int i = 0; i < headers.Length; i++) ws.Cell(headerRow, i + 1).Value = headers[i];
         ws.Range(headerRow, 1, headerRow, headers.Length).Style.Font.SetBold().Fill.SetBackgroundColor(XLColor.LightGray);
 
@@ -726,11 +730,9 @@ public static class ReportService
 
             ws.Cell(r, 1).Value = req.Id;
             ws.Cell(r, 2).Value = req.Testo;
-            ws.Cell(r, 3).Value = req.ApplicabileBanco ? "Sì" : "No";
-            ws.Cell(r, 4).Value = req.ApplicabileVeicolo ? "Sì" : "No";
-            ws.Cell(r, 5).Value = string.Join(", ", testDelReq.Select(tc => tc.Id));
-            ws.Cell(r, 6).Value = esito?.Label() ?? "Non testato";
-            ws.Cell(r, 7).Value = string.Join(", ", ncCollegate);
+            ws.Cell(r, 3).Value = string.Join(", ", testDelReq.Select(tc => tc.Id));
+            ws.Cell(r, 4).Value = esito?.Label() ?? "Non testato";
+            ws.Cell(r, 5).Value = string.Join(", ", ncCollegate);
             r++;
         }
         ws.Columns().AdjustToContents();
@@ -757,7 +759,7 @@ public static class ReportService
         {
             var testDelRequisito = IndiciReport.TestDelRequisito(testPerRequisito, req.Id);
             var storico = testDelRequisito
-                .SelectMany(tc => tc.Esecuzioni.Select(e => (Test: tc, Esecuzione: e)))
+                .SelectMany(tc => tc.RevisioniNeiReport().Select(e => (Test: tc, Esecuzione: e)))
                 .Where(x => x.Esecuzione.PunteggiRequisiti.Any(p => RequisitoIdConfronto.Uguali(p.RequisitoId, req.Id)))
                 .OrderBy(x => x.Esecuzione.Data)
                 .Select(x =>
@@ -872,7 +874,33 @@ public static class ReportService
             ModoLetturaUdt.RevisioneWorkingUnit => RevisioneUdtService.VersioneDelValoreCombinato(RevisioneUdtService.ValoreCombinato(cond.ValoriStrumenti)),
             _ => null,
         };
-        return string.IsNullOrEmpty(reale) ? perChiave ?? "" : reale;
+        if (!string.IsNullOrEmpty(reale)) return reale;
+        if (!string.IsNullOrEmpty(perChiave)) return perChiave;
+        return RipiegoWorkingUnitLegacy(tc, ultima, cond, chiave) ?? "";
+    }
+
+    /// <summary>Compatibilita' 7.5.1: una colonna Pacchetto / Versione Pacchetto / Pacchetto + rev. rimasta vuota legge
+    /// l'identita' della WU con la stessa precedenza di RevisioneUdtService (campi separati, poi valore legacy del campo unico),
+    /// cosi' i Test salvati prima della migrazione dello strumento e quelli nuovi compaiono nelle stesse colonne. Stessa
+    /// precedenza di livelli della lettura per chiave: operazione, revisione, Test. Null per ogni altra colonna.</summary>
+    private static string? RipiegoWorkingUnitLegacy(TestCase tc, Esecuzione ultima, Condizione cond, string chiave)
+    {
+        var prefisso = RisolutoreCampiUdt.NomeStrumento + "::";
+        if (!chiave.StartsWith(prefisso, StringComparison.OrdinalIgnoreCase)) return null;
+        var ruolo = RisolutoreCampiUdt.RuoloDelNome(chiave[prefisso.Length..]);
+        Func<IReadOnlyDictionary<string, string>, string?>? lettura =
+            ReferenceEquals(ruolo, RisolutoreCampiUdt.WorkingUnit) ? v => RevisioneUdtService.NomeERevisione(v).Nome
+            : ReferenceEquals(ruolo, RisolutoreCampiUdt.VersioneWorkingUnit) ? v => RevisioneUdtService.NomeERevisione(v).Versione
+            : ReferenceEquals(ruolo, RisolutoreCampiUdt.WorkingUnitRev) ? v => RevisioneUdtService.ValoreCombinato(v)
+            : null;
+        if (lettura == null) return null;
+        foreach (var valori in new[] { cond.ValoriStrumenti, ultima.ValoriStrumenti, tc.ValoriStrumentiTest })
+        {
+            if (valori == null) continue;
+            var valore = lettura(valori);
+            if (!string.IsNullOrWhiteSpace(valore)) return valore;
+        }
+        return null;
     }
 
     /// <summary>Stessa precedenza di sempre: operazione, poi revisione, poi Test.</summary>

@@ -7,6 +7,8 @@ public sealed record MergeUiRequest(string Titolo, string Sottotitolo, RecordMer
 
 public sealed record MergeUiResult(MergeUiEsito Esito, RecordMergeChoices? Scelte);
 
+public sealed record UnioneRevisioniRequest(string TestId, PianoUnioneRevisioni Piano);
+
 /// <summary>Una delle due versioni nella schermata "scegli la versione intera": solo lettura, mai JSON.</summary>
 /// <summary>Una riga leggibile della versione; <see cref="Diverso"/> la evidenzia rispetto all'altra versione.</summary>
 public sealed record WholeVersionField(string Etichetta, string Testo, bool Diverso);
@@ -30,6 +32,8 @@ public static class ConflictResolverUi
 {
     public static Func<MergeUiRequest, Task<MergeUiResult>>? MergeHandler { get; set; }
     public static Func<WholeVersionRequest, Task<WholeVersionChoice?>>? WholeVersionHandler { get; set; }
+    /// <summary>Unione di revisioni concorrenti: scelte per le operazioni diverse, null se annullata.</summary>
+    public static Func<UnioneRevisioniRequest, Task<IReadOnlyDictionary<Guid, SceltaOperazione>?>>? UnioneRevisioniHandler { get; set; }
 
     public static Task<MergeUiResult> Merge(MergeUiRequest request) =>
         MergeHandler == null ? Task.FromResult(new MergeUiResult(MergeUiEsito.Annulla, null)) : MergeHandler(request);

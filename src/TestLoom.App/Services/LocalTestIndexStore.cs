@@ -1061,7 +1061,8 @@ public sealed class LocalTestIndexStore
                    ) THEN NULL ELSE r.outcome END AS outcome,
                    r.data_ticks, r.revision_index, 0 AS attempt_index
             FROM test_revision r JOIN dichiarate d ON d.uid = r.test_uid
-            WHERE NOT EXISTS (
+            WHERE r.revision_index = (SELECT MAX(x.revision_index) FROM test_revision x WHERE x.test_uid = r.test_uid)
+              AND NOT EXISTS (
                 SELECT 1 FROM test_operation_attempt a
                 WHERE a.test_uid = r.test_uid AND a.revision_index = r.revision_index AND a.is_effective = 1
                   AND NOT EXISTS (
@@ -1382,7 +1383,7 @@ public sealed class LocalTestIndexStore
             EnsureColumn(connection, transaction, "test_summary", "executed_revision_count", "INTEGER NOT NULL DEFAULT 0");
             EnsureColumn(connection, transaction, "test_revision", "origine", "INTEGER NOT NULL DEFAULT 0");
             // v9 (feedback utente 2026-10, punto 1): unit_count = unita operative (operazione eseguita x componente, vedi
-            // OperationalSemantics.CountWorkUnits) per revisione; la Home somma queste invece di contare le REV.
+            // OperationalSemantics.CountWorkUnits, 1 per operazione) per revisione; la Home somma queste invece di contare le REV.
             EnsureColumn(connection, transaction, "test_revision", "unit_count", "INTEGER NOT NULL DEFAULT 0");
             RecomputeOperationCounts(connection, transaction);
             // v7: aggiunge/valorizza origine_test per un indice v2..v6 già popolato, stesso principio di
@@ -1422,11 +1423,15 @@ public sealed class LocalTestIndexStore
         // Regola 2 del conteggio per operatore (un'operazione = una volta, copie non toccate escluse): unit_count va
         // ricalcolato una sola volta dal JSON in cache. Marcatore in meta, indipendente da schema_version (nessuna
         // incompatibilita' per client precedenti: la proiezione resta ricostruibile).
-        if (ReadMeta(connection, "regola_unita_operatore") != "2")
+        if (ReadMeta(connection, "regola_unita_operatore") != "3")
         {
             using var ricalcolo = connection.BeginTransaction();
+            // Un indice scritto prima (anche da una versione precedente riaperta nel frattempo, che riporta il marcatore
+            // a "2") contiene le operazioni delle revisioni superate: si tolgono senza rileggere la cartella condivisa.
+            RimuoviOperazioniSuperate(connection, ricalcolo);
+            RicostruisciSorgentiHomeGlobale(connection, ricalcolo);
             RecomputeOperationCounts(connection, ricalcolo);
-            WriteMeta(connection, ricalcolo, "regola_unita_operatore", "2");
+            WriteMeta(connection, ricalcolo, "regola_unita_operatore", "3");
             ricalcolo.Commit();
         }
 
@@ -1437,6 +1442,20 @@ public sealed class LocalTestIndexStore
         using var transazioneRevisione = connection.BeginTransaction();
         InstallaContatoreRevisione(connection, transazioneRevisione);
         transazioneRevisione.Commit();
+    }
+
+    private static void RimuoviOperazioniSuperate(SqliteConnection connection, SqliteTransaction transaction)
+    {
+        foreach (var tabella in new[] { "test_operation_ecu", "test_dtc_operation", "test_operation_attempt" })
+        {
+            using var command = connection.CreateCommand();
+            command.Transaction = transaction;
+            command.CommandText = $"""
+                DELETE FROM {tabella} WHERE revision_index <
+                    (SELECT MAX(r.revision_index) FROM test_revision r WHERE r.test_uid = {tabella}.test_uid);
+                """;
+            command.ExecuteNonQuery();
+        }
     }
 
     /// <summary>Indice di copertura della query KPI Home: v8 sostituisce revision_count con executed_revision_count.
@@ -1563,8 +1582,11 @@ public sealed class LocalTestIndexStore
                 var revision = tc.Esecuzioni[revisionIdx];
                 var raw = revision.Condizioni.Count(c => c.Esito.EEseguito());
                 var effective = revision.CondizioniEffettive.Count(c => c.Esito.EEseguito());
-                totalAttempts += raw;
-                totalEffective += effective;
+                if (revisionIdx >= tc.PrimaRevisioneNeiReport)
+                {
+                    totalAttempts += raw;
+                    totalEffective += effective;
+                }
 
                 revisionRaw.Value = raw;
                 revisionUnits.Value = unitaOperatore[revisionIdx];
@@ -2230,8 +2252,8 @@ public sealed class LocalTestIndexStore
         // Decisione utente 6.4.0, punto 1: solo le operazioni realmente eseguite (Esito.EEseguito()) contano
         // come unità operative — "Da eseguire"/N.A. restano fuori da questi due conteggi (e dai loro
         // equivalenti per-revisione su test_revision, più sotto), qui e in LocalOperationalStatisticsService.
-        var rawAttempts = tc.Esecuzioni.Sum(e => e.Condizioni.Count(c => c.Esito.EEseguito()));
-        var effectiveOperations = tc.Esecuzioni.Sum(e => e.CondizioniEffettive.Count(c => c.Esito.EEseguito()));
+        var rawAttempts = tc.RevisioniNeiReport().Sum(e => e.Condizioni.Count(c => c.Esito.EEseguito()));
+        var effectiveOperations = tc.RevisioniNeiReport().Sum(e => e.CondizioniEffettive.Count(c => c.Esito.EEseguito()));
         // Decisione utente 6.4.8, punto 5: solo le REV realmente eseguite sono iterazioni/revisioni; la
         // pianificazione non conta. first_conforme_revision e' la posizione tra le sole REV eseguite.
         var executedRevisions = OperationalSemantics.RevisioniEseguite(tc);
@@ -2317,6 +2339,10 @@ public sealed class LocalTestIndexStore
                 revisionCommand.ExecuteNonQuery();
             }
 
+            // Le revisioni superate restano in test_revision (storico, conteggio per operatore, ricerca nelle note) ma le
+            // loro operazioni non entrano nell'indice: Home, matrici, guasto e durate vedono solo l'ultima revisione.
+            if (revisionIndex < tc.PrimaRevisioneNeiReport) continue;
+
             for (var attemptIndex = 0; attemptIndex < revision.Condizioni.Count; attemptIndex++)
             {
                 var condition = revision.Condizioni[attemptIndex];
@@ -2365,7 +2391,7 @@ public sealed class LocalTestIndexStore
         SqliteCommand? command = null;
         try
         {
-            for (var revisionIndex = 0; revisionIndex < tc.Esecuzioni.Count; revisionIndex++)
+            for (var revisionIndex = tc.PrimaRevisioneNeiReport; revisionIndex < tc.Esecuzioni.Count; revisionIndex++)
             {
                 var revision = tc.Esecuzioni[revisionIndex];
                 HashSet<Guid>? effectiveUids = null;

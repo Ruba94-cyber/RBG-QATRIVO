@@ -18,7 +18,10 @@ public sealed class TempoMatriceScaleTests : IDisposable
     private const double BudgetTuttiMs = 2000;
     private const double BudgetUltimoMs = 1500;
     private const double BudgetCopiaP95Ms = 500;
-    private const double BudgetMigrazioneMs = 60_000;
+    // La migrazione misurata non e' piu' solo 14 -> 15: riaprendo un indice a v14 si rieseguono anche i passi successivi
+    // (sorgenti Home globali, regola unita' operatore, contatore di revisione). A 100k: ~43 s su macchina scarica, ~116 s
+    // durante la suite completa (9 testhost in parallelo). Budget ~3,5x la misura a macchina scarica.
+    private const double BudgetMigrazioneMs = 150_000;
     private const double BudgetRicostruzioneMs = 300_000;
 
     private static readonly DateTime Giorno = new(2026, 1, 1, 0, 0, 0, DateTimeKind.Utc);
@@ -228,10 +231,8 @@ public sealed class TempoMatriceScaleTests : IDisposable
             tc.Esecuzioni.Add(revisione2);
             casi.Add(tc);
 
-            // Conteggio indipendente: ogni tentativo eseguito conta una volta nel totale generale; le durate note si sommano.
-            eleggibili += 3;
-            if (durataA is { } a) { somma += a; conosciuti++; durateNote++; }
-            somma += durataB; conosciuti++; durateNote++;
+            // Conteggio indipendente: contano solo i tentativi eseguiti dell'ultima revisione (qui la ripetizione).
+            eleggibili++;
             somma += durataRipetuta; conosciuti++; durateNote++;
             // L'operazione pianificata ha 99 minuti registrati nell'indice, ma non e' eseguita: non conta nei totali.
             durateNote++;

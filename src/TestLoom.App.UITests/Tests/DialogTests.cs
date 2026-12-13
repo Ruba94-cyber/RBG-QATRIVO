@@ -1,3 +1,4 @@
+using TestLoom.App.UITests.Helpers;
 using FlaUI.Core.AutomationElements;
 using TestLoom.App.UITests.Infrastructure;
 using TestLoom.App.UITests.PageObjects;
@@ -31,14 +32,15 @@ public sealed class DialogTests : UiTestBase
 
             Wait.ForCondition(() => App.IsWindowClosedByContent("SelectDialog_Items_ListBox"), "chiusura del dialog dopo Annulla");
 
-            // Nessuna componente selezionata: Salva deve quindi restare bloccato dalla validazione (componente obbligatoria
-            // nel template minimo di QA), la stessa garanzia usata dal test di validazione sulla Descrizione
-            // breve — qui a dimostrare che Annulla non ha lasciato per errore un'assegnazione parziale.
+            // Nessuna componente selezionata: il componente non e' richiesta senza funzionalita' di ambito componente (feedback 2026-12), quindi
+            // il Test si salva, ma Annulla non deve aver lasciato per errore un'assegnazione parziale del componente.
             editor.SetDescrizioneBreve("QA smoke - annulla scelta componente");
             editor.GoToTab(4);
             editor.Save();
 
-            Wait.ForCondition(() => editor.HasValidationErrors, "errore di validazione componente dopo Annulla nel dialog di scelta");
+            Wait.ForCondition(() => TestCoverageSeed.FileTestCase(Workspace).Count == 1, "Test salvato dopo Annulla");
+            var json = File.ReadAllText(Assert.Single(TestCoverageSeed.FileTestCase(Workspace)));
+            Assert.DoesNotContain(TestWorkspace.DefaultEcuName, json);
         }
         catch (Exception ex)
         {

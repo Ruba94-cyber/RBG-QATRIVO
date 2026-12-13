@@ -33,7 +33,7 @@ public sealed class DtcUiTests : UiTestBase
 
         var req = new Requisito
         {
-            Id = Req, Testo = "Requisito Extra con guasto", ApplicabileBanco = true, ModificatoDa = "UITests",
+            Id = Req, Testo = "Requisito Extra con guasto", ModificatoDa = "UITests",
             Guasto = new List<DtcRequisito>
             {
                 new() { Codice = "P0001", Componente = Componente }, new() { Codice = "P0002", Componente = Componente }, new() { Codice = "P0003", Componente = Componente },

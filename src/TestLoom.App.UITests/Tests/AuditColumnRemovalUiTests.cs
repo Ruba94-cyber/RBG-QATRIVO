@@ -38,15 +38,15 @@ public sealed class AuditColumnRemovalUiTests : UiTestBase
 
         var requisitoManuale = new Requisito
         {
-            Id = RequisitoManuale, Testo = "Valutazione manuale componente", ApplicabileVeicolo = true, ModificatoDa = "UITests",
+            Id = RequisitoManuale, Testo = "Valutazione manuale componente", ModificatoDa = "UITests",
         };
         var requisitoPropagata = new Requisito
         {
-            Id = RequisitoPropagata, Testo = "Valutazione propagata componente", ApplicabileVeicolo = true, ModificatoDa = "UITests",
+            Id = RequisitoPropagata, Testo = "Valutazione propagata componente", ModificatoDa = "UITests",
         };
         var requisitoArchiviato = new Requisito
         {
-            Id = RequisitoArchiviato, Testo = "Requisito archiviato", ApplicabileVeicolo = true, Archiviata = true, ModificatoDa = "UITests",
+            Id = RequisitoArchiviato, Testo = "Requisito archiviato", Archiviata = true, ModificatoDa = "UITests",
         };
         state.Master.Requisiti.Save(state.Master.Requisiti.Load().Concat(new[]
         {

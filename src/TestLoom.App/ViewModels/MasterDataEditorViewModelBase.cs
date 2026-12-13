@@ -59,7 +59,45 @@ public abstract partial class MasterDataEditorViewModelBase<T> : ViewModelBase, 
 
     /// <summary>Vero se c'è del testo di ricerca da rimuovere (feedback utente 2026-08-20, punti 3/9/20):
     /// pilota la visibilità del pulsante "Rimuovi filtri", stesso pattern già usato in Test/NonConformità.</summary>
-    public bool HaFiltriAttivi => !string.IsNullOrWhiteSpace(FiltroTesto);
+    public bool HaFiltriAttivi => !string.IsNullOrWhiteSpace(FiltroTesto) || HaFiltriAggiuntivi;
+
+    /// <summary>Punto di estensione (7.5.0): filtri propri di un catalogo oltre al testo (es. Veicolo/componente dei requisiti).
+    /// Concorrono a <see cref="HaFiltriAttivi"/> e vengono azzerati da "Rimuovi filtri" (<see cref="ReimpostaFiltriAggiuntivi"/>).</summary>
+    protected virtual bool HaFiltriAggiuntivi => false;
+
+    /// <summary>Azzera i filtri aggiuntivi della sottoclasse (default: nessuno).</summary>
+    protected virtual void ReimpostaFiltriAggiuntivi() { }
+
+    /// <summary>Sorgente paginata del catalogo (null se il catalogo non e paginato): la sottoclasse vi imposta i propri filtri
+    /// lato SQL prima di <see cref="ApplicaFiltriAggiuntivi"/>.</summary>
+    protected MasterDataPagedReadSource<T>? SorgentePaginata => _pagedRead;
+
+    /// <summary>Riapplica la vista dopo il cambio di un filtro aggiuntivo: nel percorso paginato ricarica la prima pagina dalla
+    /// query SQLite (con i filtri della sorgente), altrimenti ricalcola la vista in memoria (<see cref="IncludiNellaVista"/>).
+    /// Come per la ricerca testuale, in modifica con modifiche non salvate il cambio e rifiutato (ritorna false: il chiamante
+    /// ripristina il valore precedente).</summary>
+    protected bool ApplicaFiltriAggiuntivi()
+    {
+        if (UsaPaginazione)
+        {
+            if (InModifica && HaModifiche())
+            {
+                MessaggioErrore = LocalizationService.Instance.Traduci("MasterDataSalvaPaginaPrimaDiNavigare");
+                return false;
+            }
+            var paginaPrecedente = PaginaCorrente;
+            PaginaCorrente = 1;
+            if (!RicaricaPaginaPaginataSenzaRefresh() && InModifica)
+            {
+                PaginaCorrente = paginaPrecedente;
+                return false;
+            }
+        }
+        else RicalcolaItemsAttivi();
+        OnPropertyChanged(nameof(HaFiltriAttivi));
+        NotificaStatoVuoto();
+        return true;
+    }
 
     partial void OnFiltroTestoChanged(string value)
     {
@@ -83,7 +121,11 @@ public abstract partial class MasterDataEditorViewModelBase<T> : ViewModelBase, 
     }
 
     [RelayCommand]
-    private void ReimpostaFiltri() => FiltroTesto = "";
+    private void ReimpostaFiltri()
+    {
+        FiltroTesto = "";
+        if (HaFiltriAggiuntivi) ReimpostaFiltriAggiuntivi();
+    }
 
     /// <summary>Sottoinsieme di Items senza le righe archiviate: è questa la collezione mostrata nella tabella
     /// di lavoro di ciascun master data, non più Items direttamente (feedback utente 2026-08-18, punto 6 —
@@ -1094,7 +1136,7 @@ public abstract partial class MasterDataEditorViewModelBase<T> : ViewModelBase, 
         // Con un filtro testuale attivo la riga nuova (nome vuoto) non lo soddisferebbe e resterebbe invisibile:
         // "+Nuovo" sembrerebbe non aver fatto nulla. Il filtro viene quindi azzerato prima (in modifica il cambio
         // filtro ricalcola solo la vista sulle righe gia' in memoria, non ricarica nulla).
-        if (HaFiltriAttivi) FiltroTesto = "";
+        if (HaFiltriAttivi) { FiltroTesto = ""; if (HaFiltriAggiuntivi) ReimpostaFiltriAggiuntivi(); }
         var nuovo = new T { UltimaModifica = DateTime.Now, ModificatoDa = _state.Config.OperatoreAttivo, CreatoDa = _state.Config.OperatoreAttivo };
         InizializzaNuovo(nuovo);
         nuovo.Changelog.Add(new ChangelogEntry { Data = DateTime.Now, Operatore = _state.Config.OperatoreAttivo, Campo = "(riga)", ValoreNuovo = "creata" });
@@ -1236,6 +1278,10 @@ public abstract partial class MasterDataEditorViewModelBase<T> : ViewModelBase, 
     /// import viene bloccato prima di modificare Items, così l'utente non resta con un'importazione parziale.</summary>
     protected virtual IReadOnlyList<string> ValidaRigaImport(T item) => Array.Empty<string>();
 
+    /// <summary>Controllo della riga di intestazione prima della lettura per posizione: ritorna l'unico messaggio che blocca
+    /// l'intero import (file con un layout non piu valido), altrimenti null.</summary>
+    protected virtual string? ValidaIntestazioneImport(IReadOnlyList<string> intestazioni) => null;
+
     /// <summary>Consente ai master molti-a-molti (per esempio componente→Veicoli) di fondere in modo additivo
     /// righe Excel con la stessa chiave. Il default conserva la regola storica: duplicati saltati.</summary>
     protected virtual bool ProvaUnisciRigaImport(T destinazione, T sorgente) => false;
@@ -1321,6 +1367,11 @@ public abstract partial class MasterDataEditorViewModelBase<T> : ViewModelBase, 
         try
         {
             List<List<string>> righe;
+            using (var fsIntestazione = File.OpenRead(richiesta.PercorsoFile))
+            {
+                var erroreIntestazione = ValidaIntestazioneImport(ExcelImportService.LeggiIntestazione(fsIntestazione, richiesta.Foglio, richiesta.RigaIntestazione));
+                if (erroreIntestazione != null) throw new InvalidDataException(erroreIntestazione);
+            }
             using (var fs = File.OpenRead(richiesta.PercorsoFile)) righe = ExcelImportService.LeggiRigheOrdinate(fs, richiesta.Foglio, richiesta.RigaIntestazione, avvisiLettura);
             righeLette = righe.Count;
 

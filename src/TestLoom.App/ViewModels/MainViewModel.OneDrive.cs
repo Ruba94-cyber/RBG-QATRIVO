@@ -18,8 +18,17 @@ public partial class MainViewModel
     /// <summary>Cartella dati corrente, per la sincronizzazione di chiusura (MainWindow).</summary>
     public string? RadiceCondivisaCorrente => _state.Config.CartellaCondivisa;
 
-    private void AggiornaStatoOneDrive() =>
+    /// <summary>Stato OneDrive NON bloccante ("sincronizzazione in corso", "N modifiche in coda di caricamento", ...): solo informativo.</summary>
+    [ObservableProperty] private string testoStatoOneDriveInformativo = "";
+    [ObservableProperty] private bool mostraStatoOneDriveInformativo;
+
+    private void AggiornaStatoOneDrive()
+    {
         MostraRiprovaOneDrive = OneDriveSyncGate.Attivo(_state.Config.CartellaCondivisa);
+        var testo = OneDriveSync.TestoStatoInformativo(_state.Config.CartellaCondivisa);
+        TestoStatoOneDriveInformativo = testo;
+        MostraStatoOneDriveInformativo = testo.Length > 0;
+    }
 
     [RelayCommand]
     private async Task RiprovaOneDrive()

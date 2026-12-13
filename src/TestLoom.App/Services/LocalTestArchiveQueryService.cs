@@ -692,19 +692,16 @@ public sealed class LocalTestArchiveQueryService
         return snapshot;
     }
 
-    public CoverageBucket GetRequirementCoverage(
-        IReadOnlyList<Requisito> requisiti,
-        bool soloBanco = false,
-        bool soloVeicolo = false)
+    public CoverageBucket GetRequirementCoverage(IReadOnlyList<Requisito> requisiti)
     {
         ArgumentNullException.ThrowIfNull(requisiti);
         using var connection = Open();
         using var snapshot = new LocalIndexSnapshot(connection);
-        return GetRequirementCoverageCore(connection, snapshot, requisiti, soloBanco, soloVeicolo);
+        return GetRequirementCoverageCore(connection, snapshot, requisiti);
     }
 
     private readonly object _coverageCacheLock = new();
-    private (long Generazione, long Revisione, int RequisitiHash, bool SoloBanco, bool SoloVeicolo, CoverageBucket Bucket)? _cachedCoverage;
+    private (long Generazione, long Revisione, int RequisitiHash, CoverageBucket Bucket)? _cachedCoverage;
 
     private static CoverageBucket CloneCoverageBucket(CoverageBucket b) => new CoverageBucket
     {
@@ -720,16 +717,13 @@ public sealed class LocalTestArchiveQueryService
     /// la query di copertura (ranking per requisito più, se serve, il ranking Extra per requisito×veicolo) veniva
     /// ripetuta a ogni rivisita anche a dati identici (~390ms su 100k Test). L'istanza di questo servizio
     /// sopravvive fra le Aggiorna() successive fino a un cambio di Generazione (vedi HomeViewModel.Scalable.
-    /// GetScalableArchiveQuery), quindi la cache per (Generazione, revisione dell'indice, requisiti, soloBanco,
-    /// soloVeicolo) è invalidata esattamente quando lo è già GetSnapshot/GetRequirementCoverage della dashboard:
+    /// GetScalableArchiveQuery), quindi la cache per (Generazione, revisione dell'indice, requisiti) è invalidata esattamente quando lo è già GetSnapshot/GetRequirementCoverage della dashboard:
     /// stessa politica, nessuna dipendenza da data/dimensione file.
     /// </summary>
     private CoverageBucket GetRequirementCoverageCore(
         SqliteConnection connection,
         LocalIndexSnapshot snapshot,
-        IReadOnlyList<Requisito> requisiti,
-        bool soloBanco,
-        bool soloVeicolo)
+        IReadOnlyList<Requisito> requisiti)
     {
         var requisitiHash = RequisitiCoverageCacheKey.ComputeHash(requisiti);
         lock (_coverageCacheLock)
@@ -737,20 +731,18 @@ public sealed class LocalTestArchiveQueryService
             if (snapshot.Cacheabile && _cachedCoverage.HasValue &&
                 _cachedCoverage.Value.Generazione == Generazione &&
                 _cachedCoverage.Value.Revisione == snapshot.Revisione &&
-                _cachedCoverage.Value.RequisitiHash == requisitiHash &&
-                _cachedCoverage.Value.SoloBanco == soloBanco &&
-                _cachedCoverage.Value.SoloVeicolo == soloVeicolo)
+                _cachedCoverage.Value.RequisitiHash == requisitiHash)
             {
                 return CloneCoverageBucket(_cachedCoverage.Value.Bucket);
             }
         }
 
-        var bucket = ComputeRequirementCoverageCore(connection, snapshot.Transazione, requisiti, soloBanco, soloVeicolo);
+        var bucket = ComputeRequirementCoverageCore(connection, snapshot.Transazione, requisiti);
 
         lock (_coverageCacheLock)
         {
             if (snapshot.Cacheabile)
-                _cachedCoverage = (Generazione, snapshot.Revisione, requisitiHash, soloBanco, soloVeicolo, CloneCoverageBucket(bucket));
+                _cachedCoverage = (Generazione, snapshot.Revisione, requisitiHash, CloneCoverageBucket(bucket));
         }
         return bucket;
     }
@@ -758,9 +750,7 @@ public sealed class LocalTestArchiveQueryService
     private CoverageBucket ComputeRequirementCoverageCore(
         SqliteConnection connection,
         SqliteTransaction transaction,
-        IReadOnlyList<Requisito> requisiti,
-        bool soloBanco,
-        bool soloVeicolo)
+        IReadOnlyList<Requisito> requisiti)
     {
         // Le due mappe sono una sola fotografia logica (transazione dello snapshot del chiamante): un refresh fra la query
         // standard e quella Extra non deve combinare risultati appartenenti a commit diversi.
@@ -787,7 +777,7 @@ public sealed class LocalTestArchiveQueryService
                            ) rn
                     FROM test_requirement rq
                     CROSS JOIN test_summary s ON s.uid = rq.test_uid AND s.eliminato = 0
-                    CROSS JOIN test_revision r ON r.test_uid = s.uid
+                    CROSS JOIN test_revision r ON r.test_uid = s.uid AND r.revision_index = (SELECT MAX(x.revision_index) FROM test_revision x WHERE x.test_uid = s.uid)
                 )
                 SELECT requisito, outcome FROM ranked WHERE rn = 1;
                 """;
@@ -801,10 +791,7 @@ public sealed class LocalTestArchiveQueryService
         // della prima apertura Home a 100k. I requisiti legacy/standard non leggono mai la mappa Extra:
         // evitarlo in quel caso non cambia il risultato e non indebolisce lo snapshot della query standard.
         // Se esiste almeno un Extra applicabile, il command resta nella stessa read transaction.
-        var hasApplicableD4D = requisiti.Any(r => !r.Archiviata &&
-            (!soloBanco || r.ApplicabileBanco) &&
-            (!soloVeicolo || r.ApplicabileVeicolo) &&
-            RequisitoApplicabilita.ED4D(r));
+        var hasApplicableD4D = requisiti.Any(r => !r.Archiviata && RequisitoApplicabilita.ED4D(r));
         if (haRevisioni && hasApplicableD4D)
         {
             RequirementCoverageD4DReadObserver?.Invoke();
@@ -820,7 +807,7 @@ public sealed class LocalTestArchiveQueryService
                         FROM test_requirement rq
                         CROSS JOIN test_summary s ON s.uid = rq.test_uid AND s.eliminato = 0
                         CROSS JOIN test_vehicle v ON v.test_uid = s.uid
-                        CROSS JOIN test_revision r ON r.test_uid = s.uid
+                        CROSS JOIN test_revision r ON r.test_uid = s.uid AND r.revision_index = (SELECT MAX(x.revision_index) FROM test_revision x WHERE x.test_uid = s.uid)
                     )
                     SELECT requisito, veicolo, outcome FROM ranked WHERE rn = 1;
                     """;
@@ -831,9 +818,6 @@ public sealed class LocalTestArchiveQueryService
         var bucket = new CoverageBucket();
         foreach (var requisito in requisiti.Where(r => !r.Archiviata))
         {
-            if (soloBanco && !requisito.ApplicabileBanco) continue;
-            if (soloVeicolo && !requisito.ApplicabileVeicolo) continue;
-
             if (!RequisitoApplicabilita.ED4D(requisito))
             {
                 AccumulateCoverage(bucket,
@@ -951,7 +935,7 @@ public sealed class LocalTestArchiveQueryService
         // guadagno per un batch che a 100k Test resta comunque bounded (LIMIT/OFFSET su indice).
         var (componente, summary) = GetEcuESommarioConCache(connection, snapshot, request.ActiveOperator, request.IncludeEcu, request.IncludeSummary);
         var coverage = request.Requisiti != null
-            ? GetRequirementCoverageCore(connection, snapshot, request.Requisiti, request.SoloBanco, request.SoloVeicolo)
+            ? GetRequirementCoverageCore(connection, snapshot, request.Requisiti)
             : null;
 
         var customFieldValues = new Dictionary<string, IReadOnlyList<string>>();
@@ -1488,8 +1472,6 @@ public sealed class LocalHomeAggiornaBatchRequest
     public bool IncludeSummary { get; init; } = true;
     public string? ActiveOperator { get; init; }
     public IReadOnlyList<Requisito>? Requisiti { get; init; }
-    public bool SoloBanco { get; init; }
-    public bool SoloVeicolo { get; init; }
     public IReadOnlyList<string> CustomFieldKeys { get; init; } = Array.Empty<string>();
     public LocalTestArchiveQuery? TodoQuery { get; init; }
     public LocalTestArchiveQuery? DoneQuery { get; init; }

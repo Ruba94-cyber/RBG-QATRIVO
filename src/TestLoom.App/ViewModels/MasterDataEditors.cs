@@ -69,7 +69,120 @@ public class RequisitiViewModel : MasterDataEditorViewModelBase<Requisito>
         return s;
     }
 
-    protected override bool IncludiNellaVista(Requisito item) => RequisitoApplicabilita.TipoDi(item) == Scheda;
+    protected override bool IncludiNellaVista(Requisito item) =>
+        RequisitoApplicabilita.TipoDi(item) == Scheda && RequisitoApplicabilita.CorrispondeFiltro(item, _filtroVeicolo, _filtroEcu);
+
+    // === Filtri Veicolo / componente dell'elenco (7.5.0) ===================================================================
+    // Stessa semantica nei due percorsi: in memoria IncludiNellaVista -> RequisitoApplicabilita.CorrispondeFiltro; nel
+    // percorso paginato la sorgente SQLite riceve gli stessi valori (LocalMasterIndexStore, predicato json_each sul JSON).
+
+    /// <summary>Voce di un menu filtro: <see cref="Valore"/> null = "tutti" (nessun filtro).</summary>
+    public sealed record OpzioneFiltro(string? Valore, string Etichetta)
+    {
+        public override string ToString() => Etichetta;
+    }
+
+    private string? _filtroVeicolo;
+    private string? _filtroEcu;
+    private List<OpzioneFiltro>? _opzioniVeicolo;
+    private List<OpzioneFiltro>? _opzioniEcu;
+
+    /// <summary>Veicolo selezionato nel filtro (null = tutti).</summary>
+    public string? FiltroVeicolo
+    {
+        get => _filtroVeicolo;
+        set => ImpostaFiltro(ref _filtroVeicolo, value, nameof(FiltroVeicolo), nameof(FiltroVeicoloOpzione));
+    }
+
+    /// <summary>componente selezionata nel filtro (null = tutte).</summary>
+    public string? FiltroEcu
+    {
+        get => _filtroEcu;
+        set => ImpostaFiltro(ref _filtroEcu, value, nameof(FiltroEcu), nameof(FiltroEcuOpzione));
+    }
+
+    /// <summary>Opzioni del menu Veicolo: "tutti" + veicoli attivi dell'anagrafica.</summary>
+    public IReadOnlyList<OpzioneFiltro> OpzioniFiltroVeicolo => _opzioniVeicolo ??= CreaOpzioni(
+        LocalizationService.Instance.Traduci("ReqFiltroTuttiVeicoli"),
+        StatoApp.Master.Veicoli.Load().Where(v => !v.Archiviata).Select(v => v.Nome), _filtroVeicolo);
+
+    /// <summary>Opzioni del menu componente: "tutte" + componente attive dell'anagrafica.</summary>
+    public IReadOnlyList<OpzioneFiltro> OpzioniFiltroEcu => _opzioniEcu ??= CreaOpzioni(
+        LocalizationService.Instance.Traduci("ReqFiltroTutteEcu"),
+        StatoApp.Master.Componente.Load().Where(e => !e.Archiviata).Select(e => e.Nome), _filtroEcu);
+
+    public OpzioneFiltro? FiltroVeicoloOpzione
+    {
+        get => OpzioniFiltroVeicolo.FirstOrDefault(o => string.Equals(o.Valore, _filtroVeicolo, StringComparison.OrdinalIgnoreCase)) ?? OpzioniFiltroVeicolo[0];
+        set { if (value != null) FiltroVeicolo = value.Valore; }
+    }
+
+    public OpzioneFiltro? FiltroEcuOpzione
+    {
+        get => OpzioniFiltroEcu.FirstOrDefault(o => string.Equals(o.Valore, _filtroEcu, StringComparison.OrdinalIgnoreCase)) ?? OpzioniFiltroEcu[0];
+        set { if (value != null) FiltroEcu = value.Valore; }
+    }
+
+    /// <summary>"Tutti" in testa, poi i nomi in ordine naturale; il valore attualmente filtrato resta tra le opzioni anche se nel
+    /// frattempo e stato archiviato (cosi la selezione non sparisce in silenzio).</summary>
+    private static List<OpzioneFiltro> CreaOpzioni(string etichettaTutti, IEnumerable<string> nomi, string? corrente) =>
+        new[] { new OpzioneFiltro(null, etichettaTutti) }
+            .Concat(nomi.Append(corrente ?? "").Where(n => !string.IsNullOrWhiteSpace(n)).Select(n => n.Trim())
+                .Distinct(StringComparer.OrdinalIgnoreCase).OrderBy(n => n, NaturalStringComparer.Instance)
+                .Select(n => new OpzioneFiltro(n, n)))
+            .ToList();
+
+    protected override bool HaFiltriAggiuntivi => _filtroVeicolo != null || _filtroEcu != null;
+
+    protected override void ReimpostaFiltriAggiuntivi()
+    {
+        var veicolo = _filtroVeicolo; var componente = _filtroEcu;
+        _filtroVeicolo = null; _filtroEcu = null;
+        SincronizzaFiltriSorgente();
+        if (!ApplicaFiltriAggiuntivi()) { _filtroVeicolo = veicolo; _filtroEcu = componente; SincronizzaFiltriSorgente(); }
+        NotificaFiltri();
+    }
+
+    private void ImpostaFiltro(ref string? campo, string? valore, string nome, string nomeOpzione)
+    {
+        var nuovo = string.IsNullOrWhiteSpace(valore) ? null : valore.Trim();
+        if (string.Equals(campo, nuovo, StringComparison.OrdinalIgnoreCase)) return;
+        var precedente = campo;
+        campo = nuovo;
+        SincronizzaFiltriSorgente();
+        if (!ApplicaFiltriAggiuntivi())
+        {
+            // Modifiche non salvate in una vista paginata: il filtro resta quello di prima (stessa regola della ricerca).
+            campo = precedente;
+            SincronizzaFiltriSorgente();
+        }
+        OnPropertyChanged(nome);
+        OnPropertyChanged(nomeOpzione);
+        OnPropertyChanged(nameof(HaFiltriAttivi));
+    }
+
+    private void SincronizzaFiltriSorgente()
+    {
+        if (SorgentePaginata is not { } sorgente) return;
+        sorgente.FiltroVeicoloRequisito = _filtroVeicolo;
+        sorgente.FiltroEcuRequisito = _filtroEcu;
+    }
+
+    private void NotificaFiltri()
+    {
+        OnPropertyChanged(nameof(FiltroVeicolo)); OnPropertyChanged(nameof(FiltroVeicoloOpzione));
+        OnPropertyChanged(nameof(FiltroEcu)); OnPropertyChanged(nameof(FiltroEcuOpzione));
+        OnPropertyChanged(nameof(HaFiltriAttivi));
+    }
+
+    /// <summary>Le anagrafiche Veicoli/componente possono essere cambiate da un altro PC: le opzioni dei filtri si rileggono.</summary>
+    protected override void OnDatiRicaricati()
+    {
+        base.OnDatiRicaricati();
+        _opzioniVeicolo = null; _opzioniEcu = null;
+        OnPropertyChanged(nameof(OpzioniFiltroVeicolo)); OnPropertyChanged(nameof(OpzioniFiltroEcu));
+        OnPropertyChanged(nameof(FiltroVeicoloOpzione)); OnPropertyChanged(nameof(FiltroEcuOpzione));
+    }
 
     protected override void InizializzaNuovo(Requisito nuovo)
     {
@@ -834,88 +947,140 @@ public class RequisitiViewModel : MasterDataEditorViewModelBase<Requisito>
     /// <summary>Ultimo report di import guasto (importate/duplicate/scartate con motivo), per UI e test.</summary>
     public DtcImportReport? UltimoReportDtc { get; private set; }
 
-    /// <summary>Ordine posizionale import Excel (feedback utente 2026-08-20, punto 8): stesso ordine delle
-    /// colonne editabili a schermo in RequisitiView (Id, Testo, ApplicabileBanco, ApplicabileVeicolo).</summary>
-    /// <summary>Contratto Excel: A Id, B Testo, C Banco, D Veicolo (invariate) + E OPZIONALE "Veicolo-componente Extra" (coppie
-    /// "Veicolo|componente; Veicolo|componente", solo scheda Extra). Un file a 4 colonne (o con la E vuota) non tocca mai le coppie esistenti;
-    /// con la E valorizzata le coppie si AGGIUNGONO a quelle esistenti (mai rimosse/sovrascritte).</summary>
-    protected override IReadOnlyList<string> ColonneImportOrdine => new[] { nameof(Requisito.Id), nameof(Requisito.Testo), nameof(Requisito.ApplicabileBanco), nameof(Requisito.ApplicabileVeicolo), nameof(Requisito.VeicoliEcuD4DTesto), nameof(Requisito.PolarionTesto) };
+    /// <summary>Contratto Excel posizionale (7.5.0, stesso ordine dell'export RequisitiExcelExportService, cosi export->import
+    /// fa round-trip): A Id, B Testo, C "Veicolo-componente Extra" (coppie "Veicolo|componente; Veicolo|componente"), D "Sottoveicoli Extra" (nomi
+    /// separati da ";"), E "Ticketing" (collegamenti "PROGETTO/ID" separati da ";"). C e D si importano solo nella scheda Extra e
+    /// sono validate contro le anagrafiche Veicoli/componente con le stesse regole dei selettori della UI. Su un requisito esistente
+    /// coppie, sottoveicoli e collegamenti si AGGIUNGONO (unione senza duplicati), mai rimossi o sovrascritti. Le colonne
+    /// storiche Banco/Veicolo non esistono piu: i loro valori restano solo nel JSON (ExtensionData) per i client vecchi.</summary>
+    protected override IReadOnlyList<string> ColonneImportOrdine => new[] { nameof(Requisito.Id), nameof(Requisito.Testo), nameof(Requisito.VeicoliEcuD4DTesto), nameof(Requisito.SottoveicoliD4DTesto), nameof(Requisito.PolarionTesto) };
+
+    protected override string? ValidaIntestazioneImport(IReadOnlyList<string> intestazioni) =>
+        RequisitiExcelExportService.FormatoImportObsoleto(intestazioni)
+            ? LocalizationService.Instance.Traduci("RequisitiImportFormatoObsoleto") : null;
 
     protected override IReadOnlyList<string> ValidaRigaImport(Requisito item)
     {
         var loc = LocalizationService.Instance;
         const string col = "Veicolo-componente Extra";
+        const string colSv = "Sottoveicoli Extra";
         var errori = new List<string>();
         if (item.PolarionTestoNonValido is { Length: > 0 } polarionNonValido)
             errori.Add(loc.Scegli(
-                $"Colonna Ticketing: collegamento non valido ({polarionNonValido}); atteso \"PROGETTO/ID\" (es. REQ_PROJ/REQ-123).",
-                $"Ticketing column: invalid link ({polarionNonValido}); expected \"PROJECT/ID\" (e.g. REQ_PROJ/REQ-123).",
-                $"Colonne Ticketing : lien non valide ({polarionNonValido}) ; attendu « PROJET/ID » (ex. REQ_PROJ/REQ-123)."));
+                $"Colonna Ticketing: collegamento non valido ({polarionNonValido}); atteso \"PROGETTO/ID\" (es. REQ_PROJ/REQ-123), piu collegamenti separati da \";\".",
+                $"Ticketing column: invalid link ({polarionNonValido}); expected \"PROJECT/ID\" (e.g. REQ_PROJ/REQ-123), several links separated by \";\".",
+                $"Colonne Ticketing : lien non valide ({polarionNonValido}) ; attendu « PROJET/ID » (ex. REQ_PROJ/REQ-123), plusieurs liens séparés par « ; »."));
         if (item.VeicoliEcuD4DNonValide is { Count: > 0 } nonValide)
             errori.Add(loc.Scegli(
                 $"Colonna {col}: formato non valido ({string.Join("; ", nonValide)}); atteso \"Veicolo|componente; Veicolo|componente\".",
                 $"Column {col}: invalid format ({string.Join("; ", nonValide)}); expected \"Vehicle|componente; Vehicle|componente\".",
                 $"Colonne {col} : format non valide ({string.Join("; ", nonValide)}) ; attendu « Véhicule|componente; Véhicule|componente »."));
-        if (item.VeicoliEcuD4D is { Count: > 0 } coppie)
+        var sottoveicoliFile = RequisitoApplicabilita.SottoveicoliDi(item);
+        var coppie = item.VeicoliEcuD4D ?? new List<RequisitoVeicoloEcu>();
+        if (!ESchedaD4d)
         {
-            if (!ESchedaD4d)
+            if (coppie.Count > 0)
                 errori.Add(loc.Scegli($"Colonna {col} valorizzata: le coppie si importano solo nella scheda Extra.",
                     $"Column {col} is filled in: pairs can only be imported in the Extra tab.",
                     $"Colonne {col} renseignée : les paires ne s'importent que dans l'onglet Extra."));
-            else
-            {
-                var veicoli = VeicoliAnagrafica; var componente = EcuDisponibili;
-                var ignoti = coppie.SelectMany(c => new[]
-                    {
-                        veicoli.Contains(c.Veicolo, StringComparer.OrdinalIgnoreCase) ? null : loc.Scegli("veicolo ", "vehicle ", "véhicule ") + c.Veicolo,
-                        componente.Contains(c.Componente, StringComparer.OrdinalIgnoreCase) ? null : "Componente " + c.Componente
-                    })
-                    .Where(x => x != null).Distinct(StringComparer.OrdinalIgnoreCase).ToList();
-                if (ignoti.Count > 0)
-                    errori.Add(loc.Scegli($"Colonna {col}: non presenti nei master ({string.Join(", ", ignoti)}).",
-                        $"Column {col}: not present in the masters ({string.Join(", ", ignoti)}).",
-                        $"Colonne {col} : absents des référentiels ({string.Join(", ", ignoti)})."));
-                // Stessa invariante della UI (selezione sottoveicoli): se il requisito esistente dichiara dei sottoveicoli, le coppie
-                // possono riguardare solo quei veicoli. Un requisito nuovo non dichiara sottoveicoli (non importabili): nessun vincolo.
-                var esistente = Items.FirstOrDefault(r => string.Equals(r.Id, item.Id, StringComparison.OrdinalIgnoreCase))
-                    ?? StatoApp.Master.Requisiti.Load().FirstOrDefault(r => string.Equals(r.Id, item.Id, StringComparison.OrdinalIgnoreCase));
-                if (esistente != null && RequisitoApplicabilita.ED4D(esistente) && RequisitoApplicabilita.SottoveicoliDi(esistente) is { Count: > 0 } ammessi)
+            if (sottoveicoliFile.Count > 0)
+                errori.Add(loc.Scegli($"Colonna {colSv} valorizzata: i sottoveicoli si importano solo nella scheda Extra.",
+                    $"Column {colSv} is filled in: sub-vehicles can only be imported in the Extra tab.",
+                    $"Colonne {colSv} renseignée : les sous-véhicules ne s'importent que dans l'onglet Extra."));
+            return errori;
+        }
+        if (coppie.Count == 0 && sottoveicoliFile.Count == 0) return errori;
+
+        var veicoli = VeicoliAnagrafica; var componente = EcuDisponibili;
+        if (coppie.Count > 0)
+        {
+            var ignoti = coppie.SelectMany(c => new[]
                 {
-                    var fuori = coppie.Select(c => c.Veicolo).Where(v => !ammessi.Contains(v, StringComparer.OrdinalIgnoreCase))
-                        .Distinct(StringComparer.OrdinalIgnoreCase).ToList();
-                    if (fuori.Count > 0)
-                        errori.Add(loc.Scegli(
-                            $"Colonna {col}: veicoli non ammessi dai sottoveicoli del requisito {item.Id} ({string.Join(", ", fuori)}); ammessi: {string.Join(", ", ammessi)}.",
-                            $"Column {col}: vehicles not allowed by the sub-vehicles of requirement {item.Id} ({string.Join(", ", fuori)}); allowed: {string.Join(", ", ammessi)}.",
-                            $"Colonne {col} : véhicules non admis par les sous-véhicules de l'exigence {item.Id} ({string.Join(", ", fuori)}) ; admis : {string.Join(", ", ammessi)}."));
-                }
-            }
+                    veicoli.Contains(c.Veicolo, StringComparer.OrdinalIgnoreCase) ? null : loc.Scegli("veicolo ", "vehicle ", "véhicule ") + c.Veicolo,
+                    componente.Contains(c.Componente, StringComparer.OrdinalIgnoreCase) ? null : "Componente " + c.Componente
+                })
+                .Where(x => x != null).Distinct(StringComparer.OrdinalIgnoreCase).ToList();
+            if (ignoti.Count > 0)
+                errori.Add(loc.Scegli($"Colonna {col}: non presenti nei master ({string.Join(", ", ignoti)}).",
+                    $"Column {col}: not present in the masters ({string.Join(", ", ignoti)}).",
+                    $"Colonne {col} : absents des référentiels ({string.Join(", ", ignoti)})."));
+        }
+        // Stessa regola del selettore sottoveicoli della UI: solo veicoli attivi dell'anagrafica Veicoli.
+        var svIgnoti = sottoveicoliFile.Where(v => !veicoli.Contains(v, StringComparer.OrdinalIgnoreCase)).ToList();
+        if (svIgnoti.Count > 0)
+            errori.Add(loc.Scegli($"Colonna {colSv}: veicoli non presenti nell'anagrafica Veicoli ({string.Join(", ", svIgnoti)}).",
+                $"Column {colSv}: vehicles not present in the Vehicles master ({string.Join(", ", svIgnoti)}).",
+                $"Colonne {colSv} : véhicules absents du référentiel Véhicules ({string.Join(", ", svIgnoti)})."));
+
+        // Stessa invariante della UI (selezione sottoveicoli / coppie): se dopo l'unione il requisito dichiara dei sottoveicoli,
+        // TUTTE le coppie (esistenti e del file) devono riguardare solo quei veicoli. L'unione e additiva, quindi i sottoveicoli
+        // risultanti sono esistenti + file; se entrambi sono vuoti il requisito vale per tutti i veicoli e non c'e vincolo.
+        var esistente = Items.FirstOrDefault(r => string.Equals(r.Id, item.Id, StringComparison.OrdinalIgnoreCase))
+            ?? StatoApp.Master.Requisiti.Load().FirstOrDefault(r => string.Equals(r.Id, item.Id, StringComparison.OrdinalIgnoreCase));
+        var esistenteD4d = esistente != null && RequisitoApplicabilita.ED4D(esistente);
+        var ammessi = (esistenteD4d ? RequisitoApplicabilita.SottoveicoliDi(esistente!) : Array.Empty<string>())
+            .Concat(sottoveicoliFile).Distinct(StringComparer.OrdinalIgnoreCase).ToList();
+        if (ammessi.Count > 0)
+        {
+            var coppieRisultanti = coppie.Concat(esistenteD4d ? esistente!.VeicoliEcuD4D ?? new() : new());
+            var fuori = coppieRisultanti.Select(c => c.Veicolo).Where(v => !ammessi.Contains(v, StringComparer.OrdinalIgnoreCase))
+                .Distinct(StringComparer.OrdinalIgnoreCase).ToList();
+            if (fuori.Count > 0)
+                errori.Add(loc.Scegli(
+                    $"Colonna {col}: veicoli non ammessi dai sottoveicoli del requisito {item.Id} ({string.Join(", ", fuori)}); ammessi: {string.Join(", ", ammessi)}.",
+                    $"Column {col}: vehicles not allowed by the sub-vehicles of requirement {item.Id} ({string.Join(", ", fuori)}); allowed: {string.Join(", ", ammessi)}.",
+                    $"Colonne {col} : véhicules non admis par les sous-véhicules de l'exigence {item.Id} ({string.Join(", ", fuori)}) ; admis : {string.Join(", ", ammessi)}."));
         }
         return errori;
     }
 
-    /// <summary>Unione additiva delle coppie Extra su un requisito Extra gia' esistente: aggiunge le coppie mancanti (i nomi come
-    /// scritti nel file, gia' validati contro i master), non rimuove mai nulla. Righe senza coppie nel file, o requisiti esistenti non Extra: invariati (saltati).</summary>
+    /// <summary>Unione additiva su un requisito gia esistente: collegamenti Ticketing, sottoveicoli Extra e coppie veicolo-componente
+    /// mancanti vengono AGGIUNTI (i nomi come scritti nel file, gia validati contro i master), nulla e mai rimosso. Righe senza
+    /// valori nel file, o requisiti esistenti non Extra per i dati Extra: invariati (saltati).</summary>
     protected override bool ProvaUnisciRigaImport(Requisito destinazione, Requisito sorgente)
     {
         var polarionUnito = ProvaUnisciPolarion(destinazione, sorgente);
+        var sottoveicoliUniti = ProvaUnisciSottoveicoliD4D(destinazione, sorgente);
         var d4dUnito = ProvaUnisciCoppieD4D(destinazione, sorgente);
-        return polarionUnito || d4dUnito;
+        return polarionUnito || sottoveicoliUniti || d4dUnito;
     }
 
-    /// <summary>Il collegamento Ticketing del file riempie SOLO un requisito esistente ancora senza collegamento: un import non
-    /// sovrascrive mai un collegamento gia' impostato (anche diverso), coerente con la regola "mai sovrascrivere" dell'import.</summary>
+    /// <summary>I collegamenti Ticketing del file si UNISCONO a quelli del requisito esistente (7.5.0, collegamenti multipli):
+    /// quelli mancanti si aggiungono in coda, quelli gia presenti (senza maiuscole) sono ignorati, nessuno e mai rimosso o
+    /// sostituito: il primo collegamento esistente resta il primo.</summary>
     private bool ProvaUnisciPolarion(Requisito destinazione, Requisito sorgente)
     {
-        if (RequisitoPolarionRegole.Di(sorgente) is not { } nuovo || RequisitoPolarionRegole.Di(destinazione) is not null) return false;
-        if (!string.IsNullOrWhiteSpace(destinazione.PolarionProgetto) || !string.IsNullOrWhiteSpace(destinazione.PolarionWorkItemId)) return false;
-        RequisitoPolarionRegole.Imposta(destinazione, nuovo);
+        var nuovi = RequisitoPolarionRegole.Tutti(sorgente);
+        if (nuovi.Count == 0) return false;
+        var aggiunti = RequisitoPolarionRegole.Unisci(destinazione, nuovi);
+        if (aggiunti.Count == 0) return false;
         destinazione.UltimaModifica = DateTime.Now;
         destinazione.ModificatoDa = StatoApp.Config.OperatoreAttivo;
         destinazione.Changelog.Add(new ChangelogEntry
         {
             Data = DateTime.Now, Operatore = StatoApp.Config.OperatoreAttivo,
-            Campo = nameof(Requisito.PolarionTesto), ValoreNuovo = nuovo.ToString()
+            Campo = nameof(Requisito.PolarionTesto), ValoreNuovo = RequisitoPolarionRegole.FormattaElenco(aggiunti)
+        });
+        return true;
+    }
+
+    /// <summary>Sottoveicoli Extra del file aggiunti a quelli del requisito Extra esistente (mai rimossi). Un requisito Extra senza
+    /// sottoveicoli vale per tutti i veicoli: importarne alcuni lo RESTRINGE a quelli, scelta esplicita del file (la validazione
+    /// ha gia verificato che nessuna coppia veicolo-componente esistente resti fuori).</summary>
+    private bool ProvaUnisciSottoveicoliD4D(Requisito destinazione, Requisito sorgente)
+    {
+        var nuovi = RequisitoApplicabilita.SottoveicoliDi(sorgente);
+        if (nuovi.Count == 0 || !RequisitoApplicabilita.ED4D(destinazione)) return false;
+        var attuali = RequisitoApplicabilita.SottoveicoliDi(destinazione);
+        var aggiunti = nuovi.Where(v => !attuali.Contains(v, StringComparer.OrdinalIgnoreCase)).ToList();
+        if (aggiunti.Count == 0) return false;
+        RequisitoApplicabilita.ImpostaSottoveicoli(destinazione, attuali.Concat(aggiunti));
+        destinazione.UltimaModifica = DateTime.Now;
+        destinazione.ModificatoDa = StatoApp.Config.OperatoreAttivo;
+        destinazione.Changelog.Add(new ChangelogEntry
+        {
+            Data = DateTime.Now, Operatore = StatoApp.Config.OperatoreAttivo,
+            Campo = nameof(Requisito.SottoveicoliD4DTesto), ValorePrecedente = string.Join("; ", attuali), ValoreNuovo = destinazione.SottoveicoliD4DTesto
         });
         return true;
     }

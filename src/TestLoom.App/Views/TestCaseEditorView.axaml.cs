@@ -90,8 +90,11 @@ public partial class TestCaseEditorView : UserControl
         // invece di lasciare solo il banner di testo generico già mostrato da ErroriValidazione.
         DataContextChanged += (_, _) =>
         {
+            // Altro test nella stessa vista (o vista nuova): l'evidenziazione del campo mancante del test precedente non vale piu.
+            SpotlightCampi.Rilascia();
             if (DataContext is TestCaseEditorViewModel vm)
             {
+                vm.PropertyChanged += (_, _) => { if (ReferenceEquals(DataContext, vm)) SpotlightCampi.RilasciaSeCompilato(vm.CampoSistemaCompilato); };
                 vm.RichiestaMostraCampiMancanti += () =>
                 {
                     if (TopLevel.GetTopLevel(this) is not Window proprietario) return;
@@ -103,7 +106,7 @@ public partial class TestCaseEditorView : UserControl
             InstradaComandoSalvaSicuro();
         };
         AttachedToVisualTree += (_, _) => { InstradaComandoSalvaSicuro(); (DataContext as TestCaseEditorViewModel)?.CollegaCachePolarion(); };
-        DetachedFromVisualTree += (_, _) => (DataContext as TestCaseEditorViewModel)?.ScollegaCachePolarion();
+        DetachedFromVisualTree += (_, _) => { SpotlightCampi.Rilascia(); (DataContext as TestCaseEditorViewModel)?.ScollegaCachePolarion(); };
     }
 
     /// <summary>Clic sul badge Ticketing di un requisito collegato: dettaglio con stato, risoluzione e commenti.</summary>
@@ -174,7 +177,7 @@ public partial class TestCaseEditorView : UserControl
         Avalonia.Threading.Dispatcher.UIThread.Post(() =>
         {
             if (sezione.IsVisible) sezione.BringIntoView();
-            Spotlight.TargetId = "campo-" + chiave;
+            SpotlightCampi.Evidenzia(chiave);
         }, Avalonia.Threading.DispatcherPriority.Background);
     }
 
@@ -249,6 +252,7 @@ public partial class TestCaseEditorView : UserControl
         if (condizione.Funzionalita.Equals(funzionalita, StringComparison.Ordinal)) return;
 
         condizione.Funzionalita = funzionalita;
+        vm.RestringiEcuOperazioneAFunzionalita(condizione);
         vm.ModificheNonSalvate = true;
         vm.SincronizzaEsitoCondizioni();
     }
@@ -345,6 +349,23 @@ public partial class TestCaseEditorView : UserControl
         if (sender is not Button { Tag: ViewModels.DtcInseritoRiga riga }) return;
         if (DataContext is not TestCaseEditorViewModel { PuoModificareContenuto: true } vm) return;
         await vm.RimuoviDtcInseritoConfermaAsync(riga);
+    }
+
+    /// <summary>Selettore Veicolo solo per aggiungere (feedback utente 2026-11-27, punto 5): il ViewModel aggiunge il veicolo
+    /// scelto e torna vuoto, ma la ComboBox ignora il reset notificato durante il suo stesso write-back e resterebbe sul
+    /// veicolo appena aggiunto. Si svuota qui, come il selettore Gamma sotto: il null riscritto nel ViewModel e' ignorato.</summary>
+    private void OnVeicoloScelto(object? sender, SelectionChangedEventArgs e)
+    {
+        if (sender is ComboBox { SelectedItem: not null } combo) combo.SelectedItem = null;
+    }
+
+    /// <summary>Selettore "Collega a un'operazione" di un ticket (feedback utente 2026-11-27, punto 3b): la scelta collega
+    /// l'operazione e il selettore torna vuoto; la riga del ticket viene poi ridisegnata con le voci aggiornate.</summary>
+    private void OnCollegaOperazioneTicket(object? sender, SelectionChangedEventArgs e)
+    {
+        if (sender is not ComboBox { SelectedItem: OperazioneTicketVoce voce } combo || DataContext is not TestCaseEditorViewModel vm) return;
+        combo.SelectedItem = null;
+        vm.CollegaOperazioneTicketCommand.Execute(voce);
     }
 
     private void OnSelezionaGamma(object? sender, SelectionChangedEventArgs e)
@@ -484,7 +505,7 @@ public partial class TestCaseEditorView : UserControl
             };
             panel.Children.Add(check);
         }
-        var flyout = new Flyout { Content = panel, Placement = PlacementMode.BottomEdgeAlignedLeft };
+        var flyout = new Flyout { Content = Controls.ElencoSpunte.ConRicerca(panel), Placement = PlacementMode.BottomEdgeAlignedLeft };
         FlyoutBase.SetAttachedFlyout(button, flyout);
         flyout.ShowAt(button);
     }
@@ -1026,6 +1047,7 @@ public partial class TestCaseEditorView : UserControl
                     TextWrapping = Avalonia.Media.TextWrapping.Wrap
                 });
                 var options = new ComboBox { ItemsSource = sources, SelectedIndex = 0 };
+                Controls.ElencoConRicerca.SetAttivo(options, true);
                 Avalonia.Automation.AutomationProperties.SetAutomationId(options, "Test_Ticket_SelectSource");
                 panel.Children.Add(options);
                 var row = new StackPanel { Orientation = Avalonia.Layout.Orientation.Horizontal,

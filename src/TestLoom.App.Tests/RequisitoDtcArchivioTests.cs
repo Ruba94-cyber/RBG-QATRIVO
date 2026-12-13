@@ -341,11 +341,11 @@ public sealed class RequisitoDtcArchivioTests : IDisposable
     [Fact]
     public void GateDiCompatibilita_LoSchemaENoveENonSuperatoDalClientCheNonConosceLArchivio()
     {
-        Assert.Equal(11, TestCase.CurrentSchemaVersion);
+        Assert.Equal(12, TestCase.CurrentSchemaVersion);
         // Un client con schema massimo < 9 (build precedente, ignara di Veicolo negli archivi) NON puo scrivere se il manifest dichiara 9.
         var s = Nuovo();
         var manifest = JsonIo.TryRead<VersionManifest>(s.Paths.VersionManifestFile, out _)!;
-        Assert.Equal(11, manifest.SchemaDatiMassimo);
+        Assert.Equal(TestCase.CurrentSchemaVersion, manifest.SchemaDatiMassimo);
         manifest.SchemaDatiMassimo = TestCase.CurrentSchemaVersion + 1;       // simula manifest scritto da build piu recente
         JsonIo.WriteAtomic(s.Paths.VersionManifestFile, manifest);
         var esito = CompatibilitaVersioneService.VerificaSenzaScrivere(s.Paths, new EsitoStatoCondivisione { Stato = StatoCondivisione.Operativa });

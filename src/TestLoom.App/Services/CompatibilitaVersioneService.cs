@@ -32,6 +32,10 @@ public static class CompatibilitaVersioneService
     /// </summary>
     public const string JournalSafetyMinimumVersion = "6.1.0";
 
+    /// <summary>Dalla 7.9.0 la cronologia Ticketing e' accorpata in file che le versioni precedenti non leggono: il primo
+    /// client 7.9.0 che puo' scrivere alza il minimo della cartella condivisa. Un client piu' vecchio non lo alza mai.</summary>
+    public const string CompactHistoryMinimumVersion = "7.9.0";
+
     /// <summary>
     /// Gate di startup rigorosamente non mutante. Se il manifest non esiste non lo crea: significa soltanto
     /// che il workspace può procedere alla normale prova di scrittura/inizializzazione. Se invece il manifest
@@ -146,12 +150,14 @@ public static class CompatibilitaVersioneService
 
         // Migrazione non distruttiva del solo gate di compatibilità. Il preflight non mutante non esegue mai
         // questo ramo: viene effettuato soltanto dopo che il workspace è già stato dichiarato scrivibile.
-        if (minimaManifest < minimaSicura)
+        var compatta = new Version(CompactHistoryMinimumVersion);
+        var minimaRichiesta = corrente >= compatta ? compatta : minimaSicura;
+        if (minimaManifest < minimaRichiesta)
         {
             if (!consentiScrittureManifest)
                 return stato;
 
-            manifest.VersioneMinima = JournalSafetyMinimumVersion;
+            manifest.VersioneMinima = minimaRichiesta.ToString(3);
             manifest.VersioneCorrente = CurrentProductVersion();
             manifest.SchemaDatiMassimo = Math.Max(manifest.SchemaDatiMassimo, TestCase.CurrentSchemaVersion);
             manifest.PubblicatoIl = DateTime.Now;

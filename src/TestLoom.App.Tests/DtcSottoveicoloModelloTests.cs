@@ -147,8 +147,8 @@ public sealed class DtcVeicoloModelloTests
     [Fact]
     public void TestCase_Schema9()
     {
-        Assert.Equal(11, TestCase.CurrentSchemaVersion);
-        Assert.Equal(11, new TestCase().SchemaVersion);
+        Assert.Equal(12, TestCase.CurrentSchemaVersion);
+        Assert.Equal(12, new TestCase().SchemaVersion);
     }
 
     // === DtcOperazioneRegole: abbinamento per veicolo ===============================================

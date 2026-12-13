@@ -53,7 +53,7 @@ public sealed class LockReleaseUiRetryTests : IDisposable
         Assert.True(state.ImpostaOperatore("Master retry", "1234"));
         state.Master.Requisiti.Save(new List<Requisito>
         {
-            new() { Id = "REQ-RETRY", Testo = "Prima", ApplicabileBanco = true, ModificatoDa = "Seed" }
+            new() { Id = "REQ-RETRY", Testo = "Prima", ModificatoDa = "Seed" }
         });
         using var vm = new RequisitiViewModel(state);
 
@@ -105,7 +105,7 @@ public sealed class LockReleaseUiRetryTests : IDisposable
         Assert.True(state.ImpostaOperatore("Master retry", "1234"));
         state.Master.Requisiti.Save(new List<Requisito>
         {
-            new() { Id = "REQ-CANCEL", Testo = "Invariato", ApplicabileBanco = true, ModificatoDa = "Seed" }
+            new() { Id = "REQ-CANCEL", Testo = "Invariato", ModificatoDa = "Seed" }
         });
         using var vm = new RequisitiViewModel(state);
 

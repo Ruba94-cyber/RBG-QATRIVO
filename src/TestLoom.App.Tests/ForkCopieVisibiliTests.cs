@@ -199,6 +199,31 @@ public sealed class ForkCopieVisibiliTests : IDisposable
     }
 
     [Fact]
+    public async Task RisoluzioneManuale_DueRamiConNuoveRevisioni_LeTieneEntrambeERegistraLaCoppia()
+    {
+        var a = CreaPostazione("A", "device-aaaa");
+        var b = CreaPostazione("B", "device-bbbb");
+        var id = CreaBaseCondivisa(a, b, "TC-FORK-MAN-03");
+        static void Aggiungi(TestCase tc, string operatore, string funzionalita)
+        {
+            var rev = new Esecuzione { Iterazione = tc.Esecuzioni.Count + 1, Data = DateTime.Now, Operatore = operatore };
+            rev.Condizioni.Add(new Condizione { Funzionalita = funzionalita, Esito = Esito.Conforme });
+            rev.SincronizzaEsito();
+            tc.Esecuzioni.Add(rev);
+        }
+        CreaForkDueRami(a, b, id, mutaA: tc => Aggiungi(tc, "Anna", "F1"), mutaB: tc => Aggiungi(tc, "Bruno", "F2"));
+        var (fork, recovery, current) = CaricaFork(a);
+        var revisioniPrima = current.Esecuzioni.Count;
+
+        await TestCaseManualForkResolution.RisolviAsync(a.Repo, fork, current, recovery, "Master", SceltaMasterMia);
+
+        var salvato = a.Repo.LoadCurrent(a.Repo.GetById(id)!)!;
+        Assert.Equal(revisioniPrima + 1, salvato.Esecuzioni.Count);
+        Assert.Equal(new[] { "Anna", "Bruno" }, salvato.Esecuzioni.TakeLast(2).Select(e => e.Operatore).OrderBy(x => x));
+        Assert.Single(RevisioniConcorrenti.Aperte(salvato));
+    }
+
+    [Fact]
     public async Task RisoluzioneManuale_CopiaDiContenutoSconosciuto_BloccaETuttoResteInvariato()
     {
         var a = CreaPostazione("A", "device-aaaa");

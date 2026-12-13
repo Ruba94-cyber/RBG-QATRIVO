@@ -75,6 +75,21 @@
                             Content="{Binding TestoAggiornamento}"
                             ToolTip.Tip="{Binding Source={x:Static services:LocalizationService.Instance}, Path=Lingua, Converter={x:Static services:TraduciConverter.Instance}, ConverterParameter=AggiornaOraTooltip}" />
 
+                    <!-- Chip di stato operativo dello storage (StorageHealthService): uno stato alla volta, colorato, cliccabile per i dettagli.
+                         Nel modo minimo della sidebar resta solo il pallino. -->
+                    <Button DockPanel.Dock="Bottom" Margin="0,0,0,4" Padding="8,4" HorizontalAlignment="Stretch" HorizontalContentAlignment="Left"
+                            CornerRadius="10" Foreground="White" Background="{Binding SfondoChipSalute}"
+                            IsVisible="{Binding MostraChipSalute}" Click="OnApriStatoStorage"
+                            AutomationProperties.AutomationId="Main_StatoStorage_Chip"
+                            AutomationProperties.Name="{Binding TestoChipSalute}"
+                            ToolTip.Tip="{Binding TooltipChipSalute}">
+                        <Grid>
+                            <TextBlock Text="{Binding TestoChipSalute}" FontSize="11" FontWeight="SemiBold" TextTrimming="CharacterEllipsis" Classes="SidebarTesto"
+                                       AutomationProperties.AutomationId="Main_StatoStorage_Text" />
+                            <TextBlock Text="●" FontSize="14" HorizontalAlignment="Center" Classes="SidebarIcona" />
+                        </Grid>
+                    </Button>
+
                     <!-- Avviso non bloccante (SharedFolderHealthMonitor): la cartella è raggiungibile ma non verificabile con
                          certezza. Sta sopra il testo di aggiornamento, dove l'utente controlla la freschezza dei dati. Nessun
                          blocco automatico: il pulsante attiva solo il visualizzatore locale di questo PC. -->
@@ -162,7 +177,7 @@
             </Border>
 
             <!-- Content -->
-            <Grid Grid.Column="1" RowDefinitions="Auto,Auto,Auto,*" Background="{DynamicResource SurfaceMutedBrush}">
+            <Grid Grid.Column="1" RowDefinitions="Auto,Auto,Auto,Auto,Auto,*" Background="{DynamicResource SurfaceMutedBrush}">
                 <!-- Cliccabili (Addendum: audit UX 2026-08-26, punto 7): prima erano solo testo informativo,
                      e la sezione che li risolve vive in fondo a Impostazioni → Generale, facile da non trovare
                      al volo. Un Button trasparente sopra tutto il banner invece di un link testuale, così tutta
@@ -200,9 +215,33 @@
 
                 <!-- Nominato perché Ctrl+F (ScorciatoieTastiera.PortaFuocoAlFiltro) cerchi il campo filtro
                      solo dentro la pagina corrente, senza rischiare di agganciare un campo della sidebar. -->
-                <Grid Grid.Row="3">
+                <!-- Salvataggio interrotto da un ALTRO PC: avviso informativo non bloccante (in attesa di risoluzione automatica o risolto). -->
+                <Border Grid.Row="3" IsVisible="{Binding MostraAvvisoInterrotto}" Classes="Banner BannerAvviso" Margin="20,16,20,0"
+                        AutomationProperties.AutomationId="Main_SalvataggioInterrotto_Banner">
+                    <Grid ColumnDefinitions="*,Auto">
+                        <TextBlock Grid.Column="0" Text="{Binding TestoAvvisoInterrotto}" TextWrapping="Wrap" AutomationProperties.AutomationId="Main_SalvataggioInterrotto_Text" />
+                        <Button Grid.Column="1" Margin="12,0,0,0" Click="OnAvvisoCapito" IsVisible="{Binding PuoSegnareAvvisoCapito}"
+                                Content="{Binding Source={x:Static services:LocalizationService.Instance}, Path=Lingua, Converter={x:Static services:TraduciConverter.Instance}, ConverterParameter=SaluteBannerHoCapito}"
+                                AutomationProperties.AutomationId="Main_SalvataggioInterrotto_Capito_Button" />
+                    </Grid>
+                </Border>
+                <!-- Salvataggio di QUESTO PC rimasto a meta': passi chiari per metterlo al sicuro. -->
+                <Border Grid.Row="4" IsVisible="{Binding MostraGuidaIncidente}" Classes="Banner BannerAvviso" Margin="20,16,20,0"
+                        AutomationProperties.AutomationId="Main_Incidente_Banner">
+                    <Grid ColumnDefinitions="*,Auto">
+                        <TextBlock Grid.Column="0" Text="{Binding Source={x:Static services:LocalizationService.Instance}, Path=Lingua, Converter={x:Static services:TraduciConverter.Instance}, ConverterParameter=IncidenteBanner2Testo}" TextWrapping="Wrap" VerticalAlignment="Center"
+                                   AutomationProperties.AutomationId="Main_Incidente_Text" />
+                        <Button Grid.Column="1" Margin="12,0,0,0" Click="OnApriGuidaIncidente" Content="{Binding Source={x:Static services:LocalizationService.Instance}, Path=Lingua, Converter={x:Static services:TraduciConverter.Instance}, ConverterParameter=IncidenteApriPassiBtn}"
+                                AutomationProperties.AutomationId="Main_Incidente_Passi_Button" />
+                    </Grid>
+                </Border>
+                <Grid Grid.Row="5">
                     <ContentControl x:Name="PaginaCorrenteHost" Content="{Binding CurrentPage}" Margin="0"
                                     AutomationProperties.AutomationId="Main_PageHost_Content" />
+                    <!-- Stato OneDrive NON bloccante (sincronizzazione in corso, coda di caricamento, rete degradata): solo informativo. -->
+                    <TextBlock Text="{Binding TestoStatoOneDriveInformativo}" IsVisible="{Binding MostraStatoOneDriveInformativo}"
+                               HorizontalAlignment="Left" VerticalAlignment="Bottom" Margin="12,0,0,6" FontSize="11" Opacity="0.75" TextWrapping="Wrap"
+                               IsHitTestVisible="False" AutomationProperties.AutomationId="Main_OneDrive_StatoInformativo_Text" />
                     <!-- Errore UI non gestito: l'app resta in uso, l'avviso indica il crash.log (P4 1). Angolo in basso a destra, senza blocco. -->
                     <Border Classes="Banner BannerErrore" HorizontalAlignment="Right" VerticalAlignment="Bottom" MaxWidth="560"
                             Margin="20" IsVisible="{Binding MostraErroreUi}" AutomationProperties.AutomationId="Main_ErroreUi_Banner">

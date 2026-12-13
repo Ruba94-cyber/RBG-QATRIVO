@@ -16,7 +16,7 @@
              GridSplitter introdotti in 5.2.0 toglievano lo scroll dell'intera pagina e comprimevano ogni
              sezione in poco spazio fisso, risultando affollati e scomodi. Torna al pattern precedente: un solo
              ScrollViewer esterno, i riquadri si susseguono verticalmente senza altezza fissa. -->
-        <ScrollViewer Grid.Row="2" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled" Margin="0,8,0,0"
+        <ScrollViewer x:Name="PaginaScroll" Grid.Row="2" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled" Margin="0,8,0,0"
                       AutomationProperties.AutomationId="Report_Page_ScrollViewer">
         <StackPanel Spacing="16">
 
@@ -34,19 +34,21 @@
                             <TextBlock Text="{Binding Source={x:Static services:LocalizationService.Instance}, Path=Lingua, Converter={x:Static services:TraduciConverter.Instance}, ConverterParameter=ColEcu}" FontSize="13" FontWeight="SemiBold" />
                             <ComboBox Classes="Field" HorizontalAlignment="Stretch" ItemsSource="{Binding EcuDisponibili}" SelectedItem="{Binding FiltroEcu}" PlaceholderText="{Binding Source={x:Static services:LocalizationService.Instance}, Path=Lingua, Converter={x:Static services:TraduciConverter.Instance}, ConverterParameter=Tutte}"
                                       IsVisible="{Binding EcuDisponibili, Converter={x:Static local:ListaEntroSogliaConverter.Instance}}" />
-                            <AutoCompleteBox x:Name="EcuAutoCompleteBox" MinimumPrefixLength="0" Classes="Field" HorizontalAlignment="Stretch" ItemsSource="{Binding EcuDisponibili}" SelectedItem="{Binding FiltroEcu}"
-                                      FilterMode="None"
-                                      PlaceholderText="{Binding Source={x:Static services:LocalizationService.Instance}, Path=Lingua, Converter={x:Static services:TraduciConverter.Instance}, ConverterParameter=Tutte}"
-                                      IsVisible="{Binding EcuDisponibili, Converter={x:Static local:ListaOltreSogliaConverter.Instance}}" />
+                            <Grid ColumnDefinitions="*,Auto" IsVisible="{Binding EcuDisponibili, Converter={x:Static local:ListaOltreSogliaConverter.Instance}}">
+                                <Button Grid.Column="0" Classes="Field" HorizontalAlignment="Stretch" HorizontalContentAlignment="Left" Command="{Binding ScegliEcuFiltroCommand}"
+                                        Content="{Binding FiltroEcu, Converter={x:Static local:ScegliPlaceholderConverter.Instance}, ConverterParameter=Tutte}" AutomationProperties.AutomationId="Report_FiltroEcu_Scegli_Button" />
+                                <Button Grid.Column="1" Classes="Secondary" Margin="4,0,0,0" Content="✕" Command="{Binding AzzeraEcuFiltroCommand}" IsVisible="{Binding FiltroEcu, Converter={x:Static ObjectConverters.IsNotNull}}" />
+                            </Grid>
                         </StackPanel>
                         <StackPanel Grid.Column="1" Spacing="4">
                             <TextBlock Text="{Binding Source={x:Static services:LocalizationService.Instance}, Path=Lingua, Converter={x:Static services:TraduciConverter.Instance}, ConverterParameter=ColVeicolo}" FontSize="13" FontWeight="SemiBold" />
                             <ComboBox Classes="Field" HorizontalAlignment="Stretch" ItemsSource="{Binding VeicoliDisponibili}" SelectedItem="{Binding FiltroVeicolo}" PlaceholderText="{Binding Source={x:Static services:LocalizationService.Instance}, Path=Lingua, Converter={x:Static services:TraduciConverter.Instance}, ConverterParameter=Tutti}"
                                       IsVisible="{Binding VeicoliDisponibili, Converter={x:Static local:ListaEntroSogliaConverter.Instance}}" />
-                            <AutoCompleteBox x:Name="VeicoliAutoCompleteBox" MinimumPrefixLength="0" Classes="Field" HorizontalAlignment="Stretch" ItemsSource="{Binding VeicoliDisponibili}" SelectedItem="{Binding FiltroVeicolo}"
-                                      FilterMode="None"
-                                      PlaceholderText="{Binding Source={x:Static services:LocalizationService.Instance}, Path=Lingua, Converter={x:Static services:TraduciConverter.Instance}, ConverterParameter=Tutti}"
-                                      IsVisible="{Binding VeicoliDisponibili, Converter={x:Static local:ListaOltreSogliaConverter.Instance}}" />
+                            <Grid ColumnDefinitions="*,Auto" IsVisible="{Binding VeicoliDisponibili, Converter={x:Static local:ListaOltreSogliaConverter.Instance}}">
+                                <Button Grid.Column="0" Classes="Field" HorizontalAlignment="Stretch" HorizontalContentAlignment="Left" Command="{Binding ScegliVeicoloFiltroCommand}"
+                                        Content="{Binding FiltroVeicolo, Converter={x:Static local:ScegliPlaceholderConverter.Instance}, ConverterParameter=Tutti}" AutomationProperties.AutomationId="Report_FiltroVeicolo_Scegli_Button" />
+                                <Button Grid.Column="1" Classes="Secondary" Margin="4,0,0,0" Content="✕" Command="{Binding AzzeraVeicoloFiltroCommand}" IsVisible="{Binding FiltroVeicolo, Converter={x:Static ObjectConverters.IsNotNull}}" />
+                            </Grid>
                         </StackPanel>
                         <StackPanel Grid.Column="2" Spacing="4">
                             <TextBlock Text="{Binding Source={x:Static services:LocalizationService.Instance}, Path=Lingua, Converter={x:Static services:TraduciConverter.Instance}, ConverterParameter=DataDaLabel}" FontSize="13" FontWeight="SemiBold" />
@@ -148,6 +150,42 @@
                 <StackPanel Spacing="12">
                     <TextBlock Text="{Binding Source={x:Static services:LocalizationService.Instance}, Path=Lingua, Converter={x:Static services:TraduciConverter.Instance}, ConverterParameter=MatriceReportTitolo}" Classes="SectionTitle" />
                     <TextBlock Text="{Binding Source={x:Static services:LocalizationService.Instance}, Path=Lingua, Converter={x:Static services:TraduciConverter.Instance}, ConverterParameter=MatriceReportSottotitolo}" Classes="Muted" TextWrapping="Wrap" />
+                    <!-- Viste salvate della matrice (feedback 2026-11-27): personali (👤) e del team (👥) nello stesso selettore. -->
+                    <StackPanel Spacing="4" AutomationProperties.AutomationId="Report_Viste_Panel">
+                        <WrapPanel Orientation="Horizontal">
+                            <TextBlock VerticalAlignment="Center" Margin="0,0,8,4" FontWeight="SemiBold" Text="{Binding Source={x:Static services:LocalizationService.Instance}, Path=Lingua, Converter={x:Static services:TraduciConverter.Instance}, ConverterParameter=VisteReportLabel}" />
+                            <ComboBox controls:ElencoConRicerca.Attivo="True" Classes="Field" MinWidth="260" Margin="0,0,8,4" ItemsSource="{Binding VisteReport}" SelectedItem="{Binding VistaReportSelezionata}"
+                                      ToolTip.Tip="{Binding DettaglioVistaReportSelezionata}"
+                                      PlaceholderText="{Binding Source={x:Static services:LocalizationService.Instance}, Path=Lingua, Converter={x:Static services:TraduciConverter.Instance}, ConverterParameter=VisteReportPlaceholder}"
+                                      AutomationProperties.AutomationId="Report_Viste_ComboBox">
+                                <ComboBox.ItemTemplate>
+                                    <DataTemplate x:DataType="vm:VoceVistaReport">
+                                        <TextBlock Text="{Binding Etichetta}" ToolTip.Tip="{Binding Dettaglio}" />
+                                    </DataTemplate>
+                                </ComboBox.ItemTemplate>
+                            </ComboBox>
+                            <Button Classes="Secondary" Margin="0,0,4,4" Command="{Binding SalvaVistaReportCommand}" AutomationProperties.AutomationId="Report_Viste_Salva_Button"
+                                    Content="{Binding Source={x:Static services:LocalizationService.Instance}, Path=Lingua, Converter={x:Static services:TraduciConverter.Instance}, ConverterParameter=VisteReportSalvaBtn}"
+                                    ToolTip.Tip="{Binding Source={x:Static services:LocalizationService.Instance}, Path=Lingua, Converter={x:Static services:TraduciConverter.Instance}, ConverterParameter=VisteReportSalvaTooltip}" />
+                            <Button Classes="Secondary" Margin="0,0,4,4" Command="{Binding PubblicaVistaReportCommand}" AutomationProperties.AutomationId="Report_Viste_Pubblica_Button"
+                                    Content="{Binding Source={x:Static services:LocalizationService.Instance}, Path=Lingua, Converter={x:Static services:TraduciConverter.Instance}, ConverterParameter=VisteReportPubblicaBtn}"
+                                    ToolTip.Tip="{Binding Source={x:Static services:LocalizationService.Instance}, Path=Lingua, Converter={x:Static services:TraduciConverter.Instance}, ConverterParameter=VisteReportPubblicaTooltip}" />
+                            <Button Classes="Secondary" Margin="0,0,4,4" Command="{Binding AggiornaVistaReportTeamCommand}" IsVisible="{Binding VistaReportSelezionataDelTeam}" AutomationProperties.AutomationId="Report_Viste_AggiornaTeam_Button"
+                                    Content="{Binding Source={x:Static services:LocalizationService.Instance}, Path=Lingua, Converter={x:Static services:TraduciConverter.Instance}, ConverterParameter=VisteReportAggiornaBtn}"
+                                    ToolTip.Tip="{Binding Source={x:Static services:LocalizationService.Instance}, Path=Lingua, Converter={x:Static services:TraduciConverter.Instance}, ConverterParameter=VisteReportAggiornaTooltip}" />
+                            <Button Classes="Secondary" Margin="0,0,4,4" Command="{Binding AlternaVistaReportPredefinitaCommand}" Content="{Binding TestoVistaReportPredefinita}" AutomationProperties.AutomationId="Report_Viste_Predefinita_Button"
+                                    ToolTip.Tip="{Binding Source={x:Static services:LocalizationService.Instance}, Path=Lingua, Converter={x:Static services:TraduciConverter.Instance}, ConverterParameter=VisteReportPredefinitaTooltip}" />
+                            <Button Classes="Secondary" Margin="0,0,4,4" Command="{Binding EliminaVistaReportCommand}" AutomationProperties.AutomationId="Report_Viste_Elimina_Button"
+                                    Content="{Binding Source={x:Static services:LocalizationService.Instance}, Path=Lingua, Converter={x:Static services:TraduciConverter.Instance}, ConverterParameter=EliminaVistaBtn}"
+                                    ToolTip.Tip="{Binding Source={x:Static services:LocalizationService.Instance}, Path=Lingua, Converter={x:Static services:TraduciConverter.Instance}, ConverterParameter=VisteReportEliminaTooltip}" />
+                            <Button Classes="Secondary" Margin="0,0,4,4" Command="{Binding RicaricaVisteReportCommand}" Content="⟳" AutomationProperties.AutomationId="Report_Viste_Ricarica_Button"
+                                    ToolTip.Tip="{Binding Source={x:Static services:LocalizationService.Instance}, Path=Lingua, Converter={x:Static services:TraduciConverter.Instance}, ConverterParameter=VisteReportRicaricaTooltip}" />
+                        </WrapPanel>
+                        <TextBlock Text="{Binding AvvisoVistaReport}" IsVisible="{Binding HaAvvisoVistaReport}" Foreground="{DynamicResource WarningTextBrush}" TextWrapping="Wrap" FontSize="12"
+                                   AutomationProperties.AutomationId="Report_Viste_Avviso_Text" />
+                        <TextBlock Text="{Binding ErroreVisteTeam}" IsVisible="{Binding HaErroreVisteTeam}" Foreground="{DynamicResource DangerDarkBrush}" TextWrapping="Wrap" FontSize="12"
+                                   AutomationProperties.AutomationId="Report_Viste_ErroreTeam_Text" />
+                    </StackPanel>
                     <Grid ColumnDefinitions="*,*" ColumnSpacing="12">
                         <!-- Asse X (colonne): elenco ordinabile dei campi, fino a tre. Senza campi = colonna unica. -->
                         <StackPanel Grid.Column="0" Spacing="6">
@@ -156,7 +194,7 @@
                                 <ItemsControl.ItemTemplate>
                                     <DataTemplate x:DataType="vm:CampoAsseMatrice">
                                         <Grid ColumnDefinitions="*,Auto,Auto,Auto,Auto" ColumnSpacing="4" Margin="0,0,0,4">
-                                            <ComboBox Grid.Column="0" Classes="Field" HorizontalAlignment="Stretch" AutomationProperties.AutomationId="{Binding IdAutomazione}" ItemsSource="{Binding #Root.((vm:ReportViewModel)DataContext).OpzioniDimensioniMatrice}" SelectedItem="{Binding Dimensione}" />
+                                            <ComboBox controls:ElencoConRicerca.Attivo="True" Grid.Column="0" Classes="Field" HorizontalAlignment="Stretch" AutomationProperties.AutomationId="{Binding IdAutomazione}" ItemsSource="{Binding #Root.((vm:ReportViewModel)DataContext).OpzioniDimensioniMatrice}" SelectedItem="{Binding Dimensione}" />
                                             <Button Grid.Column="1" Classes="Secondary" Content="▲" Command="{Binding #Root.((vm:ReportViewModel)DataContext).SpostaCampoSuCommand}" CommandParameter="{Binding}" ToolTip.Tip="{Binding Source={x:Static services:LocalizationService.Instance}, Path=Lingua, Converter={x:Static services:TraduciConverter.Instance}, ConverterParameter=MatriceCampiSu}" />
                                             <Button Grid.Column="2" Classes="Secondary" Content="▼" Command="{Binding #Root.((vm:ReportViewModel)DataContext).SpostaCampoGiuCommand}" CommandParameter="{Binding}" ToolTip.Tip="{Binding Source={x:Static services:LocalizationService.Instance}, Path=Lingua, Converter={x:Static services:TraduciConverter.Instance}, ConverterParameter=MatriceCampiGiu}" />
                                             <Button Grid.Column="3" Classes="Secondary" Content="✕" Command="{Binding #Root.((vm:ReportViewModel)DataContext).RimuoviCampoCommand}" CommandParameter="{Binding}" ToolTip.Tip="{Binding Source={x:Static services:LocalizationService.Instance}, Path=Lingua, Converter={x:Static services:TraduciConverter.Instance}, ConverterParameter=MatriceCampiRimuovi}" />
@@ -177,7 +215,7 @@
                                 <ItemsControl.ItemTemplate>
                                     <DataTemplate x:DataType="vm:CampoAsseMatrice">
                                         <Grid ColumnDefinitions="*,Auto,Auto,Auto,Auto" ColumnSpacing="4" Margin="0,0,0,4">
-                                            <ComboBox Grid.Column="0" Classes="Field" HorizontalAlignment="Stretch" AutomationProperties.AutomationId="{Binding IdAutomazione}" ItemsSource="{Binding #Root.((vm:ReportViewModel)DataContext).OpzioniDimensioniMatrice}" SelectedItem="{Binding Dimensione}" />
+                                            <ComboBox controls:ElencoConRicerca.Attivo="True" Grid.Column="0" Classes="Field" HorizontalAlignment="Stretch" AutomationProperties.AutomationId="{Binding IdAutomazione}" ItemsSource="{Binding #Root.((vm:ReportViewModel)DataContext).OpzioniDimensioniMatrice}" SelectedItem="{Binding Dimensione}" />
                                             <Button Grid.Column="1" Classes="Secondary" Content="▲" Command="{Binding #Root.((vm:ReportViewModel)DataContext).SpostaCampoSuCommand}" CommandParameter="{Binding}" ToolTip.Tip="{Binding Source={x:Static services:LocalizationService.Instance}, Path=Lingua, Converter={x:Static services:TraduciConverter.Instance}, ConverterParameter=MatriceCampiSu}" />
                                             <Button Grid.Column="2" Classes="Secondary" Content="▼" Command="{Binding #Root.((vm:ReportViewModel)DataContext).SpostaCampoGiuCommand}" CommandParameter="{Binding}" ToolTip.Tip="{Binding Source={x:Static services:LocalizationService.Instance}, Path=Lingua, Converter={x:Static services:TraduciConverter.Instance}, ConverterParameter=MatriceCampiGiu}" />
                                             <Button Grid.Column="3" Classes="Secondary" Content="✕" Command="{Binding #Root.((vm:ReportViewModel)DataContext).RimuoviCampoCommand}" CommandParameter="{Binding}" ToolTip.Tip="{Binding Source={x:Static services:LocalizationService.Instance}, Path=Lingua, Converter={x:Static services:TraduciConverter.Instance}, ConverterParameter=MatriceCampiRimuovi}" />
@@ -192,7 +230,6 @@
                             </StackPanel>
                         </StackPanel>
                     </Grid>
-                    <TextBlock Text="{Binding Source={x:Static services:LocalizationService.Instance}, Path=Lingua, Converter={x:Static services:TraduciConverter.Instance}, ConverterParameter=MatriceCampiMassimo}" Classes="Muted" FontSize="12" />
 
                     <!-- Contenuto delle celle: Percentuale (default) oppure Stato. -->
                     <StackPanel Orientation="Horizontal" Spacing="10">
@@ -210,6 +247,9 @@
                             <ComboBoxItem Content="{Binding Source={x:Static services:LocalizationService.Instance}, Path=Lingua, Converter={x:Static services:TraduciConverter.Instance}, ConverterParameter=MatriceBaseTempoUltimo}" />
                         </ComboBox>
                         <CheckBox AutomationProperties.AutomationId="Report_MatriceSoloDaDecidere_CheckBox" IsChecked="{Binding SoloCelleConDaDecidere}" Content="{Binding Source={x:Static services:LocalizationService.Instance}, Path=Lingua, Converter={x:Static services:TraduciConverter.Instance}, ConverterParameter=MatriceSoloCelleDaDecidere}" VerticalAlignment="Center" />
+                        <!-- Riassunto % per riga/colonna (feedback 2026-11-30): spenti di default; il totale generale segue i due flag. -->
+                        <CheckBox AutomationProperties.AutomationId="Report_PercentualeRighe_CheckBox" IsChecked="{Binding PercentualeRighe}" Content="{Binding Source={x:Static services:LocalizationService.Instance}, Path=Lingua, Converter={x:Static services:TraduciConverter.Instance}, ConverterParameter=ReportPercentualeRighe}" ToolTip.Tip="{Binding Source={x:Static services:LocalizationService.Instance}, Path=Lingua, Converter={x:Static services:TraduciConverter.Instance}, ConverterParameter=ReportPercentualeRigheTooltip}" VerticalAlignment="Center" />
+                        <CheckBox AutomationProperties.AutomationId="Report_PercentualeColonne_CheckBox" IsChecked="{Binding PercentualeColonne}" Content="{Binding Source={x:Static services:LocalizationService.Instance}, Path=Lingua, Converter={x:Static services:TraduciConverter.Instance}, ConverterParameter=ReportPercentualeColonne}" ToolTip.Tip="{Binding Source={x:Static services:LocalizationService.Instance}, Path=Lingua, Converter={x:Static services:TraduciConverter.Instance}, ConverterParameter=ReportPercentualeColonneTooltip}" VerticalAlignment="Center" />
                     </StackPanel>
 
                     <!-- Definizioni dei valori della matrice sempre visibili; la legenda cromatica vale per Stato. -->
@@ -275,13 +315,14 @@
                     <Grid x:Name="MatriceViewport" ColumnDefinitions="*,Auto" RowDefinitions="*,Auto,7" Height="{Binding AltezzaViewportMatrice}"
                           IsVisible="{Binding !MatriceVuota}" SizeChanged="OnMatriceViewportSizeChanged"
                           AutomationProperties.AutomationId="Report_Matrice_Viewport_Grid">
-                      <ScrollViewer Grid.Row="0" Grid.Column="0" HorizontalScrollBarVisibility="Disabled" VerticalScrollBarVisibility="Disabled"
+                      <ScrollViewer x:Name="MatriceContenuto" Grid.Row="0" Grid.Column="0" HorizontalScrollBarVisibility="Disabled" VerticalScrollBarVisibility="Disabled"
+                                    SizeChanged="OnMatriceAreaSizeChanged"
                                     AutomationProperties.AutomationId="Report_Matrice_Contenuto_ScrollViewer">
                         <StackPanel>
                             <!-- Intestazioni di colonna raggruppate: una fascia per livello (Span colonne ciascuna). -->
-                            <StackPanel Orientation="Horizontal">
+                            <StackPanel x:Name="MatriceIntestazioniColonne" Orientation="Horizontal" SizeChanged="OnMatriceAreaSizeChanged">
                                 <Border Width="{Binding LarghezzaAreaRigheMatrice}" Padding="8" Background="{DynamicResource SurfaceSubtleBrush}">
-                                    <StackPanel>
+                                    <StackPanel IsVisible="{Binding MostraTotaleGeneraleMatrice}" AutomationProperties.AutomationId="Report_Matrice_TotaleGenerale_Panel">
                                         <TextBlock Text="{Binding Source={x:Static services:LocalizationService.Instance}, Path=Lingua, Converter={x:Static services:TraduciConverter.Instance}, ConverterParameter=MatriceTotaleGeneraleLabel}" FontWeight="SemiBold" />
                                         <TextBlock Text="{Binding TotaleGeneraleMatrice.Testo}" FontSize="11" Classes="Muted" AutomationProperties.AutomationId="{Binding TotaleGeneraleMatrice.AutomationId}" ToolTip.Tip="{Binding TotaleGeneraleMatrice, Converter={x:Static local:ReportMatriceTooltipConverter.Instance}}" />
                                         <TextBlock Text="{Binding TotaleGeneraleMatrice.TestoStato}" FontSize="11" Classes="Muted" IsVisible="{Binding ModalitaStatoMatrice}" ToolTip.Tip="{Binding TotaleGeneraleMatrice, Converter={x:Static local:ReportMatriceTooltipConverter.Instance}, ConverterParameter=stato}" />
@@ -325,7 +366,7 @@
                                 </StackPanel>
                             </StackPanel>
                             <!-- Totali per colonna (sempre sull'intera matrice filtrata). -->
-                            <StackPanel Orientation="Horizontal">
+                            <StackPanel x:Name="MatriceTotaliColonne" Orientation="Horizontal" SizeChanged="OnMatriceAreaSizeChanged" IsVisible="{Binding PercentualeColonne}">
                                 <Border Width="{Binding LarghezzaAreaRigheMatrice}" Padding="0" />
                                 <ItemsControl ItemsSource="{Binding TotaliColonnaConChiaveMatrice}"><ItemsControl.ItemsPanel><ItemsPanelTemplate><StackPanel Orientation="Horizontal" /></ItemsPanelTemplate></ItemsControl.ItemsPanel><ItemsControl.ItemTemplate><DataTemplate x:DataType="vm:TotaleColonnaMatrice"><Border Padding="8,2,8,8" Background="{DynamicResource SurfaceSubtleBrush}"><Border.Width><MultiBinding Converter="{x:Static views:ReportDimensioneMatriceConverter.Instance}" ConverterParameter="colonna"><Binding Path="Chiave"/><Binding Path="#Root.DataContext.DimensioniMatriceVersione"/><Binding Path="#Root.DataContext"/></MultiBinding></Border.Width><StackPanel><TextBlock Text="{Binding Totale.Testo}" FontSize="11" TextWrapping="Wrap" TextAlignment="Center" Classes="Muted" HorizontalAlignment="Center" AutomationProperties.AutomationId="{Binding Totale.AutomationId}" ToolTip.Tip="{Binding Totale, Converter={x:Static local:ReportMatriceTooltipConverter.Instance}}" /><TextBlock Text="{Binding Totale.TestoStato}" FontSize="11" TextWrapping="Wrap" TextAlignment="Center" Classes="Muted" HorizontalAlignment="Center" IsVisible="{Binding #Root.((vm:ReportViewModel)DataContext).ModalitaStatoMatrice}" ToolTip.Tip="{Binding Totale, Converter={x:Static local:ReportMatriceTooltipConverter.Instance}, ConverterParameter=stato}" /></StackPanel></Border></DataTemplate></ItemsControl.ItemTemplate></ItemsControl>
                             </StackPanel>
@@ -406,7 +447,7 @@
                                                         </StackPanel>
                                                     </Border>
                                                 </DataTemplate></ItemsControl.ItemTemplate></ItemsControl>
-                                                <Border Width="{Binding #Root.((vm:ReportViewModel)DataContext).LarghezzaCellaMatrice}" Padding="8,4" Background="{DynamicResource SurfaceSubtleBrush}">
+                                                <Border Width="{Binding #Root.((vm:ReportViewModel)DataContext).LarghezzaCellaMatrice}" Padding="8,4" Background="{DynamicResource SurfaceSubtleBrush}" IsVisible="{Binding #Root.((vm:ReportViewModel)DataContext).PercentualeRighe}">
                                                     <Border.Height><MultiBinding Converter="{x:Static views:ReportDimensioneMatriceConverter.Instance}" ConverterParameter="riga"><Binding Path="Riga"/><Binding Path="#Root.DataContext.DimensioniMatriceVersione"/><Binding Path="#Root.DataContext"/></MultiBinding></Border.Height>
                                                     <StackPanel VerticalAlignment="Center">
                                                         <TextBlock Text="{Binding TotaleRiga.Testo}" FontSize="11" TextWrapping="Wrap" TextAlignment="Center" Classes="Muted" HorizontalAlignment="Center" AutomationProperties.AutomationId="{Binding TotaleRiga.AutomationId}" ToolTip.Tip="{Binding TotaleRiga, Converter={x:Static local:ReportMatriceTooltipConverter.Instance}}" />

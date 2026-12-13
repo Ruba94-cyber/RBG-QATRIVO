@@ -295,6 +295,7 @@ public partial class TestTemplateEditorWindow : Window
         // "inserisci dopo.../in cima/in fondo"): ricostruita ad ogni ridisegno perché elenca i campi
         // correnti come possibili ancore "Dopo: <nome>".
         var posizioneCombo = new ComboBox { HorizontalAlignment = HorizontalAlignment.Left, MinWidth = 160, Margin = new Avalonia.Thickness(0, 4, 8, 0) };
+        Controls.ElencoConRicerca.SetAttivo(posizioneCombo, true);
         // Elenco nell'ordine di visualizzazione corrente (Ordine), ricostruito ad ogni AggiornaPosizioni:
         // usato per tradurre l'indice scelto nel combo nell'elemento "dopo" reale in aggiungiCampo.Click.
         var posizioneVisuale = new List<CampoTemplate>();
@@ -336,6 +337,8 @@ public partial class TestTemplateEditorWindow : Window
                 Grid.SetColumn(tipoCombo, 0);
 
                 var sistemaCombo = new ComboBox { HorizontalAlignment = HorizontalAlignment.Stretch, ItemsSource = etichetteConsentite, Margin = new Avalonia.Thickness(0, 0, 4, 0), SelectedIndex = Math.Max(0, chiaviConsentite.IndexOf(campo.CampoSistemaChiave ?? "")) };
+
+                Controls.ElencoConRicerca.SetAttivo(sistemaCombo, true);
                 var nomeLiberoBox = new TextBox { Text = campo.Nome, PlaceholderText = T("NomeCampoPlaceholder"), Margin = new Avalonia.Thickness(0, 0, 4, 0) };
                 Grid.SetColumn(sistemaCombo, 1); Grid.SetColumn(nomeLiberoBox, 1);
 
@@ -804,7 +807,7 @@ public partial class TestTemplateEditorWindow : Window
                 };
                 wrap.Children.Add(check);
             }
-            root.Children.Add(new Expander { Header = strumento.Nome, Content = wrap });
+            root.Children.Add(new Expander { Header = strumento.Nome, Content = Controls.ElencoSpunte.ConRicerca(wrap) });
         }
     }
 

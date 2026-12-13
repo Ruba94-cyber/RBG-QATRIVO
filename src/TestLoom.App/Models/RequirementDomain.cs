@@ -26,17 +26,7 @@ public class RequisitoConfigurato : Requisito
     [JsonIgnore]
     public bool ED4D => Tipo == TipoRequisito.Extra;
 
-    [JsonIgnore]
-    public string SottoveicoliD4DTesto
-    {
-        get => string.Join(", ", SottoveicoliD4D);
-        set => SottoveicoliD4D = NormalizzaLista((value ?? "")
-            .Split(new[] { ',', ';' }, StringSplitOptions.TrimEntries | StringSplitOptions.RemoveEmptyEntries));
-    }
-
-    private static List<string> NormalizzaLista(IEnumerable<string> values) => values
-        .Where(v => !string.IsNullOrWhiteSpace(v)).Select(v => v.Trim())
-        .Distinct(StringComparer.OrdinalIgnoreCase).OrderBy(v => v, StringComparer.OrdinalIgnoreCase).ToList();
+    // La vista testuale SottoveicoliD4DTesto e ora sul Requisito base (import/export Excel colonna D).
 }
 
 /// <summary>
@@ -143,6 +133,13 @@ public static class RequisitoApplicabilita
     public static bool RiferisceVeicolo(Requisito requisito, string veicolo) =>
         SottoveicoliDi(requisito).Contains(veicolo, StringComparer.OrdinalIgnoreCase) ||
         requisito.VeicoliEcuD4D?.Any(a => string.Equals(a.Veicolo, veicolo, StringComparison.OrdinalIgnoreCase)) == true;
+
+    /// <summary>Filtro Veicolo/componente dell'elenco requisiti (7.5.0): un filtro vuoto non restringe; con entrambi il requisito
+    /// deve riferire sia il veicolo (<see cref="RiferisceVeicolo"/>) sia il componente (<see cref="RiferisceEcu"/>). Stessa semantica
+    /// del predicato SQL di LocalMasterIndexStore (percorso paginato): i due percorsi devono restare allineati.</summary>
+    public static bool CorrispondeFiltro(Requisito requisito, string? veicolo, string? componente) =>
+        (string.IsNullOrWhiteSpace(veicolo) || RiferisceVeicolo(requisito, veicolo.Trim())) &&
+        (string.IsNullOrWhiteSpace(componente) || RiferisceEcu(requisito, componente.Trim()));
 
     public static IReadOnlyList<string> VeicoliEcuEsclusi(Requisito requisito, IEnumerable<string> selezionati)
     {

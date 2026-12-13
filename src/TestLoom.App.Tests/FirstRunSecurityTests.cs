@@ -105,6 +105,7 @@ public sealed class FirstRunSecurityTests : IDisposable
         vm.Cartella = _root;
         vm.NuovoOperatoreNome = "Primo Master";
         vm.NuovoOperatorePin = "5566";
+        vm.ConfermaPrimoMaster = true;   // contratto aggiornato (punto 11): il primo Master richiede la conferma esplicita
 
         vm.AggiungiOperatoreCommand.Execute(null);
 

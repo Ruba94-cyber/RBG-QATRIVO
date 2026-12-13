@@ -60,7 +60,7 @@ public sealed class MasterDataLocalIndexCoordinator
         // Le tre proiezioni condividono un solo DB: dichiararlo sano richiede che TUTTE siano state
         // ricostruite dalla fonte autorevole, non soltanto il catalogo della query che ha fallito.
         RefreshCatalogCore<Requisito>(RequisitiCatalog, _paths.RequisitiFile,
-            r => r.Id, r => r.Archiviata, r => $"{r.Id} {r.Testo} {r.ApplicabileBanco} {r.ApplicabileVeicolo}");
+            r => r.Id, r => r.Archiviata, r => $"{r.Id} {r.Testo}");
         RefreshCatalogCore<Funzionalita>(FunzionalitaCatalog, _paths.FunzionalitaFile,
             f => f.Nome, f => f.Archiviata, f => $"{f.Nome} {string.Join(' ', f.Categorie)} {string.Join(' ', f.ApplicabilePerVeicolo)}");
         RefreshCatalogCore<Componente>(EcuCatalog, _paths.EcuFile,
@@ -73,7 +73,7 @@ public sealed class MasterDataLocalIndexCoordinator
         _paths.RequisitiFile,
         r => r.Id,
         r => r.Archiviata,
-        r => $"{r.Id} {r.Testo} {r.ApplicabileBanco} {r.ApplicabileVeicolo}");
+        r => $"{r.Id} {r.Testo}");
 
     public MasterCatalogIndexRefresh RefreshFunzionalita() => RefreshCatalog<Funzionalita>(
         FunzionalitaCatalog,

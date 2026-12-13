@@ -223,7 +223,7 @@ public sealed class MasterWuReportCoverageMasterDataUiTests : UiTestBase
         "funzionalita" => new[] { "Nome", "Categorie", "Componenti associati" },
         "veicoli" => new[] { "Nome", "Gamma" },
         "strumenti" => new[] { "Nome" },
-        _ => new[] { "Id", "Testo", "Banco", "Veicolo" },
+        _ => new[] { "Id", "Testo" }, // 7.5.0: colonne Banco/Veicolo rimosse (C/D ora coppie e sottoveicoli Extra)
     };
 
     private static IReadOnlyList<string> RigaImport(string sezione, string chiave) => sezione switch
@@ -231,7 +231,7 @@ public sealed class MasterWuReportCoverageMasterDataUiTests : UiTestBase
         "funzionalita" => new[] { chiave, "", "" },
         "veicoli" => new[] { chiave, "" },
         "strumenti" => new[] { chiave },
-        _ => new[] { chiave, "Requisito importato per la prova di anteprima", "si", "no" },
+        _ => new[] { chiave, "Requisito importato per la prova di anteprima" },
     };
 
     private static List<string> Intestazioni(AutomationElement griglia) =>

@@ -26,6 +26,15 @@ public static class DiagnosticExportService
         {
             ScriviManifesto(archive, state);
 
+            // Stato operativo dello storage (nessun contenuto autorevole, PIN o segreto: percorsi, conteggi, orari, motivi).
+            var salute = StorageHealthService.Current;
+            if (salute != null)
+            {
+                var entry = archive.CreateEntry("storage-health.txt", CompressionLevel.Optimal);
+                using var w = new StreamWriter(entry.Open());
+                w.Write(StorageHealthText.Report(salute.Latest, salute.Log));
+            }
+
             foreach (var path in CrashLogService.FilePresenti().ConAnnullamento(ct))
                 AggiungiFile(archive, "crash-log/" + Path.GetFileName(path), path);
 

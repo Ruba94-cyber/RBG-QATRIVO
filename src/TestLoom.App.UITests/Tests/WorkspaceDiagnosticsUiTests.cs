@@ -34,7 +34,7 @@ public sealed class WorkspaceDiagnosticsUiTests : UiTestBase
         try
         {
             var page = Open();
-            Assert.Contains("CENTRO INTEGRITÀ TestLoom", page.Details);
+            Assert.Contains("Cartella dati in uso", page.Details);
             Assert.Contains("Snapshot ZIP locali", page.Details);
             Assert.Contains("Bozze di emergenza locali", page.Details);
             Assert.Contains("OneDrive", page.Details);

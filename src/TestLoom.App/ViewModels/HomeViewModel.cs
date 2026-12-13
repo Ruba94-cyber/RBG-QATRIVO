@@ -205,6 +205,15 @@ public class FiltroMultiSelect : ViewModelBase
         NotificaCambiati();
     }
 
+    /// <summary>Lascia selezionata solo la voce con questo valore (null = nessuna), con una sola notifica.</summary>
+    public void SelezionaSolo(string? valore)
+    {
+        _sospendiNotifiche = true;
+        try { foreach (var o in Opzioni) o.Selezionato = valore != null && string.Equals(o.Valore, valore, StringComparison.Ordinal); }
+        finally { _sospendiNotifiche = false; }
+        NotificaCambiati();
+    }
+
     public void DeselezionaTutto()
     {
         _sospendiNotifiche = true;
@@ -395,7 +404,7 @@ public partial class HomeViewModel : ViewModelBase, IPaginaAggiornabile, IScorci
                         _state.Master.StatiFunzionalitaEcuVeicolo.Load()));
             }
             if (copertura)
-                CoperturaRequisitiPercentuale = CoverageService.PerRequisito(_state.Master.Requisiti.Load(), tutti, soloBanco: false, soloVeicolo: false).PercentualeCompletamento;
+                CoperturaRequisitiPercentuale = CoverageService.PerRequisito(_state.Master.Requisiti.Load(), tutti).PercentualeCompletamento;
         }
         OnPropertyChanged(nameof(TotaleTestCase));
         OnPropertyChanged(nameof(TotaleNcAperte));
@@ -820,7 +829,7 @@ public partial class HomeViewModel : ViewModelBase, IPaginaAggiornabile, IScorci
     }
 
     /// <summary>Regola utente: ogni operazione si conta UNA volta, per l'operatore che la porta a uno stato finale
-    /// (Conforme, Non conforme, Conforme con variazioni; per componente coinvolta). Pianificate/Da eseguire/N.A. e REV con
+    /// (Conforme, Non conforme, Conforme con variazioni; vale 1 anche se coinvolge piu' componente). Pianificate/Da eseguire/N.A. e REV con
     /// Origine Rete non contano; le copie non toccate in una nuova REV non si ricontano, una vera riesecuzione si'
     /// (vedi <see cref="OperationalSemantics.EnumerateOperatorWork"/>). Il read-model SQL somma lo stesso valore in
     /// test_revision.unit_count.</summary>
@@ -861,7 +870,7 @@ public partial class HomeViewModel : ViewModelBase, IPaginaAggiornabile, IScorci
 
         if (coperturaSelezionata)
         {
-            var bucket = CoverageService.PerRequisito(requisiti, testCases, soloBanco: false, soloVeicolo: false);
+            var bucket = CoverageService.PerRequisito(requisiti, testCases);
             var titolo = LocalizationService.Instance.Traduci("GraficoCoperturaRequisiti");
             ChartsAttivi.Add(OttieniGraficoCopertura(titolo, bucket));
         }

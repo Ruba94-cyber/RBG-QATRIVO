@@ -90,7 +90,7 @@ public static class TestCaseCompleteExportService
             guida.Cell(14, 1).Value = "Allegati";
             guida.Cell(14, 2).Value = "Metadati degli allegati ed eventuali REV/operazioni per cui sono evidenze. I file binari non sono inclusi.";
             guida.Cell(15, 1).Value = "Ticket";
-            guida.Cell(15, 2).Value = "Riferimenti esterni collegati ai Test, con note e date.";
+            guida.Cell(15, 2).Value = "Riferimenti esterni collegati ai Test, con note, date ed eventuali operazioni (REV · operazione) a cui si riferiscono.";
             guida.Cell(16, 1).Value = "Cronologia Test";
             guida.Cell(16, 2).Value = "Storico delle modifiche dei Test: prima/dopo e operatore.";
             guida.Cell(17, 1).Value = "Note pianificazione";
@@ -165,7 +165,7 @@ public static class TestCaseCompleteExportService
             });
             var ticket = new ExcelExportTableWriter(wb, "Ticket", new[]
             {
-                "ID Test", "UID Test", "Riferimento", "URL", "Collegato il", "Collegato da", "Note"
+                "ID Test", "UID Test", "Riferimento", "URL", "Collegato il", "Collegato da", "Note", "Operazioni collegate"
             });
             var changelog = new ExcelExportTableWriter(wb, "Cronologia Test", new[]
             {
@@ -190,7 +190,7 @@ public static class TestCaseCompleteExportService
                     string.Join(", ", tc.Funzionalita), tc.Funzionalita.Count > 0, string.Join(", ", tc.RequisitoId),
                     string.Join(", ", tc.StrumentiUsati), tc.DescrizioneBreve, tc.Descrizione,
                     tc.DescrizioneProblema, tc.Esecuzioni.Count,
-                    tc.Esecuzioni.Sum(e => e.Condizioni.Count), tc.Priorita, tc.Severita,
+                    tc.RevisioniNeiReport().Sum(e => e.Condizioni.Count), tc.Priorita, tc.Severita,
                     tc.Scadenza, tc.ContestoPredefinito?.Matricola, tc.FuoriCategoria,
                     tc.CampiCustom.Count, tc.ValoriStrumentiTest.Count, tc.TicketCollegati.Count,
                     tc.Allegati.Count, tc.RevisioneDati
@@ -202,10 +202,14 @@ public static class TestCaseCompleteExportService
                         {
                             id, uid, "Test corrente", null, campo.Key, campo.Value
                         });
+                // Operazioni collegate al ticket (feedback 2026-11-27, punto 3b): calcolate una volta per Test e solo se servono.
+                var operazioniTicket = tc.TicketCollegati.Any(t => t.OperazioniUidEffettive.Count > 0)
+                    ? TicketOperazioni.OperazioniLogiche(tc.Esecuzioni) : null;
                 foreach (var rif in tc.TicketCollegati.ConAnnullamento(ct))
                     ticket.AggiungiRiga(id, new object?[]
                     {
-                        id, uid, rif.Riferimento, rif.Url, rif.CollegatoIl, rif.CollegatoDa, rif.Note
+                        id, uid, rif.Riferimento, rif.Url, rif.CollegatoIl, rif.CollegatoDa, rif.Note,
+                        operazioniTicket == null ? null : TicketOperazioni.EtichetteCollegate(rif, operazioniTicket)
                     });
                 foreach (var entry in tc.Changelog.ConAnnullamento(ct))
                     changelog.AggiungiRiga(id, new object?[]
@@ -231,7 +235,7 @@ public static class TestCaseCompleteExportService
 
                 ScriviStrumenti(tc.ValoriStrumentiTest, tc.StrumentiUsati, TipoAmbitoCampo.PerTest,
                     "Test corrente", id, uid, null, null, strumenti, catalogo, definizioniPerChiave, strumentiCoinvolti, singoliCampiStrumento, ct);
-                foreach (var rev in tc.Esecuzioni.ConAnnullamento(ct))
+                foreach (var rev in tc.RevisioniNeiReport().ConAnnullamento(ct))
                 {
                     // Il set di strumenti della REV e' lo snapshot storico quando disponibile.
                     // Le definizioni del catalogo sono comunque esplicitamente correnti.
@@ -298,8 +302,11 @@ public static class TestCaseCompleteExportService
                 // con le chiavi persistite, senza dipendere da un elenco hard-coded di campi.
                 if (campi != null)
                 {
-                    var json = JsonSerializer.Serialize(tc, JsonIo.CompactOptions);
-                    using var documento = JsonDocument.Parse(json);
+                    var nodo = JsonSerializer.SerializeToNode(tc, JsonIo.CompactOptions)!.AsObject();
+                    // Solo l'ultima revisione anche qui (regola utente 2026-12): le precedenti sono storico.
+                    if (nodo[nameof(TestCase.Esecuzioni)] is System.Text.Json.Nodes.JsonArray elenco)
+                        for (var i = tc.PrimaRevisioneNeiReport; i > 0; i--) elenco.RemoveAt(0);
+                    using var documento = JsonDocument.Parse(nodo.ToJsonString(JsonIo.CompactOptions));
                     ScriviCampi(documento.RootElement, "$", id, uid, campi, ct);
                 }
             }

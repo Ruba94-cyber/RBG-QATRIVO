@@ -20,6 +20,8 @@ public partial class FirstRunViewModel : ViewModelBase
     [ObservableProperty] private string pinInserito = "";
     [ObservableProperty] private string nuovoOperatoreNome = "";
     [ObservableProperty] private string nuovoOperatorePin = "";
+    /// <summary>Conferma esplicita richiesta per creare il PRIMO Master: una cartella vuota puo' essere una consegna OneDrive incompleta.</summary>
+    [ObservableProperty] private bool confermaPrimoMaster;
     [ObservableProperty] private string? messaggioErrore;
     public bool MostraErrore => !string.IsNullOrEmpty(MessaggioErrore);
 
@@ -41,7 +43,24 @@ public partial class FirstRunViewModel : ViewModelBase
     /// <summary>Vero solo quando non esiste ancora nessun operatore in questa cartella: distingue il
     /// primissimo setup (testi/onboarding estesi) da un login successivo (dopo un logout), dove la cartella
     /// e gli operatori esistono già e l'utente deve solo scegliersi e inserire il PIN.</summary>
-    public bool EPrimoAccesso => OperatoriDisponibili.Count == 0;
+    public bool EPrimoAccesso => StatoCatalogo == StatoCatalogoOperatori.VuotoCertificato;
+
+    /// <summary>Esito della lettura del catalogo operatori (P0 C2): un elenco vuoto non e' un primo accesso se il catalogo non e'
+    /// stato letto integralmente. Parte da Incompleto: la creazione del primo Master e' possibile solo dopo una lettura certificata.</summary>
+    public StatoCatalogoOperatori StatoCatalogo { get; private set; } = StatoCatalogoOperatori.Incompleto;
+
+    /// <summary>Catalogo operatori non ancora disponibile / sincronizzazione incompleta in una cartella raggiungibile: la UI
+    /// mostra il messaggio con Riprova e nasconde la creazione di operatori.</summary>
+    public bool MostraElencoIncompleto { get; private set; }
+
+    /// <summary>La creazione di un operatore (incluso il primo Master) e' offerta solo con catalogo letto integralmente o vuoto certificato.</summary>
+    public bool MostraCreazioneOperatore => StatoCatalogo != StatoCatalogoOperatori.Incompleto;
+
+    public string TestoElencoIncompleto => LocalizationService.Instance.Traduci("ElencoOperatoriNonDisponibile");
+
+    /// <summary>Rilegge il catalogo operatori dalla cartella (riprova dopo una consegna incompleta).</summary>
+    [RelayCommand]
+    private void RiprovaElencoOperatori() => RicaricaOperatori();
 
     /// <summary>Cartella configurata ma non ancora aperta (per esempio una cartella di rete non raggiungibile all'avvio, 6.6.1 e):
     /// la schermata lo spiega e offre Riprova, invece di sembrare un primo accesso senza motivo.</summary>
@@ -121,7 +140,8 @@ public partial class FirstRunViewModel : ViewModelBase
     [RelayCommand]
     private void ToggleCambioCartella() => MostraCambioCartella = !MostraCambioCartella;
 
-    partial void OnCartellaChanged(string value) => AggiornaStatoCartella();
+    // La conferma del primo Master vale per UNA cartella: cambiandola (o ricaricando l'accesso) va riespressa.
+    partial void OnCartellaChanged(string value) { ConfermaPrimoMaster = false; AggiornaStatoCartella(); }
     partial void OnCartellaVuotaChanged(bool value) => OnPropertyChanged(nameof(PuoInizializzareDemo));
     partial void OnOperazioneDemoInCorsoChanged(bool value)
     {
@@ -275,7 +295,8 @@ public partial class FirstRunViewModel : ViewModelBase
     }
 
     /// <summary>Esito della lettura di operatori e modalità di accesso dalla cartella digitata.</summary>
-    private sealed record LetturaOperatori(bool Raggiungibile, List<Operatore> Tutti, bool SenzaPin, bool Errore);
+    private sealed record LetturaOperatori(bool Raggiungibile, List<Operatore> Tutti, bool SenzaPin, bool Errore,
+        StatoCatalogoOperatori Stato = StatoCatalogoOperatori.Incompleto);
 
     private int _sequenzaRicarica;
 
@@ -299,19 +320,23 @@ public partial class FirstRunViewModel : ViewModelBase
         try
         {
             var tempPaths = new DataPaths(cartella);
-            var store = new MasterDataRepository<Operatore>(tempPaths.OperatoriFile);
-            var tutti = store.Load();
-            return new LetturaOperatori(true, tutti, RuoloSigilloService.SenzaPinEffettivo(AccessModeConfigService.Load(tempPaths)), false);
+            var catalogo = OperatorCatalogReadService.Leggi(cartella);
+            if (catalogo.EIncompleto)
+                return new LetturaOperatori(true, new(), false, true, StatoCatalogoOperatori.Incompleto);
+            return new LetturaOperatori(true, catalogo.Operatori.ToList(),
+                RuoloSigilloService.SenzaPinEffettivo(AccessModeConfigService.Load(tempPaths)), false, catalogo.Stato);
         }
         catch (Exception ex)
         {
             CrashLogService.Registra("FirstRun RicaricaOperatori", ex);
-            return new LetturaOperatori(true, new(), false, true);
+            return new LetturaOperatori(true, new(), false, true, StatoCatalogoOperatori.Incompleto);
         }
     }
 
     private void ApplicaLettura(LetturaOperatori lettura)
     {
+        StatoCatalogo = lettura.Raggiungibile && !lettura.Errore ? lettura.Stato : StatoCatalogoOperatori.Incompleto;
+        MostraElencoIncompleto = lettura.Raggiungibile && StatoCatalogo == StatoCatalogoOperatori.Incompleto;
         if (!lettura.Raggiungibile || lettura.Errore)
         {
             OperatoriDisponibili = new();
@@ -327,7 +352,12 @@ public partial class FirstRunViewModel : ViewModelBase
             AggiornaLockoutRuoliNonSigillati(lettura.Tutti);
         }
         OnPropertyChanged(nameof(EPrimoAccesso));
+        OnPropertyChanged(nameof(StatoCatalogo));
+        OnPropertyChanged(nameof(MostraElencoIncompleto));
+        OnPropertyChanged(nameof(MostraCreazioneOperatore));
+        OnPropertyChanged(nameof(TestoElencoIncompleto));
         OnPropertyChanged(nameof(AccessoSenzaPin));
+        if (StatoCatalogo != StatoCatalogoOperatori.Completo) MostraCambioCartella = true;
     }
 
     /// <summary>Rileva il lockout descritto in piano 6.4.2, §4b, punto 3: la cartella ha operatori ma nessuno
@@ -366,6 +396,7 @@ public partial class FirstRunViewModel : ViewModelBase
         RecuperoNuovoPin = "";
         RecuperoMessaggioErrore = null;
         MessaggioDemo = null;
+        ConfermaPrimoMaster = false;
         RicaricaOperatori();
         MostraCambioCartella = EPrimoAccesso;
     }
@@ -400,6 +431,31 @@ public partial class FirstRunViewModel : ViewModelBase
             // deve davvero eseguire ed editare test, invece che concedere scrittura di default a chiunque si
             // crei un profilo dalla schermata di accesso. Il Save condizionale e' fondamentale anche per la
             // sicurezza: due PC che vedono insieme una lista vuota non devono poter creare due "primi Master".
+            // Il primo Master solo se il workspace e' CERTIFICATO nuovo, riverificato qui subito prima di creare (un elenco vuoto
+            // puo' essere una consegna OneDrive incompleta): altrimenti nessuna creazione e messaggio con Riprova.
+            // La riverifica RILEGGE davvero il catalogo (nessun loader): passare la lista gia' in memoria la rendeva una tautologia.
+            if (lista.Count == 0 && OperatorCatalogReadService.Leggi(Cartella).Stato != StatoCatalogoOperatori.VuotoCertificato)
+            {
+                MessaggioErrore = LocalizationService.Instance.Traduci("ElencoOperatoriNonDisponibile");
+                RicaricaOperatori();
+                return;
+            }
+            if (lista.Count == 0)
+            {
+                // Primo Master: conferma esplicita dell'utente e sincronizzazione ferma (nessun pendente, nessun altro PC attivo).
+                if (!ConfermaPrimoMaster)
+                {
+                    MessaggioErrore = LocalizationService.Instance.Traduci("PrimoMasterConfermaNecessaria");
+                    return;
+                }
+                var sync = OperatorCatalogReadService.SincronizzazioneIdlePerPrimoMaster(Cartella);
+                if (!sync.Idle)
+                {
+                    MessaggioErrore = string.Format(LocalizationService.Instance.Traduci("PrimoMasterSyncNonIdleFmt"), sync.Motivo);
+                    return;
+                }
+            }
+            var primoMasterDaVuotoStabile = lista.Count == 0 && OperatorCatalogReadService.Leggi(Cartella).DaFileVuotoStabile;
             var ruolo = lista.Count == 0 ? RuoloOperatore.Master : RuoloOperatore.Viewer;
             var codiceRecupero = PinService.GeneraCodiceRecupero();
 
@@ -423,6 +479,19 @@ public partial class FirstRunViewModel : ViewModelBase
             lista.Add(nuovoOperatore);
             repo.Save(lista, expectedSnapshot);
             CodiceRecuperoMostrato = codiceRecupero;
+            if (lista.Count == 1)
+            {
+                // Audit del primo Master (sempre nella traccia diagnostica; anche nell'audit condiviso se il workspace lo consente).
+                var dettagli = primoMasterDaVuotoStabile
+                    ? "Primo Master creato su operatori.json '[]' valido e stabile, con conferma esplicita dell'utente."
+                    : "Primo Master creato su workspace certificato nuovo, con conferma esplicita dell'utente.";
+                DiagnosticTraceService.Registra("Operatore.PrimoMaster", $"{NuovoOperatoreNome}: {dettagli}");
+                try
+                {
+                    new SystemAuditService(paths).Add(new SystemAuditEvent { Operatore = NuovoOperatoreNome, Azione = "PrimoMasterCreato", Target = "operatori.json", Dettagli = dettagli });
+                }
+                catch (Exception ex) { DiagnosticTraceService.Registra("Operatore.PrimoMaster", "Audit condiviso non scritto: " + ex.Message); }
+            }
         }
         catch (Exception ex)
         {

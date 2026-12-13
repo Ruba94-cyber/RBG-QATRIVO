@@ -1,7 +1,7 @@
 namespace TestLoom.App.Models;
 
 /// <summary>Read-only snapshot of the useful TICKET fields. Never contains credentials or attachments.</summary>
-public sealed class PolarionTicketSnapshot
+public sealed record PolarionTicketSnapshot
 {
     public string ProjectId { get; init; } = "";
     public string Id { get; init; } = "";

@@ -73,7 +73,8 @@ public static class WorkspaceWritePolicy
             // Un manifest master-v2 senza ready.json è uno stato di migrazione/recovery, non un normale
             // workspace legacy. La UI deve quindi risultare non scrivibile anche se i vecchi JSON esistono.
             if (PhaseDManifestExistsButIsNotReady(paths.Root)) return false;
-            return SharedWorkflowTransactionGuard.CanReadConsistently(paths, out _);
+            // Decisione di SCRITTURA: un marker illeggibile blocca ancora (fail-closed) finche' la scrittura reale non lo mette in quarantena con evidenza.
+            return SharedWorkflowTransactionGuard.CanWriteConsistently(paths, out _);
         }
         catch { return false; }
     }

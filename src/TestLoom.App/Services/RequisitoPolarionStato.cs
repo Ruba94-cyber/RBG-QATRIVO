@@ -49,10 +49,28 @@ public static class RequisitoPolarionStatoBuilder
         Func<string, string, PolarionTicketSnapshot?> caricaSnapshot, DateTimeOffset adessoUtc)
     {
         ArgumentNullException.ThrowIfNull(requisito);
-        var link = RequisitoPolarionRegole.Di(requisito);
-        if (link is not { } l) return RequisitoPolarionStato.SenzaCollegamento(requisito.Id);
+        var tutti = RequisitoPolarionRegole.Tutti(requisito);
+        return tutti.Count == 0
+            ? RequisitoPolarionStato.SenzaCollegamento(requisito.Id)
+            : CostruisciLink(requisito.Id, tutti[0], progettoConfigurato, caricaSnapshot, adessoUtc);
+    }
+
+    /// <summary>Stato di OGNI collegamento del requisito (7.5.0, collegamenti multipli), nello stesso ordine di
+    /// <see cref="RequisitoPolarionRegole.Tutti"/>; un solo elemento "non collegato" se il requisito non ne ha.</summary>
+    public static IReadOnlyList<RequisitoPolarionStato> CostruisciTutti(Requisito requisito, Func<string, bool> progettoConfigurato,
+        Func<string, string, PolarionTicketSnapshot?> caricaSnapshot, DateTimeOffset adessoUtc)
+    {
+        ArgumentNullException.ThrowIfNull(requisito);
+        var tutti = RequisitoPolarionRegole.Tutti(requisito);
+        if (tutti.Count == 0) return new[] { RequisitoPolarionStato.SenzaCollegamento(requisito.Id) };
+        return tutti.Select(l => CostruisciLink(requisito.Id, l, progettoConfigurato, caricaSnapshot, adessoUtc)).ToList();
+    }
+
+    private static RequisitoPolarionStato CostruisciLink(string requisitoId, RequisitoPolarionLink l, Func<string, bool> progettoConfigurato,
+        Func<string, string, PolarionTicketSnapshot?> caricaSnapshot, DateTimeOffset adessoUtc)
+    {
         if (!progettoConfigurato(l.Progetto))
-            return new(requisito.Id, l, PolarionStatoClasse.NonDisponibile, null, null, null, null, 0, false, true);
+            return new(requisitoId, l, PolarionStatoClasse.NonDisponibile, null, null, null, null, 0, false, true);
         PolarionTicketSnapshot? snapshot;
         try { snapshot = caricaSnapshot(l.Progetto, l.WorkItemId); }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or InvalidDataException or ArgumentException or System.Text.Json.JsonException)
@@ -60,9 +78,9 @@ public static class RequisitoPolarionStatoBuilder
             snapshot = null;
         }
         if (snapshot is null)
-            return new(requisito.Id, l, PolarionStatoClasse.NonDisponibile, null, null, null, null, 0, false, false);
+            return new(requisitoId, l, PolarionStatoClasse.NonDisponibile, null, null, null, null, 0, false, false);
         var obsoleto = snapshot.RetrievedAtUtc != default && adessoUtc - snapshot.RetrievedAtUtc > SogliaObsoleto;
-        return new(requisito.Id, l, PolarionStatoClassificatore.Classifica(snapshot.Status), snapshot.Status, snapshot.Resolution,
+        return new(requisitoId, l, PolarionStatoClassificatore.Classifica(snapshot.Status), snapshot.Status, snapshot.Resolution,
             snapshot.Title, snapshot.RetrievedAtUtc == default ? null : snapshot.RetrievedAtUtc, snapshot.Comments?.Count ?? 0, obsoleto, false);
     }
 }
@@ -74,7 +92,7 @@ public static class RequisitoPolarionStatoBuilder
 /// </summary>
 public static class RequisitoPolarionCache
 {
-    private sealed record Entry(IReadOnlyDictionary<string, RequisitoPolarionStato> Mappa, DateTimeOffset CaricatoUtc);
+    private sealed record Entry(IReadOnlyDictionary<string, IReadOnlyList<RequisitoPolarionStato>> Mappa, DateTimeOffset CaricatoUtc);
 
     private static readonly ConcurrentDictionary<string, Entry> Voci = new(StringComparer.OrdinalIgnoreCase);
     private static readonly ConcurrentDictionary<string, byte> InCorso = new(StringComparer.OrdinalIgnoreCase);
@@ -95,19 +113,24 @@ public static class RequisitoPolarionCache
 
     public static bool Caricata(DataPaths? paths) => paths is not null && Voci.ContainsKey(Chiave(paths));
 
-    /// <summary>Stato del requisito se la cache e pronta, altrimenti null (il chiamante mostra solo l'ID senza badge).</summary>
-    public static RequisitoPolarionStato? TryGet(DataPaths? paths, string requisitoId)
+    /// <summary>Stato del PRIMO collegamento del requisito se la cache e pronta, altrimenti null (il chiamante mostra solo
+    /// l'ID senza badge). Per i requisiti con piu collegamenti vedere <see cref="TryGetTutti"/>.</summary>
+    public static RequisitoPolarionStato? TryGet(DataPaths? paths, string requisitoId) =>
+        TryGetTutti(paths, requisitoId) is { Count: > 0 } tutti ? tutti[0] : null;
+
+    /// <summary>Stato di ogni collegamento del requisito (ordine di RequisitoPolarionRegole.Tutti), o null se la cache non e pronta.</summary>
+    public static IReadOnlyList<RequisitoPolarionStato>? TryGetTutti(DataPaths? paths, string requisitoId)
     {
         if (paths is null || string.IsNullOrEmpty(requisitoId)) return null;
-        return Voci.TryGetValue(Chiave(paths), out var voce) && voce.Mappa.TryGetValue(requisitoId, out var stato) ? stato : null;
+        return Voci.TryGetValue(Chiave(paths), out var voce) && voce.Mappa.TryGetValue(requisitoId, out var stati) ? stati : null;
     }
 
     /// <summary>ID dei requisiti la cui classe di stato e tra quelle richieste; null se la cache non e ancora pronta.
-    /// "NonCollegato" comprende tutti i requisiti senza collegamento Ticketing.</summary>
+    /// "NonCollegato" comprende tutti i requisiti senza collegamento Ticketing. Con piu collegamenti basta che UNO sia in classe.</summary>
     public static IReadOnlyList<string>? IdPerClassi(DataPaths? paths, IReadOnlyCollection<PolarionStatoClasse> classi)
     {
         if (paths is null || !Voci.TryGetValue(Chiave(paths), out var voce)) return null;
-        return voce.Mappa.Values.Where(s => classi.Contains(s.Classe)).Select(s => s.RequisitoId).ToList();
+        return voce.Mappa.Where(kv => kv.Value.Any(s => classi.Contains(s.Classe))).Select(kv => kv.Key).ToList();
     }
 
     /// <summary>Scarta la cache della cartella (es. dopo il salvataggio di un collegamento o un aggiornamento manuale).</summary>
@@ -143,7 +166,7 @@ public static class RequisitoPolarionCache
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { settings = new PolarionApiSettings(); }
         var store = new PolarionSnapshotStore(paths, sharedWriteAllowed: false);
         var adesso = DateTimeOffset.UtcNow;
-        var mappa = new Dictionary<string, RequisitoPolarionStato>(StringComparer.OrdinalIgnoreCase);
+        var mappa = new Dictionary<string, IReadOnlyList<RequisitoPolarionStato>>(StringComparer.OrdinalIgnoreCase);
         // Lo stesso work item collegato a piu requisiti si legge una volta sola.
         var lette = new Dictionary<(string, string), PolarionTicketSnapshot?>();
         PolarionTicketSnapshot? Carica(string progetto, string id)
@@ -155,7 +178,7 @@ public static class RequisitoPolarionCache
         foreach (var r in elenco)
         {
             if (string.IsNullOrEmpty(r.Id)) continue;
-            mappa[r.Id] = RequisitoPolarionStatoBuilder.Costruisci(r, settings.ProgettoConfigurato, Carica, adesso);
+            mappa[r.Id] = RequisitoPolarionStatoBuilder.CostruisciTutti(r, settings.ProgettoConfigurato, Carica, adesso);
         }
         Voci[Chiave(paths)] = new Entry(mappa, adesso);
         NotificaAggiornato();

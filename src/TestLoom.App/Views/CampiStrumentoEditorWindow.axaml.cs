@@ -76,7 +76,7 @@ public partial class CampiStrumentoEditorWindow : Window
                 scelte.Add((voce, check));
                 wrapVista.Children.Add(check);
             }
-            sezione.Children.Add(wrapVista);
+            sezione.Children.Add(Controls.ElencoSpunte.ConRicerca(wrapVista));
             w.RootPanel.Children.Add(sezione);
         }
         if (!puoModificareCampi)

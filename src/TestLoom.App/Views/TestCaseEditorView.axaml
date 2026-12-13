@@ -1,5 +1,5 @@
 <UserControl xmlns="https://github.com/avaloniaui"
-             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml" xmlns:controls="using:TestLoom.App.Views.Controls"
              xmlns:services="using:TestLoom.App.Services"
              xmlns:vm="using:TestLoom.App.ViewModels"
              xmlns:models="using:TestLoom.App.Models"
@@ -73,11 +73,20 @@
              insieme oggi dietro un IsVisible su ListaEntroSogliaConverter/ListaOltreSogliaConverter — invariato
              qui (dipende da OpzioniLista.Count a runtime, non da Tipo, quindi non eliminabile con questo
              selector; vedi nota nel report finale). -->
+        <!-- "✕" (feedback utente 2026-11-27): un valore scelto da elenco si puo' togliere, sia dalla ComboBox sia dal picker;
+             visibile solo con un valore, attivo solo dove il campo e' modificabile (eredita IsEnabled dai contenitori). -->
         <DataTemplate x:Key="CampoValoreCampoLista" x:DataType="models:CampoStrumentoValore">
-            <StackPanel Spacing="4">
-                <ComboBox Classes="Field" HorizontalAlignment="Stretch" ItemsSource="{Binding OpzioniVisualizzate}" SelectedItem="{Binding Valore}" IsVisible="{Binding OpzioniLista, Converter={x:Static local:ListaEntroSogliaConverter.Instance}}" AutomationProperties.AutomationId="{Binding Nome, StringFormat='Editor_Campo_{0}'}" />
-                <Button Classes="Field" HorizontalAlignment="Stretch" HorizontalContentAlignment="Left" Content="{Binding Valore, TargetNullValue='—'}" Command="{Binding #Root.((vm:TestCaseEditorViewModel)DataContext).ScegliOpzioneListaCommand}" CommandParameter="{Binding}" IsVisible="{Binding OpzioniLista, Converter={x:Static local:ListaOltreSogliaConverter.Instance}}" AutomationProperties.AutomationId="{Binding Nome, StringFormat='Editor_Campo_{0}_Scegli'}" />
-            </StackPanel>
+            <Grid ColumnDefinitions="*,Auto">
+                <StackPanel Grid.Column="0" Spacing="4">
+                    <ComboBox Classes="Field" HorizontalAlignment="Stretch" ItemsSource="{Binding OpzioniVisualizzate}" SelectedItem="{Binding Valore}" IsVisible="{Binding OpzioniLista, Converter={x:Static local:ListaEntroSogliaConverter.Instance}}" AutomationProperties.AutomationId="{Binding Nome, StringFormat='Editor_Campo_{0}'}" />
+                    <Button Classes="Field" HorizontalAlignment="Stretch" HorizontalContentAlignment="Left" Content="{Binding Valore, TargetNullValue='—'}" Command="{Binding #Root.((vm:TestCaseEditorViewModel)DataContext).ScegliOpzioneListaCommand}" CommandParameter="{Binding}" IsVisible="{Binding OpzioniLista, Converter={x:Static local:ListaOltreSogliaConverter.Instance}}" AutomationProperties.AutomationId="{Binding Nome, StringFormat='Editor_Campo_{0}_Scegli'}" />
+                </StackPanel>
+                <Button Grid.Column="1" Content="✕" Classes="Link" Padding="0" FontSize="13" Margin="6,0,0,0" VerticalAlignment="Center"
+                        IsVisible="{Binding HaValore}"
+                        ToolTip.Tip="{Binding Source={x:Static svc:LocalizationService.Instance}, Path=Lingua, Converter={x:Static svc:TraduciConverter.Instance}, ConverterParameter=CampoListaSvuotaTooltip}"
+                        Command="{Binding #Root.((vm:TestCaseEditorViewModel)DataContext).SvuotaCampoListaCommand}" CommandParameter="{Binding}"
+                        AutomationProperties.AutomationId="{Binding Nome, StringFormat='Editor_Campo_{0}_Cancella'}" />
+            </Grid>
         </DataTemplate>
 
         <DataTemplate x:Key="CampoValoreCampoCheckbox" x:DataType="models:CampoStrumentoValore">
@@ -269,7 +278,7 @@
                                                          operazione, per sapere quale fallisce quando un test ne copre più di una insieme e per
                                                          calcolare la copertura per-Funzionalità sull'operazione invece che sull'esito aggregato
                                                          dell'intero test. Sempre visibile ed esplicito anche con una sola Funzionalità collegata. -->
-                                                    <ComboBox Classes="Field" PlaceholderText="{Binding Source={x:Static svc:LocalizationService.Instance}, Path=Lingua, Converter={x:Static svc:TraduciConverter.Instance}, ConverterParameter=FunzionalitaCondizionePlaceholder}"
+                                                    <ComboBox controls:ElencoConRicerca.Attivo="True" Classes="Field" PlaceholderText="{Binding Source={x:Static svc:LocalizationService.Instance}, Path=Lingua, Converter={x:Static svc:TraduciConverter.Instance}, ConverterParameter=FunzionalitaCondizionePlaceholder}"
                                                               AutomationProperties.AutomationId="{Binding Uid, StringFormat='Editor_Condizione_{0}_Funzionalita_Combo'}"
                                                               SelectedItem="{Binding Funzionalita, Mode=OneWay}"
                                                               ItemsSource="{Binding #Root.((vm:TestCaseEditorViewModel)DataContext).FunzionalitaOperazioniDisponibili}"
@@ -292,7 +301,7 @@
                                                     <StackPanel Spacing="2" IsVisible="{Binding #Root.((vm:TestCaseEditorViewModel)DataContext).MostraDtcOperazione}">
                                                         <!-- Operazioni guasto di proprieta dello strumento (blocco "Aggiungi guasto"): componente/requisito/rimozione si gestiscono dal blocco. -->
                                                         <StackPanel Spacing="2" IsVisible="{Binding !DtcDaStrumento}">
-                                                        <ComboBox Classes="Field" HorizontalAlignment="Stretch"
+                                                        <ComboBox controls:ElencoConRicerca.Attivo="True" Classes="Field" HorizontalAlignment="Stretch"
                                                                   PlaceholderText="{Binding Source={x:Static svc:LocalizationService.Instance}, Path=Lingua, Converter={x:Static svc:TraduciConverter.Instance}, ConverterParameter=DtcOperazionePlaceholder}"
                                                                   SelectedItem="{Binding DtcEtichetta, Mode=OneWay}"
                                                                   ItemsSource="{Binding #Root.((vm:TestCaseEditorViewModel)DataContext).DtcOpzioniPiccole}"
@@ -727,7 +736,7 @@
                     <!-- Menu REV (Addendum §6, feedback QA): naviga qualunque revisione, non solo un'etichetta
                          statica — Dettagli/Operazioni sotto si aggiornano di conseguenza (in sola lettura se
                          non è la revisione corrente). -->
-                    <ComboBox ItemsSource="{Binding RevisioniPerMenu}" SelectedItem="{Binding RevisioneVisualizzata}" IsVisible="{Binding HaRevisioneCorrente}" MinWidth="200" AutomationProperties.AutomationId="Editor_MenuRev_Combo">
+                    <ComboBox controls:ElencoConRicerca.Attivo="True" ItemsSource="{Binding RevisioniPerMenu}" SelectedItem="{Binding RevisioneVisualizzata}" IsVisible="{Binding HaRevisioneCorrente}" MinWidth="200" AutomationProperties.AutomationId="Editor_MenuRev_Combo">
                         <ComboBox.ItemTemplate>
                             <DataTemplate x:DataType="models:Esecuzione">
                                 <TextBlock Text="{Binding Converter={x:Static local:EsecuzioneRevLabelConverter.Instance}}" FontSize="13" />
@@ -829,6 +838,14 @@
             </Border>
 
             <StackPanel Spacing="16" IsVisible="{Binding TipoTestScelto}">
+
+            <!-- Revisioni aggiunte in parallelo da due postazioni: report ed export leggono solo l'ultima. -->
+            <Border Classes="Banner BannerAvviso" IsVisible="{Binding MostraAvvisoRevisioniConcorrenti}" Margin="0,8,0,0">
+                <Grid ColumnDefinitions="*,Auto" ColumnSpacing="10">
+                    <TextBlock Text="{Binding AvvisoRevisioniConcorrenti}" TextWrapping="Wrap" VerticalAlignment="Center" AutomationProperties.AutomationId="Editor_RevConcorrenti_Avviso" />
+                    <Button Grid.Column="1" Content="{Binding Source={x:Static svc:LocalizationService.Instance}, Path=Lingua, Converter={x:Static svc:TraduciConverter.Instance}, ConverterParameter=RevConcorrentiUnisciBtn}" Classes="Secondary" Command="{Binding UnisciRevisioniConcorrentiCommand}" IsEnabled="{Binding PuoModificare}" AutomationProperties.AutomationId="Editor_RevConcorrenti_Unisci_Button" />
+                </Grid>
+            </Border>
 
             <!-- Lock -->
             <Border Classes="Banner BannerAvviso" IsVisible="{Binding AvvisoLockNonConfermato}" Margin="0,8,0,0">
@@ -1108,17 +1125,17 @@
                                 <TextBlock Text="{Binding EtichettaVeicolo}" FontSize="13" FontWeight="SemiBold" />
                                 <TextBlock Text="*" FontSize="13" FontWeight="Bold" Foreground="{DynamicResource DangerBrush}" IsVisible="{Binding VeicoloObbligatorio}" />
                             </StackPanel>
-                            <ComboBox Classes="Field" HorizontalAlignment="Stretch" PlaceholderText="{Binding Source={x:Static svc:LocalizationService.Instance}, Path=Lingua, Converter={x:Static svc:TraduciConverter.Instance}, ConverterParameter=ScegliVeicoloPlaceholder}" ItemsSource="{Binding VeicoliDisponibili}" SelectedItem="{Binding VeicoloSelezionato}" IsVisible="{Binding VeicoliDisponibili, Converter={x:Static local:ListaEntroSogliaConverter.Instance}}" AutomationProperties.AutomationId="Editor_Veicolo_ComboBox" />
+                            <ComboBox Classes="Field" HorizontalAlignment="Stretch" PlaceholderText="{Binding Source={x:Static svc:LocalizationService.Instance}, Path=Lingua, Converter={x:Static svc:TraduciConverter.Instance}, ConverterParameter=ScegliVeicoloPlaceholder}" ItemsSource="{Binding VeicoliDisponibili}" SelectedItem="{Binding VeicoloSelezionato}" SelectionChanged="OnVeicoloScelto" IsVisible="{Binding VeicoliDisponibili, Converter={x:Static local:ListaEntroSogliaConverter.Instance}}" AutomationProperties.AutomationId="Editor_Veicolo_ComboBox" />
                             <Button Classes="Field" Content="{Binding VeicoloSelezionato, Converter={x:Static local:ScegliPlaceholderConverter.Instance}, ConverterParameter=ScegliVeicoloPlaceholder}" Command="{Binding ScegliVeicoloCommand}" IsVisible="{Binding VeicoliDisponibili, Converter={x:Static local:ListaOltreSogliaConverter.Instance}}" />
                             <Grid ColumnDefinitions="*,Auto" IsVisible="{Binding PuoAggiungereCampiSistemaRapidi}">
                                 <TextBox Grid.Column="0" Classes="Field" Text="{Binding NuovoVeicoloNome}" PlaceholderText="{Binding Source={x:Static svc:LocalizationService.Instance}, Path=Lingua, Converter={x:Static svc:TraduciConverter.Instance}, ConverterParameter=AltroVeicoloPlaceholder}" AutomationProperties.AutomationId="Editor_NuovoVeicolo_TextBox" />
                                 <Button Grid.Column="1" Content="{Binding Source={x:Static svc:LocalizationService.Instance}, Path=Lingua, Converter={x:Static svc:TraduciConverter.Instance}, ConverterParameter=AggiungiBtn}" Classes="Secondary" Margin="8,0,0,0" Command="{Binding AggiungiVeicoloRapidoCommand}" AutomationProperties.AutomationId="Editor_AggiungiVeicoloRapido_Button" />
                             </Grid>
-                            <ItemsControl ItemsSource="{Binding VeicoliSelezionatiVisual}">
+                            <ItemsControl ItemsSource="{Binding VeicoliSelezionatiVisual}" AutomationProperties.AutomationId="Editor_VeicoliChip_List">
                                 <ItemsControl.ItemsPanel><ItemsPanelTemplate><WrapPanel /></ItemsPanelTemplate></ItemsControl.ItemsPanel>
-                                <ItemsControl.ItemTemplate><DataTemplate x:DataType="x:String"><Border Classes="Badge" Background="{DynamicResource InfoBackgroundBrush}" Margin="0,4,6,0"><StackPanel Orientation="Horizontal" Spacing="5"><TextBlock Text="{Binding}"/><Button Content="x" Classes="Link" Padding="0" Command="{Binding #Root.((vm:TestCaseEditorViewModel)DataContext).RimuoviVeicoloCommand}" CommandParameter="{Binding}"/></StackPanel></Border></DataTemplate></ItemsControl.ItemTemplate>
+                                <ItemsControl.ItemTemplate><DataTemplate x:DataType="x:String"><Border Classes="Badge" Background="{DynamicResource InfoBackgroundBrush}" Margin="0,4,6,0"><StackPanel Orientation="Horizontal" Spacing="5"><TextBlock Text="{Binding}"/><Button Content="x" Classes="Link" Padding="0" Command="{Binding #Root.((vm:TestCaseEditorViewModel)DataContext).RimuoviVeicoloCommand}" CommandParameter="{Binding}" AutomationProperties.AutomationId="{Binding StringFormat='Editor_VeicoloChip_{0}_Rimuovi_Button'}"/></StackPanel></Border></DataTemplate></ItemsControl.ItemTemplate>
                             </ItemsControl>
-                            <ComboBox x:Name="GammaMultiSelect" Classes="Field" PlaceholderText="{Binding Source={x:Static services:LocalizationService.Instance}, Path=Lingua, Converter={x:Static services:TraduciConverter.Instance}, ConverterParameter=TcSelezionaTuttaGammaPlaceholder}" ItemsSource="{Binding GammeDisponibili}" SelectionChanged="OnSelezionaGamma" />
+                            <ComboBox controls:ElencoConRicerca.Attivo="True" x:Name="GammaMultiSelect" Classes="Field" AutomationProperties.AutomationId="Editor_Gamma_ComboBox" PlaceholderText="{Binding Source={x:Static services:LocalizationService.Instance}, Path=Lingua, Converter={x:Static services:TraduciConverter.Instance}, ConverterParameter=TcSelezionaTuttaGammaPlaceholder}" ItemsSource="{Binding GammeDisponibili}" SelectionChanged="OnSelezionaGamma" />
                         </StackPanel>
                         <StackPanel Margin="0,0,0,4" Spacing="4" IsVisible="{Binding MostraCampoEcu}" svc:Spotlight.TargetId="campo-Componente">
                             <StackPanel Orientation="Horizontal" Spacing="2">
@@ -1619,19 +1636,19 @@
                                 <Grid ColumnDefinitions="*,*,2*" ColumnSpacing="12">
                                     <StackPanel Spacing="2">
                                         <TextBlock Text="{Binding Source={x:Static svc:LocalizationService.Instance}, Path=Lingua, Converter={x:Static svc:TraduciConverter.Instance}, ConverterParameter=DtcInsVeicoloLabel}" Classes="Muted" FontSize="12" />
-                                        <ComboBox Classes="Field" HorizontalAlignment="Stretch" ItemsSource="{Binding DtcInsVeicoliOpzioni}" SelectedItem="{Binding DtcInsVeicolo}"
+                                        <ComboBox controls:ElencoConRicerca.Attivo="True" Classes="Field" HorizontalAlignment="Stretch" ItemsSource="{Binding DtcInsVeicoliOpzioni}" SelectedItem="{Binding DtcInsVeicolo}"
                                                   PlaceholderText="{Binding Source={x:Static svc:LocalizationService.Instance}, Path=Lingua, Converter={x:Static svc:TraduciConverter.Instance}, ConverterParameter=DtcInsVeicoloPlaceholder}"
                                                   AutomationProperties.AutomationId="Editor_DtcInjection_Veicolo_Combo" />
                                     </StackPanel>
                                     <StackPanel Grid.Column="1" Spacing="2">
                                         <TextBlock Text="{Binding Source={x:Static svc:LocalizationService.Instance}, Path=Lingua, Converter={x:Static svc:TraduciConverter.Instance}, ConverterParameter=DtcInsEcuLabel}" Classes="Muted" FontSize="12" />
-                                        <ComboBox Classes="Field" HorizontalAlignment="Stretch" ItemsSource="{Binding DtcInsEcuOpzioni}" SelectedItem="{Binding DtcInsEcu}"
+                                        <ComboBox controls:ElencoConRicerca.Attivo="True" Classes="Field" HorizontalAlignment="Stretch" ItemsSource="{Binding DtcInsEcuOpzioni}" SelectedItem="{Binding DtcInsEcu}"
                                                   PlaceholderText="{Binding Source={x:Static svc:LocalizationService.Instance}, Path=Lingua, Converter={x:Static svc:TraduciConverter.Instance}, ConverterParameter=DtcInsEcuPlaceholder}"
                                                   AutomationProperties.AutomationId="Editor_DtcInjection_Componente_Combo" />
                                     </StackPanel>
                                     <StackPanel Grid.Column="2" Spacing="2">
                                         <TextBlock Text="{Binding Source={x:Static svc:LocalizationService.Instance}, Path=Lingua, Converter={x:Static svc:TraduciConverter.Instance}, ConverterParameter=DtcInsDtcLabel}" Classes="Muted" FontSize="12" />
-                                        <ComboBox Classes="Field" HorizontalAlignment="Stretch" ItemsSource="{Binding DtcInsDisponibili}" SelectedItem="{Binding DtcInsScelto}"
+                                        <ComboBox controls:ElencoConRicerca.Attivo="True" Classes="Field" HorizontalAlignment="Stretch" ItemsSource="{Binding DtcInsDisponibili}" SelectedItem="{Binding DtcInsScelto}"
                                                   PlaceholderText="{Binding Source={x:Static svc:LocalizationService.Instance}, Path=Lingua, Converter={x:Static svc:TraduciConverter.Instance}, ConverterParameter=DtcInsDtcPlaceholder}"
                                                   IsVisible="{Binding DtcInsMostraCombo}"
                                                   AutomationProperties.AutomationId="Editor_DtcInjection_Guasto_Combo" />
@@ -1649,7 +1666,7 @@
                                     </StackPanel>
                                     <StackPanel Grid.Column="1" Spacing="2">
                                         <TextBlock Text="{Binding Source={x:Static svc:LocalizationService.Instance}, Path=Lingua, Converter={x:Static svc:TraduciConverter.Instance}, ConverterParameter=DtcInsRequisitoLabel}" Classes="Muted" FontSize="12" />
-                                        <ComboBox Classes="Field" HorizontalAlignment="Stretch" ItemsSource="{Binding DtcInsRequisitiOpzioni}" SelectedItem="{Binding DtcInsRequisitoSel}"
+                                        <ComboBox controls:ElencoConRicerca.Attivo="True" Classes="Field" HorizontalAlignment="Stretch" ItemsSource="{Binding DtcInsRequisitiOpzioni}" SelectedItem="{Binding DtcInsRequisitoSel}"
                                                   IsEnabled="{Binding DtcInsRequisitoEditabile}"
                                                   AutomationProperties.AutomationId="Editor_DtcInjection_Requisito_Combo" />
                                     </StackPanel>
@@ -1669,10 +1686,10 @@
                                                 <Grid ColumnDefinitions="*,*,*,Auto" ColumnSpacing="8" Margin="0,2">
                                                     <TextBox Grid.Column="0" Classes="Field" Text="{Binding Codice, Mode=OneWay}" LostFocus="OnDtcRigaCodiceCommit" KeyDown="OnDtcRigaCodiceKeyDown"
                                                              AutomationProperties.AutomationId="{Binding AutomationIdCodice}" />
-                                                    <ComboBox Grid.Column="1" Classes="Field" HorizontalAlignment="Stretch" SelectedItem="{Binding Componente, Mode=OneWay}"
+                                                    <ComboBox controls:ElencoConRicerca.Attivo="True" Grid.Column="1" Classes="Field" HorizontalAlignment="Stretch" SelectedItem="{Binding Componente, Mode=OneWay}"
                                                               ItemsSource="{Binding #Root.((vm:TestCaseEditorViewModel)DataContext).DtcInsEcuOpzioni}" SelectionChanged="OnDtcRigaEcuModificata"
                                                               AutomationProperties.AutomationId="{Binding AutomationIdEcu}" />
-                                                    <ComboBox Grid.Column="2" Classes="Field" HorizontalAlignment="Stretch" SelectedItem="{Binding RequisitoEtichetta, Mode=OneWay}"
+                                                    <ComboBox controls:ElencoConRicerca.Attivo="True" Grid.Column="2" Classes="Field" HorizontalAlignment="Stretch" SelectedItem="{Binding RequisitoEtichetta, Mode=OneWay}"
                                                               ItemsSource="{Binding #Root.((vm:TestCaseEditorViewModel)DataContext).DtcInsRequisitiOpzioni}" SelectionChanged="OnDtcRigaRequisitoModificato"
                                                               AutomationProperties.AutomationId="{Binding AutomationIdRequisito}" />
                                                     <Button Grid.Column="3" Classes="Link" Tag="{Binding}" Click="OnDtcRigaRimuovi"
@@ -1926,15 +1943,17 @@
             </Border>
 
             <!-- 6. RIFERIMENTI: requisiti/funzionalità collegati -->
+            <!-- IsEnabled=InModifica sui singoli blocchi e non sulla card: il link "Apri" dei ticket deve restare attivo
+                 anche in sola visualizzazione (feedback 2026-11-27, punto 3a). -->
             <Border x:Name="Riferimenti" Classes="Card" IsVisible="{Binding MostraSchedaRiferimenti}">
-                <StackPanel Spacing="14" IsEnabled="{Binding InModifica}">
+                <StackPanel Spacing="14">
                     <TextBlock Text="{Binding Source={x:Static svc:LocalizationService.Instance}, Path=Lingua, Converter={x:Static svc:TraduciConverter.Instance}, ConverterParameter=RiferimentiTitolo}" Classes="SectionTitle" />
 
                     <!-- Grid invece di StackPanel (spec riordino campi 2026-09-23 §2, seguito): Requisiti
                          collegati/Test correlati sono ora riordinabili come blocchi fra loro, guidati da
                          CampoTemplate.Ordine (TestCaseEditorViewModel.RigheBlocchiRiferimenti). -->
                     <Grid RowDefinitions="Auto,Auto,Auto">
-                    <StackPanel Grid.Row="{Binding RigaRequisitiCollegati}" Margin="0,0,0,14" Spacing="4" IsVisible="{Binding MostraRequisitiCollegati}">
+                    <StackPanel Grid.Row="{Binding RigaRequisitiCollegati}" Margin="0,0,0,14" Spacing="4" IsEnabled="{Binding InModifica}" IsVisible="{Binding MostraRequisitiCollegati}">
                         <TextBlock Text="{Binding Source={x:Static svc:LocalizationService.Instance}, Path=Lingua, Converter={x:Static svc:TraduciConverter.Instance}, ConverterParameter=RequisitiCollegatiLabel}" FontSize="13" FontWeight="SemiBold" />
                         <ItemsControl ItemsSource="{Binding RequisitiVisual}">
                             <ItemsControl.ItemsPanel><ItemsPanelTemplate><WrapPanel /></ItemsPanelTemplate></ItemsControl.ItemsPanel>
@@ -1961,7 +1980,7 @@
                         <TextBlock Text="{Binding Source={x:Static svc:LocalizationService.Instance}, Path=Lingua, Converter={x:Static svc:TraduciConverter.Instance}, ConverterParameter=NessunRequisitoFunzionalitaTesto}" Classes="Muted" />
                     </StackPanel>
 
-                    <StackPanel Grid.Row="{Binding RigaTestCorrelati}" Spacing="4" IsVisible="{Binding MostraTestCorrelati}">
+                    <StackPanel Grid.Row="{Binding RigaTestCorrelati}" Spacing="4" IsEnabled="{Binding InModifica}" IsVisible="{Binding MostraTestCorrelati}">
                         <TextBlock Text="{Binding Source={x:Static svc:LocalizationService.Instance}, Path=Lingua, Converter={x:Static svc:TraduciConverter.Instance}, ConverterParameter=TestCorrelatiTitolo}" FontSize="13" FontWeight="SemiBold" />
                         <ItemsControl ItemsSource="{Binding TestCorrelatiVisual}">
                             <ItemsControl.ItemsPanel><ItemsPanelTemplate><WrapPanel /></ItemsPanelTemplate></ItemsControl.ItemsPanel>
@@ -1989,36 +2008,82 @@
                          (MostraTicketCollegati), ma non l'export sotto. -->
                     <StackPanel Grid.Row="{Binding RigaTicketCollegati}" Spacing="8">
                         <TextBlock Text="{Binding Source={x:Static svc:LocalizationService.Instance}, Path=Lingua, Converter={x:Static svc:TraduciConverter.Instance}, ConverterParameter=TicketCollegatiTitolo}" Classes="SectionTitle" />
-                        <StackPanel Spacing="8" IsEnabled="{Binding InModifica}" IsVisible="{Binding MostraTicketCollegati}">
+                        <!-- "Apri" resta sempre attivo (anche in sola visualizzazione, feedback 2026-11-27 punto 3a):
+                             solo rimuovi/collega sono legati a InModifica. -->
+                        <StackPanel Spacing="8" IsVisible="{Binding MostraTicketCollegati}">
                             <TextBlock Text="{Binding Source={x:Static svc:LocalizationService.Instance}, Path=Lingua, Converter={x:Static svc:TraduciConverter.Instance}, ConverterParameter=TicketSoloRiferimentoTesto}" Classes="Muted" TextWrapping="Wrap" />
-                            <ItemsControl ItemsSource="{Binding TicketCollegatiVisual}">
+                            <ItemsControl ItemsSource="{Binding TicketCollegatiVisual}" AutomationProperties.AutomationId="Editor_TicketCollegati_List">
                                 <ItemsControl.ItemTemplate>
                                     <DataTemplate x:DataType="models:TicketRif">
-                                        <Grid ColumnDefinitions="Auto,*,Auto" Margin="0,3">
+                                        <Grid ColumnDefinitions="Auto,*,Auto" RowDefinitions="Auto,Auto" Margin="0,3">
                                             <TextBlock Grid.Column="0" Text="{Binding Riferimento}" VerticalAlignment="Center" FontWeight="SemiBold" Margin="0,0,10,0" />
                                             <Button Grid.Column="1" Content="{Binding Source={x:Static svc:LocalizationService.Instance}, Path=Lingua, Converter={x:Static svc:TraduciConverter.Instance}, ConverterParameter=ApriInPolarionBtn}" Classes="Link" HorizontalAlignment="Left"
-                                                    Command="{Binding #Root.((vm:TestCaseEditorViewModel)DataContext).ApriTicketCommand}" CommandParameter="{Binding}" IsVisible="{Binding Url, Converter={x:Static conv:StringConverters.IsNotNullOrEmpty}}" />
+                                                    Command="{Binding #Root.((vm:TestCaseEditorViewModel)DataContext).ApriTicketCommand}" CommandParameter="{Binding}" IsVisible="{Binding Url, Converter={x:Static conv:StringConverters.IsNotNullOrEmpty}}"
+                                                    AutomationProperties.AutomationId="{Binding Riferimento, StringFormat='Editor_Ticket_{0}_Apri_Button'}" />
                                             <Button Grid.Column="2" Content="✕" Classes="Link" Padding="0" FontSize="11"
-                                                    Command="{Binding #Root.((vm:TestCaseEditorViewModel)DataContext).RimuoviTicketCommand}" CommandParameter="{Binding}" />
+                                                    IsEnabled="{Binding #Root.((vm:TestCaseEditorViewModel)DataContext).InModifica}"
+                                                    Command="{Binding #Root.((vm:TestCaseEditorViewModel)DataContext).RimuoviTicketCommand}" CommandParameter="{Binding}"
+                                                    AutomationProperties.AutomationId="{Binding Riferimento, StringFormat='Editor_Ticket_{0}_Rimuovi_Button'}" />
+                                            <!-- Operazioni a cui si riferisce il ticket (feedback 2026-11-27, punto 3b): riepilogo
+                                                 sempre visibile; collega/scollega solo in modifica. -->
+                                            <StackPanel Grid.Row="1" Grid.ColumnSpan="3" Spacing="2" Margin="0,2,0,0">
+                                                <StackPanel Orientation="Horizontal" Spacing="6" IsVisible="{Binding HaOperazioniVisualizzate}">
+                                                    <TextBlock Text="{Binding Source={x:Static svc:LocalizationService.Instance}, Path=Lingua, Converter={x:Static svc:TraduciConverter.Instance}, ConverterParameter=TicketOperazioniCollegateLabel}" Classes="Muted" FontSize="12" VerticalAlignment="Center" />
+                                                    <ItemsControl ItemsSource="{Binding OperazioniVisualizzate}" AutomationProperties.AutomationId="{Binding Riferimento, StringFormat='Editor_Ticket_{0}_Operazioni_List'}">
+                                                        <ItemsControl.ItemsPanel><ItemsPanelTemplate><WrapPanel /></ItemsPanelTemplate></ItemsControl.ItemsPanel>
+                                                        <ItemsControl.ItemTemplate>
+                                                            <DataTemplate x:DataType="models:OperazioneTicketVoce">
+                                                                <Border Classes="Badge" Background="{DynamicResource InfoBackgroundBrush}" Margin="0,2,6,2">
+                                                                    <StackPanel Orientation="Horizontal" Spacing="5">
+                                                                        <TextBlock Text="{Binding Etichetta}" FontSize="12" />
+                                                                        <Button Content="✕" Classes="Link" Padding="0" FontSize="10"
+                                                                                IsVisible="{Binding #Root.((vm:TestCaseEditorViewModel)DataContext).InModifica}"
+                                                                                ToolTip.Tip="{Binding Source={x:Static svc:LocalizationService.Instance}, Path=Lingua, Converter={x:Static svc:TraduciConverter.Instance}, ConverterParameter=TicketScollegaOperazioneTooltip}"
+                                                                                Command="{Binding #Root.((vm:TestCaseEditorViewModel)DataContext).ScollegaOperazioneTicketCommand}" CommandParameter="{Binding}">
+                                                                            <AutomationProperties.AutomationId>
+                                                                                <MultiBinding StringFormat="Editor_Ticket_{0}_Operazione_{1}_Scollega_Button">
+                                                                                    <Binding Path="Ticket.Riferimento" />
+                                                                                    <Binding Path="Identita" />
+                                                                                </MultiBinding>
+                                                                            </AutomationProperties.AutomationId>
+                                                                        </Button>
+                                                                    </StackPanel>
+                                                                </Border>
+                                                            </DataTemplate>
+                                                        </ItemsControl.ItemTemplate>
+                                                    </ItemsControl>
+                                                </StackPanel>
+                                                <ComboBox controls:ElencoConRicerca.Attivo="True" Classes="Field" HorizontalAlignment="Left" MinWidth="260" ItemsSource="{Binding OperazioniCollegabili}"
+                                                          PlaceholderText="{Binding Source={x:Static svc:LocalizationService.Instance}, Path=Lingua, Converter={x:Static svc:TraduciConverter.Instance}, ConverterParameter=TicketCollegaOperazionePlaceholder}"
+                                                          IsVisible="{Binding #Root.((vm:TestCaseEditorViewModel)DataContext).InModifica}"
+                                                          SelectionChanged="OnCollegaOperazioneTicket"
+                                                          AutomationProperties.AutomationId="{Binding Riferimento, StringFormat='Editor_Ticket_{0}_CollegaOperazione_ComboBox'}">
+                                                    <ComboBox.ItemTemplate>
+                                                        <DataTemplate x:DataType="models:OperazioneTicketVoce">
+                                                            <TextBlock Text="{Binding Etichetta}" />
+                                                        </DataTemplate>
+                                                    </ComboBox.ItemTemplate>
+                                                </ComboBox>
+                                            </StackPanel>
                                         </Grid>
                                     </DataTemplate>
                                 </ItemsControl.ItemTemplate>
                             </ItemsControl>
                             <TextBlock Text="{Binding Source={x:Static svc:LocalizationService.Instance}, Path=Lingua, Converter={x:Static svc:TraduciConverter.Instance}, ConverterParameter=NessunTicketCollegato}" Classes="Muted" IsVisible="{Binding !TicketCollegatiVisual.Count}" />
-                            <Grid ColumnDefinitions="*,2*,Auto" ColumnSpacing="8">
-                                <TextBox Grid.Column="0" Classes="Field" Text="{Binding NuovoTicketRiferimento}" PlaceholderText="{Binding Source={x:Static svc:LocalizationService.Instance}, Path=Lingua, Converter={x:Static svc:TraduciConverter.Instance}, ConverterParameter=Ticket12345Placeholder}" />
-                                <TextBox Grid.Column="1" Classes="Field" Text="{Binding NuovoTicketUrl}" PlaceholderText="{Binding Source={x:Static svc:LocalizationService.Instance}, Path=Lingua, Converter={x:Static svc:TraduciConverter.Instance}, ConverterParameter=LinkPolarionPlaceholder}" />
-                                <Button Grid.Column="2" Content="{Binding Source={x:Static svc:LocalizationService.Instance}, Path=Lingua, Converter={x:Static svc:TraduciConverter.Instance}, ConverterParameter=CollegaBtn}" Classes="Secondary" Command="{Binding AggiungiTicketCommand}" />
+                            <Grid ColumnDefinitions="*,2*,Auto" ColumnSpacing="8" IsEnabled="{Binding InModifica}" AutomationProperties.AutomationId="Editor_TicketNuovo_Panel">
+                                <TextBox Grid.Column="0" Classes="Field" Text="{Binding NuovoTicketRiferimento}" AutomationProperties.AutomationId="Editor_TicketNuovo_Riferimento_TextBox" PlaceholderText="{Binding Source={x:Static svc:LocalizationService.Instance}, Path=Lingua, Converter={x:Static svc:TraduciConverter.Instance}, ConverterParameter=Ticket12345Placeholder}" />
+                                <TextBox Grid.Column="1" Classes="Field" Text="{Binding NuovoTicketUrl}" AutomationProperties.AutomationId="Editor_TicketNuovo_Url_TextBox" PlaceholderText="{Binding Source={x:Static svc:LocalizationService.Instance}, Path=Lingua, Converter={x:Static svc:TraduciConverter.Instance}, ConverterParameter=LinkPolarionPlaceholder}" />
+                                <Button Grid.Column="2" Content="{Binding Source={x:Static svc:LocalizationService.Instance}, Path=Lingua, Converter={x:Static svc:TraduciConverter.Instance}, ConverterParameter=CollegaBtn}" Classes="Secondary" Command="{Binding AggiungiTicketCommand}" AutomationProperties.AutomationId="Editor_TicketNuovo_Collega_Button" />
                             </Grid>
                         </StackPanel>
-                        <Grid ColumnDefinitions="*,Auto" IsVisible="{Binding !HaAnomalieTestAperte}">
+                        <Grid ColumnDefinitions="*,Auto" IsEnabled="{Binding InModifica}" IsVisible="{Binding !HaAnomalieTestAperte}">
                             <TextBlock Grid.Column="0" Text="{Binding Source={x:Static svc:LocalizationService.Instance}, Path=Lingua, Converter={x:Static svc:TraduciConverter.Instance}, ConverterParameter=EsportaCampiTxtTesto}" Classes="Muted" TextWrapping="Wrap" VerticalAlignment="Center" />
                             <Button Grid.Column="1" Content="{Binding Source={x:Static svc:LocalizationService.Instance}, Path=Lingua, Converter={x:Static svc:TraduciConverter.Instance}, ConverterParameter=PreparaDatiPolarionBtn}" Classes="Primary" Margin="8,0,0,0"
                                     AutomationProperties.AutomationId="Test_PreparaPacchettoPolarion_Button"
                                     IsEnabled="{Binding !TestRichiedeEcu}" ToolTip.Tip="{Binding PreparaPolarionTooltip}" Click="OnCreaTicket" />
                         </Grid>
                         <Button Content="Prepara o collega un nuovo TICKET da questo Test (NC/CR)"
-                                Classes="Secondary" HorizontalAlignment="Left"
+                                Classes="Secondary" HorizontalAlignment="Left" IsEnabled="{Binding InModifica}"
                                 AutomationProperties.AutomationId="Test_Ticket_BrowserHandoff_Button"
                                 Click="OnPreparaEstaDaTest"/>
                         <TextBlock Text="{Binding MessaggioTicket}" Foreground="{DynamicResource SuccessBrush}" TextWrapping="Wrap" IsVisible="{Binding HaMessaggioTicket}" />

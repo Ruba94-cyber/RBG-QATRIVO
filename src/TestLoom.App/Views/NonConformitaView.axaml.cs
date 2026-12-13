@@ -610,7 +610,11 @@ public partial class NonConformitaView : UserControl
 
 
 
-    private sealed record OpzioneRapida<T>(T Valore, string Etichetta);
+    private sealed record OpzioneRapida<T>(T Valore, string Etichetta)
+    {
+        // Testo della voce nel dialog di ricerca (Controls/ElencoConRicerca).
+        public override string ToString() => Etichetta;
+    }
     private enum EsitoModificaRapidaNc { Annullata, Modificata, ModificaSegnalazione }
 
 
@@ -623,6 +627,7 @@ public partial class NonConformitaView : UserControl
             HorizontalAlignment = HorizontalAlignment.Stretch,
             ItemTemplate = new FuncDataTemplate<OpzioneRapida<T>>((opzione, _) => new TextBlock { Text = opzione.Etichetta })
         };
+        Controls.ElencoConRicerca.SetAttivo(combo, true);
         AutomationProperties.SetAutomationId(combo, automationId);
         return combo;
     }
@@ -746,6 +751,7 @@ public partial class NonConformitaView : UserControl
             contenuto.Children.Add(soloLettura);
 
             var responsabileCombo = new ComboBox { ItemsSource = vm.OperatoriDisponibili, SelectedItem = vm.Responsabile };
+            Controls.ElencoConRicerca.SetAttivo(responsabileCombo, true);
             AutomationProperties.SetAutomationId(responsabileCombo, "Anomalie_Cr_ModificaRapida_Responsabile_ComboBox");
             responsabileCombo.SelectionChanged += (_, _) =>
             {

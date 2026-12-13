@@ -31,7 +31,7 @@ public partial class RequisitiView : UserControl
         if (DataContext is not RequisitiViewModel vm || sender is not Button { Tag: Requisito requisito } button) return;
         if (!vm.InModifica)
         {
-            if (RequisitoPolarionRegole.Di(requisito) is not null)
+            if (RequisitoPolarionRegole.Tutti(requisito).Count > 0)
                 RequisitoPolarionDialogHelper.Apri(this, vm.StatoPolarion, requisito.Id);
             return;
         }
@@ -41,24 +41,58 @@ public partial class RequisitiView : UserControl
         new Avalonia.Controls.Flyout { Content = CreaEditorPolarion(vm, requisito, progetti, button) }.ShowAt(button);
     }
 
+    /// <summary>Editor dei collegamenti Ticketing del requisito (7.5.0: piu collegamenti). Elenco dei collegamenti correnti, ognuno
+    /// rimovibile; progetto + ID (o URL) per AGGIUNGERNE uno; "Rimuovi tutti". Il primo collegamento resta quello che i client piu
+    /// vecchi vedono (campi scalari): rimuoverlo promuove il successivo.</summary>
     internal static StackPanel CreaEditorPolarion(RequisitiViewModel vm, Requisito requisito, IReadOnlyList<PolarionProgettoConfig> progetti, Button button)
     {
         var loc = LocalizationService.Instance;
-        var panel = new StackPanel { Spacing = 6, MinWidth = 300 };
-        panel.Children.Add(new TextBlock { Text = loc.Scegli("Collegamento Ticketing del requisito", "Requirement Ticketing link", "Lien Ticketing de l'exigence"), FontWeight = Avalonia.Media.FontWeight.SemiBold });
+        var panel = new StackPanel { Spacing = 6, MinWidth = 320 };
+        panel.Children.Add(new TextBlock { Text = loc.Scegli("Collegamenti Ticketing del requisito", "Requirement Ticketing links", "Liens Ticketing de l'exigence"), FontWeight = Avalonia.Media.FontWeight.SemiBold });
+        var elenco = new StackPanel { Spacing = 4 };
+        Avalonia.Automation.AutomationProperties.SetAutomationId(elenco, "Requis_Ticketing_Elenco_Panel");
         var combo = new ComboBox { HorizontalAlignment = Avalonia.Layout.HorizontalAlignment.Stretch, ItemsSource = progetti.Select(p => p.Nome == p.Id ? p.Id : p.Nome + " (" + p.Id + ")").ToList() };
+        Controls.ElencoConRicerca.SetAttivo(combo, true);
         Avalonia.Automation.AutomationProperties.SetAutomationId(combo, "Requis_Ticketing_Progetto_ComboBox");
         var attuale = requisito.PolarionProgetto;
         var indice = attuale is null ? 0 : progetti.ToList().FindIndex(p => string.Equals(p.Id, attuale, StringComparison.OrdinalIgnoreCase));
         combo.SelectedIndex = progetti.Count == 0 ? -1 : Math.Max(indice, 0);
-        var id = new TextBox { Text = requisito.PolarionWorkItemId ?? "", PlaceholderText = loc.Scegli("ID work item (es. REQ-123) o URL Ticketing", "Work item ID (e.g. REQ-123) or Ticketing URL", "ID du work item (ex. REQ-123) ou URL Ticketing") };
+        var id = new TextBox { Text = "", PlaceholderText = loc.Scegli("ID work item (es. REQ-123) o URL Ticketing", "Work item ID (e.g. REQ-123) or Ticketing URL", "ID du work item (ex. REQ-123) ou URL Ticketing") };
         Avalonia.Automation.AutomationProperties.SetAutomationId(id, "Requis_Ticketing_Id_TextBox");
         var errore = new TextBlock { Foreground = Avalonia.Media.Brushes.IndianRed, TextWrapping = Avalonia.Media.TextWrapping.Wrap };
-        var applica = new Button { Content = loc.Scegli("Applica", "Apply", "Appliquer") };
+        Avalonia.Automation.AutomationProperties.SetAutomationId(errore, "Requis_Ticketing_Errore_Text");
+        var applica = new Button { Content = loc.Scegli("Aggiungi collegamento", "Add link", "Ajouter un lien") };
         Avalonia.Automation.AutomationProperties.SetAutomationId(applica, "Requis_Ticketing_Applica_Button");
-        var rimuovi = new Button { Content = loc.Scegli("Rimuovi collegamento", "Remove link", "Retirer le lien") };
+        var rimuovi = new Button { Content = loc.Scegli("Rimuovi tutti", "Remove all", "Tout retirer") };
         Avalonia.Automation.AutomationProperties.SetAutomationId(rimuovi, "Requis_Ticketing_Rimuovi_Button");
         void Fine() { vm.NotificaCollegamentoPolarionModificato(); (button.Parent as Control)?.InvalidateVisual(); }
+        void AggiornaElenco()
+        {
+            elenco.Children.Clear();
+            var tutti = RequisitoPolarionRegole.Tutti(requisito);
+            if (tutti.Count == 0)
+                elenco.Children.Add(new TextBlock { Text = loc.Scegli("Nessun collegamento.", "No links.", "Aucun lien."), Opacity = 0.7 });
+            for (var i = 0; i < tutti.Count; i++)
+            {
+                var link = tutti[i];
+                var riga = new Grid { ColumnDefinitions = new ColumnDefinitions("*,Auto"), ColumnSpacing = 8 };
+                riga.Children.Add(new TextBlock { Text = link.ToString(), VerticalAlignment = Avalonia.Layout.VerticalAlignment.Center });
+                var togli = new Button { Content = "✕", Padding = new Avalonia.Thickness(6, 0) };
+                ToolTip.SetTip(togli, loc.Scegli("Rimuovi questo collegamento", "Remove this link", "Retirer ce lien"));
+                Avalonia.Automation.AutomationProperties.SetName(togli, loc.Scegli("Rimuovi ", "Remove ", "Retirer ") + link);
+                Avalonia.Automation.AutomationProperties.SetAutomationId(togli, "Requis_Ticketing_RimuoviLink_Button_" + i);
+                Grid.SetColumn(togli, 1);
+                togli.Click += (_, _) =>
+                {
+                    RequisitoPolarionRegole.Rimuovi(requisito, link);
+                    errore.Text = "";
+                    AggiornaElenco(); Fine();
+                };
+                riga.Children.Add(togli);
+                elenco.Children.Add(riga);
+            }
+            rimuovi.IsEnabled = tutti.Count > 0;
+        }
         applica.Click += (_, _) =>
         {
             var predefinito = combo.SelectedIndex >= 0 ? progetti[combo.SelectedIndex].Id : null;
@@ -79,10 +113,17 @@ public partial class RequisitiView : UserControl
                     $"Le projet {link.Value.Progetto} ne figure pas parmi ceux configurés dans les paramètres.");
                 return;
             }
-            RequisitoPolarionRegole.Imposta(requisito, link);
-            Fine();
+            if (RequisitoPolarionRegole.Unisci(requisito, new[] { link.Value }).Count == 0)
+            {
+                errore.Text = loc.Scegli($"{link.Value} e' gia' collegato.", $"{link.Value} is already linked.", $"{link.Value} est déjà lié.");
+                return;
+            }
+            id.Text = ""; errore.Text = "";
+            AggiornaElenco(); Fine();
         };
-        rimuovi.Click += (_, _) => { RequisitoPolarionRegole.Imposta(requisito, null); id.Text = ""; errore.Text = ""; Fine(); };
+        rimuovi.Click += (_, _) => { RequisitoPolarionRegole.ImpostaTutti(requisito, Array.Empty<RequisitoPolarionLink>()); id.Text = ""; errore.Text = ""; AggiornaElenco(); Fine(); };
+        AggiornaElenco();
+        panel.Children.Add(elenco);
         if (progetti.Count == 0)
             panel.Children.Add(new TextBlock { Text = loc.Scegli("Nessun progetto configurato: un Master deve impostarli in Impostazioni.", "No project configured: a Master must set them in Settings.", "Aucun projet configuré : un Master doit les définir dans les paramètres."), TextWrapping = Avalonia.Media.TextWrapping.Wrap });
         panel.Children.Add(combo); panel.Children.Add(id); panel.Children.Add(errore);
@@ -123,7 +164,7 @@ public partial class RequisitiView : UserControl
             sender is not Button { Tag: Requisito requisito } button || !RequisitoApplicabilita.ED4D(requisito)) return;
 
         var panel = CreaPannelloVeicoliEcu(vm, requisito, button);
-        new Flyout { Content = new ScrollViewer { MaxHeight = 420, Content = panel } }.ShowAt(button);
+        new Flyout { Content = new ScrollViewer { MaxHeight = 420, Content = Controls.ElencoSpunte.ConRicercaGruppi(panel) } }.ShowAt(button);
     }
 
     internal static StackPanel CreaPannelloVeicoliEcu(RequisitiViewModel vm, Requisito requisito, Button button)
@@ -159,7 +200,7 @@ public partial class RequisitiView : UserControl
                 };
                 elenco.Children.Add(check);
             }
-            espandi.Content = elenco;
+            espandi.Content = Controls.ElencoSpunte.ConRicerca(elenco);
             panel.Children.Add(espandi);
         }
         if (veicoli.Count == 0) panel.Children.Add(new TextBlock { Text = LocalizationService.Instance.Traduci("RequisitiNessunVeicoloMsg") });

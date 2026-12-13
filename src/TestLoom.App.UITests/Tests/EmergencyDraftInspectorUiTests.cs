@@ -56,7 +56,7 @@ public sealed class EmergencyDraftInspectorUiTests : UiTestBase
                 FailedSaveDraftService.LocalDirectory(Workspace.WorkspaceDir), "*.json").Count());
             Assert.Contains("NON LEGGIBILE", dialog.List.Items[0].Name ?? "");
             dialog.SelectRow(1);
-            Assert.Contains("Revisione attesa:", dialog.Details);
+            Assert.Contains("Perché non è stato salvato", dialog.Details);
             Assert.Contains("Anteprima non caricata", dialog.Preview);
             Assert.True(dialog.CanPreview);
             dialog.Close();
@@ -141,7 +141,7 @@ public sealed class EmergencyDraftInspectorUiTests : UiTestBase
                 "QA FlaUI", new { Titolo = "DRAFT_QA_NUOVA" }, "Test refresh");
             dialog.Refresh();
             Wait.ForCondition(() => dialog.List.Items.Any(item =>
-                (item.Name ?? "").Contains(nuovoUid.ToString("N"), StringComparison.OrdinalIgnoreCase)),
+                (item.Name ?? "").Contains("Test refresh", StringComparison.OrdinalIgnoreCase)),
                 "la nuova bozza locale è comparsa dopo il refresh");
             Assert.Equal(33, Directory.EnumerateFiles(
                 FailedSaveDraftService.LocalDirectory(Workspace.WorkspaceDir), "*.json").Count());

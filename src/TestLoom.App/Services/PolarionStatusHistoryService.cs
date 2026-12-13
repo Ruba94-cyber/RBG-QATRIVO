@@ -1,4 +1,7 @@
 using System.Collections.Concurrent;
+using System.Security.Cryptography;
+using System.Text;
+using System.Text.Json;
 using System.Text.RegularExpressions;
 using TestLoom.App.Models;
 
@@ -7,7 +10,10 @@ namespace TestLoom.App.Services;
 /// <summary>
 /// Lightweight append-only (logical) record of distinct TICKET states observed by TestLoom.
 /// It never claims the observation timestamp is the actual Ticketing transition timestamp.
-/// One file per work item / device to avoid different PCs overwriting one another's history.
+/// Files are per device, so different PCs never overwrite one another's history. A device keeps at most
+/// <see cref="ShardCount"/> files per project: few enough to spare OneDrive thousands of tiny files, small
+/// enough (tens of KB) that a status change does not re-upload the whole history. The per-ticket files
+/// written by previous versions are still read, and moved away by <see cref="CompactLegacyFiles"/>.
 /// The first observation is a baseline, NOT a reconstructed historic workflow.
 /// </summary>
 public sealed class PolarionStatusHistoryService(DataPaths paths, string? deviceId = null)
@@ -16,6 +22,20 @@ public sealed class PolarionStatusHistoryService(DataPaths paths, string? device
     private static readonly Regex ProjectPattern = new("^[A-Za-z][A-Za-z0-9_]*$", RegexOptions.CultureInvariant);
     private static readonly ConcurrentDictionary<string, object> Gates = new(StringComparer.OrdinalIgnoreCase);
     private readonly string _device = ValidateDevice(deviceId ?? DeviceIdentityService.GetOrCreate());
+    private const int ShardCount = 16;
+    // Parsed shards reused within one report batch; revalidated against the file on every access.
+    private readonly ConcurrentDictionary<string, (DateTime Written, long Length, Shard Content)> _read =
+        new(StringComparer.OrdinalIgnoreCase);
+
+    private sealed class Shard
+    {
+        public string ProjectId { get; set; } = "";
+        public string DeviceId { get; set; } = "";
+        public Dictionary<string, History> Tickets { get; set; } = new();
+    }
+
+    /// <summary>Per-ticket files folded into the compact ones, and files left in place for manual review.</summary>
+    public sealed record Compaction(int Compacted, int Skipped);
 
     public sealed class Observation
     {
@@ -46,17 +66,21 @@ public sealed class PolarionStatusHistoryService(DataPaths paths, string? device
         ArgumentNullException.ThrowIfNull(snapshot);
         if (snapshot.RetrievedAtUtc == default || snapshot.RetrievedAtUtc > DateTimeOffset.UtcNow.AddMinutes(2))
             throw new InvalidDataException("TICKET observation has no trustworthy retrieval time.");
-        var file = DeviceFile(snapshot.ProjectId, snapshot.Id, _device);
-        lock (Gates.GetOrAdd(file, _ => new object()))
+        var legacyFile = DeviceFile(snapshot.ProjectId, snapshot.Id, _device);
+        var file = ShardFile(Path.GetDirectoryName(legacyFile)!, snapshot.Id);
+        var key = snapshot.Id.ToUpperInvariant();
+        WithShardLock(file, () =>
         {
-            var history = LoadFile(file) ?? new History
+            var shard = LoadShard(file) ?? new Shard { ProjectId = snapshot.ProjectId, DeviceId = _device };
+            var stored = shard.Tickets.GetValueOrDefault(key);
+            var legacy = LoadFile(legacyFile);
+            foreach (var existing in new[] { stored, legacy })
+                if (existing is not null && !Belongs(existing, snapshot.ProjectId, snapshot.Id, _device))
+                    throw new InvalidDataException("TICKET status history identity mismatch.");
+            var history = Combine(stored, legacy) ?? new History
             {
                 ProjectId = snapshot.ProjectId, TicketId = snapshot.Id, DeviceId = _device
             };
-            if (!string.Equals(history.TicketId, snapshot.Id, StringComparison.OrdinalIgnoreCase) ||
-                !string.Equals(history.ProjectId, snapshot.ProjectId, StringComparison.OrdinalIgnoreCase) ||
-                history.DeviceId != _device)
-                throw new InvalidDataException("TICKET status history identity mismatch.");
             if (snapshot.RetrievedAtUtc <= history.LastObservedUtc) return;
 
             var last = history.Observations.LastOrDefault();
@@ -99,9 +123,168 @@ public sealed class PolarionStatusHistoryService(DataPaths paths, string? device
                 !string.Equals(last.Resolution, snapshot.Resolution ?? "", StringComparison.OrdinalIgnoreCase) ||
                 createdChanged || resolvedChanged || revisionAdvanced)
             {
-                Directory.CreateDirectory(Path.GetDirectoryName(file)!);
-                JsonIo.WriteAtomic(file, history);
+                shard.Tickets[key] = history;
+                Save(file, shard);
             }
+        });
+    }
+
+    /// <summary>
+    /// Moves this device's per-ticket files into the compact ones. Safe to repeat: an entry is written and
+    /// re-read before its old file is moved to <paramref name="backupDirectory"/> (outside the shared folder).
+    /// Only the own folder is touched, so PCs cannot create conflicting writes.
+    /// </summary>
+    public Compaction CompactLegacyFiles(string backupDirectory, CancellationToken cancellationToken = default)
+    {
+        PolarionLocalArchive.EnsureOutside(paths.Root, backupDirectory);
+        if (!Directory.Exists(paths.PolarionHistoryDir)) return new(0, 0);
+        WorkspaceWritePolicy.EnsureCanWrite(paths, "Ticketing status history compaction");
+        var compacted = 0;
+        var skipped = 0;
+        foreach (var projectDir in Directory.GetDirectories(paths.PolarionHistoryDir))
+        {
+            var project = Path.GetFileName(projectDir);
+            var deviceDir = Path.Combine(projectDir, _device);
+            if (!ProjectPattern.IsMatch(project) || !Directory.Exists(deviceDir)) continue;
+            var groups = Directory.GetFiles(deviceDir, "*.json")
+                .Where(f => KeyPattern.IsMatch(Path.GetFileNameWithoutExtension(f)))
+                .GroupBy(f => ShardFile(deviceDir, Path.GetFileNameWithoutExtension(f)), StringComparer.OrdinalIgnoreCase);
+            foreach (var group in groups)
+            {
+                cancellationToken.ThrowIfCancellationRequested();
+                var files = group.ToList();
+                try
+                {
+                    WithShardLock(group.Key, () =>
+                    {
+                        var shard = LoadShard(group.Key) ?? new Shard { ProjectId = project, DeviceId = _device };
+                        var added = new List<(string File, History Legacy)>();
+                        foreach (var file in files)
+                        {
+                            var ticket = Path.GetFileNameWithoutExtension(file).ToUpperInvariant();
+                            try
+                            {
+                                var legacy = LoadFile(file);
+                                if (legacy is null) continue;
+                                if (!Belongs(legacy, project, ticket, _device))
+                                    throw new InvalidDataException("TICKET status history identity mismatch.");
+                                shard.Tickets[ticket] = Combine(shard.Tickets.GetValueOrDefault(ticket), legacy)!;
+                                added.Add((file, legacy));
+                            }
+                            catch (Exception ex) when (ex is IOException or InvalidDataException or UnauthorizedAccessException)
+                            {
+                                skipped++;
+                            }
+                        }
+                        if (added.Count == 0) return;
+                        Save(group.Key, shard);
+                        var written = LoadShard(group.Key)!;
+                        foreach (var (file, legacy) in added)
+                        {
+                            var ticket = Path.GetFileNameWithoutExtension(file).ToUpperInvariant();
+                            try
+                            {
+                                var kept = written.Tickets.GetValueOrDefault(ticket)?.Observations.Select(Identity).ToHashSet();
+                                if (kept is null || !legacy.Observations.All(o => kept.Contains(Identity(o))))
+                                    throw new InvalidDataException("TICKET compacted history is incomplete.");
+                                PolarionLocalArchive.Move(paths.Root, file, backupDirectory);
+                                compacted++;
+                            }
+                            catch (Exception ex) when (ex is IOException or InvalidDataException or UnauthorizedAccessException)
+                            {
+                                skipped++;
+                            }
+                        }
+                    });
+                }
+                catch (Exception ex) when (ex is IOException or InvalidDataException or UnauthorizedAccessException)
+                {
+                    skipped += files.Count; // unreadable compact file: leave everything as it is
+                }
+            }
+        }
+        return new(compacted, skipped);
+    }
+
+    private static string ShardFile(string deviceDir, string ticketId)
+    {
+        // 10000 is a multiple of ShardCount: the last four digits are enough and cannot overflow.
+        var digits = ticketId[(ticketId.LastIndexOf('-') + 1)..];
+        var number = int.Parse(digits.Length > 4 ? digits[^4..] : digits, System.Globalization.CultureInfo.InvariantCulture);
+        // '_' keeps these names distinct from the per-ticket files (<PROJECT>-<number>.json).
+        return Path.Combine(deviceDir, $"shard_{number % ShardCount:00}.json");
+    }
+
+    private static bool Belongs(History history, string project, string ticket, string device) =>
+        string.Equals(history.TicketId, ticket, StringComparison.OrdinalIgnoreCase) &&
+        string.Equals(history.ProjectId, project, StringComparison.OrdinalIgnoreCase) &&
+        history.DeviceId == device;
+
+    private static (string, string, DateTimeOffset?, DateTimeOffset) Identity(Observation o) =>
+        (o.Status, o.Resolution, o.PolarionUpdatedUtc, o.FirstSeenUtc);
+
+    /// <summary>Union of two records of the same ticket and device; combining twice changes nothing.</summary>
+    private static History? Combine(History? first, History? second)
+    {
+        if (first is null || second is null) return first ?? second;
+        return new History
+        {
+            ProjectId = first.ProjectId, TicketId = first.TicketId, DeviceId = first.DeviceId,
+            PolarionCreatedUtc = first.PolarionCreatedUtc ?? second.PolarionCreatedUtc,
+            PolarionResolvedUtc = (second.LastObservedUtc > first.LastObservedUtc ? second : first).PolarionResolvedUtc,
+            LastObservedUtc = first.LastObservedUtc > second.LastObservedUtc ? first.LastObservedUtc : second.LastObservedUtc,
+            LastPolarionUpdatedUtc = new[] { first.LastPolarionUpdatedUtc, second.LastPolarionUpdatedUtc }.Max(),
+            Observations = first.Observations.Concat(second.Observations)
+                .DistinctBy(Identity).OrderBy(o => o.FirstSeenUtc).ToList()
+        };
+    }
+
+    private static void Save(string path, Shard shard)
+    {
+        Directory.CreateDirectory(Path.GetDirectoryName(path)!);
+        JsonIo.WriteBytesAtomic(path, JsonSerializer.SerializeToUtf8Bytes(shard, JsonIo.CompactOptions));
+    }
+
+    private static Shard? LoadShard(string path)
+    {
+        if (!File.Exists(path)) return null;
+        var shard = JsonIo.TryRead<Shard>(path, out var error) ??
+            throw new InvalidDataException("TICKET history is corrupt; refusing to discard it.",
+                error is null ? null : new InvalidDataException(error));
+        if (string.IsNullOrWhiteSpace(shard.ProjectId) || string.IsNullOrWhiteSpace(shard.DeviceId) ||
+            shard.Tickets is null || shard.Tickets.Any(t => !IsComplete(t.Value) ||
+                !string.Equals(t.Key, t.Value.TicketId, StringComparison.OrdinalIgnoreCase)))
+            throw new InvalidDataException("TICKET history structure is incomplete; manual review required.");
+        return shard;
+    }
+
+    private Shard? ReadShard(string path)
+    {
+        var info = new FileInfo(path);
+        if (!info.Exists) return null;
+        if (_read.TryGetValue(path, out var cached) &&
+            cached.Written == info.LastWriteTimeUtc && cached.Length == info.Length)
+            return cached.Content;
+        var shard = LoadShard(path);
+        if (shard is not null) _read[path] = (info.LastWriteTimeUtc, info.Length, shard);
+        return shard;
+    }
+
+    // Read-modify-write of a shared-by-many-tickets file: serialize threads and TestLoom instances of this PC.
+    private static void WithShardLock(string path, Action action)
+    {
+        lock (Gates.GetOrAdd(path, _ => new object()))
+        {
+            using var mutex = new Mutex(false, "TestLoom-ticket-history-" + Convert.ToHexString(
+                SHA256.HashData(Encoding.UTF8.GetBytes(path.ToUpperInvariant())))[..32]);
+            try
+            {
+                if (!mutex.WaitOne(TimeSpan.FromSeconds(30)))
+                    throw new IOException("TICKET history is busy in another TestLoom instance.");
+            }
+            catch (AbandonedMutexException) { }
+            try { action(); }
+            finally { mutex.ReleaseMutex(); }
         }
     }
 
@@ -132,10 +315,15 @@ public sealed class PolarionStatusHistoryService(DataPaths paths, string? device
         ArgumentNullException.ThrowIfNull(deviceDirs);
         if (deviceDirs.Count > 256)
             throw new InvalidDataException("Too many TICKET device timelines to merge safely.");
-        var files = deviceDirs.Select(dir => Path.Combine(dir, ticketId.ToUpperInvariant() + ".json"))
-            .Where(File.Exists).ToArray();
-        if (files.Length == 0) return null;
-        var histories = files.Select(LoadFile).Where(h => h is not null).Cast<History>().ToList();
+        var key = ticketId.ToUpperInvariant();
+        var histories = new List<History>();
+        foreach (var dir in deviceDirs)
+        {
+            if (ReadShard(ShardFile(dir, key))?.Tickets.GetValueOrDefault(key) is { } compacted)
+                histories.Add(compacted);
+            if (LoadFile(Path.Combine(dir, key + ".json")) is { } legacy) // not compacted yet
+                histories.Add(legacy);
+        }
         if (histories.Any(h =>
                 !string.Equals(h.TicketId, ticketId, StringComparison.OrdinalIgnoreCase) ||
                 !string.Equals(h.ProjectId, projectId, StringComparison.OrdinalIgnoreCase)))
@@ -199,13 +387,15 @@ public sealed class PolarionStatusHistoryService(DataPaths paths, string? device
         // Il JSON puo' essere sintatticamente valido ma avere una lista null:
         // prima causava NullReferenceException nel merge, facendo fallire l'intero
         // report invece di segnalare il SOLO storico del ticket come illeggibile.
-        if (string.IsNullOrWhiteSpace(history.ProjectId) ||
-            string.IsNullOrWhiteSpace(history.TicketId) ||
-            string.IsNullOrWhiteSpace(history.DeviceId) ||
-            history.Observations is null || history.Observations.Any(o => o is null))
+        if (!IsComplete(history))
             throw new InvalidDataException("TICKET history structure is incomplete; manual review required.");
         return history;
     }
+
+    private static bool IsComplete(History? history) =>
+        history is not null && !string.IsNullOrWhiteSpace(history.ProjectId) &&
+        !string.IsNullOrWhiteSpace(history.TicketId) && !string.IsNullOrWhiteSpace(history.DeviceId) &&
+        history.Observations is not null && history.Observations.All(o => o is not null);
 
     private string DeviceFile(string project, string ticket, string device)
     {

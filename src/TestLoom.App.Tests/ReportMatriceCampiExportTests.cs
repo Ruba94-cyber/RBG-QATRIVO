@@ -50,17 +50,31 @@ public sealed class ReportMatriceCampiExportTests : IDisposable
     private ReportViewModel NuovoViewModel() => new(_state);
 
     [Fact]
-    public void Campi_massimoTreParAsseEMassimoUnoMinimoNellaMatrice()
+    public void Campi_senzaLimitePerAsseFinoAEsaurireLeDimensioniEMinimoUnoNellaMatrice()
     {
         var vm = NuovoViewModel();
         vm.AggiungiCampoMatrice(righe: false);
         vm.AggiungiCampoMatrice(righe: false);
         vm.AggiungiCampoMatrice(righe: false);
         vm.AggiungiCampoMatrice(righe: false);
-        Assert.Equal(ConfigurazioneMatriceReport.MassimoCampiPerAsse, vm.CampiXMatrice.Count);
+        Assert.Equal(5, vm.CampiXMatrice.Count); // feedback 2026-11-30: nessun tetto (prima tre)
+
+        // Il pulsante si disabilita solo quando tutte le dimensioni sono in uso.
+        while (vm.PuoAggiungereCampoMatrice) vm.AggiungiCampoMatrice(righe: true);
+        Assert.Equal(vm.OpzioniDimensioniMatrice.Count, vm.CampiXMatrice.Count + vm.CampiYMatrice.Count);
+        Assert.False(vm.AggiungiCampoXCommand.CanExecute(null));
+        Assert.False(vm.AggiungiCampoYCommand.CanExecute(null));
+        vm.RimuoviCampoMatrice(vm.CampiYMatrice[^1]);
+        Assert.True(vm.AggiungiCampoYCommand.CanExecute(null));
+
+        // L'ultima scelta (piu' di tre campi) viene riaperta intera.
+        var riaperto = NuovoViewModel();
+        Assert.Equal(vm.CampiXMatrice.Select(c => c.Dimensione.Id), riaperto.CampiXMatrice.Select(c => c.Dimensione.Id));
+        Assert.Equal(vm.CampiYMatrice.Select(c => c.Dimensione.Id), riaperto.CampiYMatrice.Select(c => c.Dimensione.Id));
 
         // Si puo' svuotare un asse, ma non l'intera matrice: l'ultimo campo resta.
         while (vm.CampiXMatrice.Count > 0) vm.RimuoviCampoMatrice(vm.CampiXMatrice[0]);
+        while (vm.CampiYMatrice.Count > 1) vm.RimuoviCampoMatrice(vm.CampiYMatrice[0]);
         vm.RimuoviCampoMatrice(vm.CampiYMatrice[0]);
         Assert.Single(vm.CampiYMatrice.Concat(vm.CampiXMatrice));
     }
@@ -209,6 +223,30 @@ public sealed class ReportMatriceCampiExportTests : IDisposable
         Assert.Equal("BCM", ws.Cell(4, 2).GetString().Split('\n')[0]);
         Assert.Equal("Lettura guasto", ws.Cell(5, 1).GetString().Split('\n')[0]);
         Assert.Contains("%", ws.Cell(5, 2).GetString());
+    }
+
+    [Fact]
+    public void Excel_CinqueCampiPerAsse_IntestazioniAnnidateSuCinqueLivelliEPdfGenerato()
+    {
+        var config = new ConfigurazioneMatriceReport
+        {
+            CampiX = [DimensioniMatrice.Gamma, DimensioniMatrice.Componente, DimensioniMatrice.Sottoveicolo, DimensioniMatrice.Esito, DimensioniMatrice.Template],
+            CampiY = [DimensioniMatrice.CategoriaFunzionalita, DimensioniMatrice.Funzionalita, DimensioniMatrice.Assegnatario,
+                DimensioniMatrice.Requisito, DimensioniMatrice.WorkingUnit],
+            ModalitaCella = ModalitaCellaMatrice.Stato,
+        };
+        using var wb = new XLWorkbook(new MemoryStream(ReportService.GeneraExcel(new ReportFilter(), _state, "Operatore Prova A", config)));
+        var ws = wb.Worksheet("Matrice configurabile");
+        // Cinque righe di intestazione di colonna (4..8) e cinque colonne di intestazione di riga (1..5): dati da riga 9, colonna 6.
+        Assert.Equal("LCV", ws.Cell(4, 6).GetString().Split('\n')[0]);
+        Assert.Equal("BCM", ws.Cell(5, 6).GetString().Split('\n')[0]);
+        Assert.Equal("Dalia A", ws.Cell(6, 6).GetString().Split('\n')[0]);
+        Assert.Equal("Diagnostica", ws.Cell(9, 1).GetString().Split('\n')[0]);
+        Assert.Equal("Lettura guasto", ws.Cell(9, 2).GetString().Split('\n')[0]);
+        Assert.False(string.IsNullOrWhiteSpace(ws.Cell(9, 5).GetString()));
+
+        var pdf = PdfReportService.GeneraPdf(new ReportFilter(), _state, "Operatore Prova A", config);
+        Assert.True(pdf.Length > 0);
     }
 
     [Fact]

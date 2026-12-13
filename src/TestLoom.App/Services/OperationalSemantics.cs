@@ -5,8 +5,8 @@ namespace TestLoom.App.Services;
 /// <summary>
 /// Unica semantica TestLoom per il conteggio del lavoro operativo.
 ///
-/// REGOLA: una operazione/tentativo vale una unita per ogni componente realmente coinvolta. Quindi X su Y+Z = 2,
-/// K su Y = 1. Una revisione aggiunge soltanto le operazioni che contiene realmente. Le Condizioni storiche
+/// REGOLA (utente 2026-12): una operazione/tentativo vale UNA unita, anche se coinvolge piu' componente (X su Y+Z = 1,
+/// K su Y = 1). Le viste per componente mostrano l'operazione su ciascuna componente, ma il conteggio resta 1. Una revisione aggiunge soltanto le operazioni che contiene realmente. Le Condizioni storiche
 /// ripetute restano tentativi distinti; per il conteggio "effettivo" si usano solo CondizioniEffettive.
 ///
 /// Dati legacy: se una Condizione non dichiara componente ma il Test ne ha esattamente una, quella componente viene inferita.
@@ -83,16 +83,15 @@ public static class OperationalSemantics
     }
 
     public static int CountAttemptUnits(TestCase testCase, Esecuzione revision) =>
-        revision.Condizioni.Where(c => c.Esito.EEseguito()).Sum(c => EcuUnits(testCase, c).Count);
+        revision.Condizioni.Count(c => c.Esito.EEseguito() && EcuUnits(testCase, c).Count > 0);
 
     public static int CountEffectiveUnits(TestCase testCase, Esecuzione revision) =>
-        revision.CondizioniEffettive.Where(c => c.Esito.EEseguito()).Sum(c => EcuUnits(testCase, c).Count);
+        revision.CondizioniEffettive.Count(c => c.Esito.EEseguito() && EcuUnits(testCase, c).Count > 0);
 
-    /// <summary>Unita di LAVORO dell'operatore (Home, 2026-10 punto 1): ogni operazione eseguita vale una unita
-    /// per componente coinvolta, minimo 1 — un'operazione realmente svolta ma senza componente risolvibile (dato legacy) e'
-    /// comunque lavoro fatto, a differenza di CountAttemptUnits che la lascia a 0 per le statistiche per componente.</summary>
+    /// <summary>Unita di LAVORO dell'operatore (Home): ogni operazione eseguita vale 1, qualunque sia il numero di componente.
+    /// Anche un'operazione senza componente risolvibile (dato legacy) e' lavoro fatto, a differenza di CountAttemptUnits.</summary>
     public static int CountWorkUnits(TestCase testCase, Esecuzione revision) =>
-        revision.Condizioni.Where(c => c.Esito.EEseguito()).Sum(c => Math.Max(1, EcuUnits(testCase, c).Count));
+        revision.Condizioni.Count(c => c.Esito.EEseguito());
 
     /// <summary>Regola utente (conteggio per operatore): un'operazione vale UNA volta per l'operatore che la porta a uno
     /// stato finale (Esito.EEseguito); pianificate/Da eseguire/N.A. e REV di Origine Rete non contano. Le copie non
@@ -102,6 +101,29 @@ public static class OperationalSemantics
     /// nuova esecuzione dell'operatore della REV. Una riesecuzione con lo stesso esito ma nuova identita conta.
     /// Ritorna una voce per operazione riconosciuta, con l'indice della REV in cui compare per la prima volta.</summary>
     public static IEnumerable<(int RevisionIndex, string Operatore, int Units)> EnumerateOperatorWork(TestCase testCase)
+    {
+        foreach (var e in Esecuzioni(testCase))
+            if (e.Nuova && testCase.Esecuzioni[e.RevisionIndex].EsecuzioneDaOperatore && !string.IsNullOrEmpty(e.Operatore))
+                yield return (e.RevisionIndex, e.Operatore, 1);
+    }
+
+    /// <summary>Riconoscimento (identita, operatore, data) di ogni operazione eseguita, per indice REV e Uid: chi copia una
+    /// operazione in una REV non adiacente (unione di revisioni concorrenti) lo scrive nella copia, che cosi non viene ricontata.</summary>
+    internal static IReadOnlyDictionary<(int RevisionIndex, Guid Uid), (Guid Chiave, string Operatore, DateTime Data)> Riconoscimenti(TestCase testCase)
+    {
+        var originali = new Dictionary<Guid, (string Operatore, DateTime Data)>();
+        var mappa = new Dictionary<(int, Guid), (Guid, string, DateTime)>();
+        foreach (var e in Esecuzioni(testCase))
+        {
+            // Rete: nessun operatore da attribuire alla copia.
+            var daOperatore = testCase.Esecuzioni[e.RevisionIndex].EsecuzioneDaOperatore;
+            originali.TryAdd(e.Chiave, (daOperatore ? e.Operatore : "", e.Data));
+            mappa[(e.RevisionIndex, e.Uid)] = (e.Chiave, originali[e.Chiave].Operatore, originali[e.Chiave].Data);
+        }
+        return mappa;
+    }
+
+    private static IEnumerable<(int RevisionIndex, Guid Uid, Guid Chiave, bool Nuova, string Operatore, DateTime Data)> Esecuzioni(TestCase testCase)
     {
         var viste = new HashSet<Guid>();
         var precedente = new Dictionary<Guid, (Esito Esito, Guid Chiave)>();
@@ -116,17 +138,19 @@ public static class OperationalSemantics
                 Guid chiave;
                 if (c.EsecuzioneUid is { } id) { chiave = id; nuova = !viste.Contains(id); }
                 else if (precedente.TryGetValue(c.Uid, out var p) && p.Esito == c.Esito) { chiave = p.Chiave; nuova = false; }
-                else { chiave = Guid.NewGuid(); nuova = true; }
+                else { chiave = ChiaveDedotta(rev, c); nuova = true; }
                 viste.Add(chiave);
                 corrente[c.Uid] = (c.Esito, chiave);
-                if (!nuova || !rev.EsecuzioneDaOperatore) continue;
                 var operatore = string.IsNullOrWhiteSpace(c.OperatoreEsecuzione) ? rev.Operatore : c.OperatoreEsecuzione;
-                if (string.IsNullOrEmpty(operatore)) continue;
-                yield return (i, operatore, Math.Max(1, EcuUnits(testCase, c).Count));
+                yield return (i, c.Uid, chiave, nuova, operatore, c.DataEsecuzione ?? rev.Data);
             }
             precedente = corrente;
         }
     }
+
+    /// <summary>Identita deterministica di un'esecuzione dedotta (dato senza <see cref="Condizione.EsecuzioneUid"/>).</summary>
+    private static Guid ChiaveDedotta(Esecuzione rev, Condizione c) => new(System.Security.Cryptography.MD5.HashData(
+        System.Text.Encoding.UTF8.GetBytes($"{rev.Data.Ticks}|{c.Uid:N}|{(int)c.Esito}")));
 
     /// <summary>Unita di lavoro per REV attribuite all'operatore della REV stessa (colonna test_revision.unit_count,
     /// aggregata per r.operatore): stessa regola di <see cref="EnumerateOperatorWork"/>.</summary>

@@ -76,7 +76,7 @@ public sealed class RequisitiDtcScaleTests : IDisposable
         var lista = new List<Requisito>(NumRequisiti);
         for (var i = 0; i < NumRequisiti; i++)
         {
-            var r = new Requisito { Id = IdReq(i), Testo = $"Testo del requisito {i} " + new string('x', 60), ApplicabileBanco = i % 2 == 0, ApplicabileVeicolo = true, ModificatoDa = "Seed", UltimaModifica = new DateTime(2026, 5, 1) };
+            var r = new Requisito { Id = IdReq(i), Testo = $"Testo del requisito {i} " + new string('x', 60), ModificatoDa = "Seed", UltimaModifica = new DateTime(2026, 5, 1) };
             if (i < NumD4d)
             {
                 RequisitoApplicabilita.ImpostaTipo(r, TipoRequisito.Extra);

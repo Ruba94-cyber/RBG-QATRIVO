@@ -156,7 +156,7 @@ public static partial class ReportMatriceService
     internal static Dictionary<Guid, (int Revisione, Condizione Condizione)> UltimeOccorrenze(TestCase tc)
     {
         var risultato = new Dictionary<Guid, (int Revisione, Condizione Condizione)>();
-        for (var revisione = 0; revisione < tc.Esecuzioni.Count; revisione++)
+        for (var revisione = tc.PrimaRevisioneNeiReport; revisione < tc.Esecuzioni.Count; revisione++)
             foreach (var condizione in tc.Esecuzioni[revisione].Condizioni)
                 risultato[condizione.Uid] = (revisione, condizione);
         return risultato;
@@ -269,9 +269,9 @@ public static partial class ReportMatriceService
             var veicoli = tc.VeicoliEffettivi.Count > 0 ? (IEnumerable<string>)tc.VeicoliEffettivi : new[] { "" };
             // Stessa regola di UltimeOccorrenze (l'ultima revisione in cui compare l'Uid vince), senza un dizionario per Test.
             ultimaRevisione.Clear();
-            for (var r = 0; r < tc.Esecuzioni.Count; r++)
+            for (var r = tc.PrimaRevisioneNeiReport; r < tc.Esecuzioni.Count; r++)
                 foreach (var condizioneUltima in tc.Esecuzioni[r].Condizioni) ultimaRevisione[condizioneUltima.Uid] = r;
-            for (var revisioneIndice = 0; revisioneIndice < tc.Esecuzioni.Count; revisioneIndice++)
+            for (var revisioneIndice = tc.PrimaRevisioneNeiReport; revisioneIndice < tc.Esecuzioni.Count; revisioneIndice++)
             {
                 var revisione = tc.Esecuzioni[revisioneIndice];
                 for (var tentativoIndice = 0; tentativoIndice < revisione.Condizioni.Count; tentativoIndice++)
@@ -300,7 +300,7 @@ public static partial class ReportMatriceService
                     {
                         var candidato = new CandidatoCombinazione(f, componente, v, condizione.Esito, deviazioneAccettata,
                             tc, revisione.Data, revisioneIndice, tentativoIndice)
-                        { DurataMinuti = minuti, CondizioneUid = condizione.Uid };
+                        { DurataMinuti = minuti, CondizioneUid = condizione.Uid, Condizione = condizione };
                         if (!PassaFiltri(candidato, filtri, gammaDi, funzioneDi, templateDi)) continue;
 
                         var valoriExtra = estra.Count == 0

@@ -116,7 +116,7 @@ public static class DtcAvanzamentoService
         foreach (var tc in testCases)
         {
             if (tc.Eliminato) continue;
-            foreach (var rev in tc.Esecuzioni)
+            foreach (var rev in tc.RevisioniNeiReport())
             {
                 var haDtc = false;
                 foreach (var c in rev.Condizioni) if (c.RiguardaDtc) { haDtc = true; break; }

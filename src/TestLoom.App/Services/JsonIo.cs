@@ -184,7 +184,9 @@ public static class JsonIo
                 ? PilotConcurrencyTraceService.CaptureBeforeHash(path)
                 : null;
 
-            Directory.CreateDirectory(Path.GetDirectoryName(path)!);
+            // Mai una radice condivisa nuova per un percorso di dominio: se la radice è sparita (rinominata/spostata a metà
+            // salvataggio) si fallisce prima di scrivere, invece di ricrearla vuota e "riuscire" su una radice fantasma.
+            WorkspaceRootGuard.CreateDirectoryUnderRoot(Path.GetDirectoryName(path)!);
         }
         catch (Exception ex)
         {

@@ -102,12 +102,14 @@ public sealed class TestEditorPage
     {
         ElementFinders.WaitTextBoxById(_window, "Editor_NuovoEcu_TextBox").SetText(nome);
         ElementFinders.WaitButtonById(_window, "Editor_AggiungiEcuRapido_Button").SafeInvoke();
+        ConfermaCreazioneGuidataSePresente("Editor_NuovoEcu_TextBox");
     }
 
     public void AddVeicoloRapido(string nome)
     {
         ElementFinders.WaitTextBoxById(_window, "Editor_NuovoVeicolo_TextBox").SetText(nome);
         ElementFinders.WaitButtonById(_window, "Editor_AggiungiVeicoloRapido_Button").SafeInvoke();
+        ConfermaCreazioneGuidataSePresente("Editor_NuovoVeicolo_TextBox");
     }
 
     /// <summary>Aggiunta rapida di una Funzionalita' (riga "Altra funzionalita' non in elenco...").</summary>
@@ -115,6 +117,42 @@ public sealed class TestEditorPage
     {
         ElementFinders.WaitTextBoxById(_window, "Editor_NuovaFunzionalita_TextBox").SetText(nome);
         ElementFinders.WaitButtonById(_window, "Editor_AggiungiFunzionalitaRapida_Button").SafeInvoke();
+        ConfermaCreazioneGuidataSePresente("Editor_NuovaFunzionalita_TextBox");
+    }
+
+    /// <summary>Creazione guidata (7.6.0): un nome nuovo apre il dialog modale, che i test di aggiunta rapida confermano con "Crea".
+    /// Il dialog si cerca SOLO tra le finestre top-level del processo sotto test (mai in un'altra istanza TestLoom aperta). Si attende
+    /// "dialog presente" oppure "casella svuotata" (nome gia' a catalogo: nessun dialog); dopo il clic si attende la chiusura.</summary>
+    private void ConfermaCreazioneGuidataSePresente(string idCasella)
+    {
+        var pid = _window.Properties.ProcessId.Value;
+        var desktop = _window.Automation.GetDesktop();
+        var limite = DateTime.UtcNow.AddSeconds(15);
+        while (DateTime.UtcNow < limite)
+        {
+            var crea = desktop.FindAllChildren(cf => cf.ByProcessId(pid))
+                .Select(w => w.FindFirstDescendant(cf => cf.ByAutomationId("CreazioneGuidata_Crea_Button")))
+                .FirstOrDefault(b => b != null);
+            if (crea != null)
+            {
+                var dialog = crea.Parent;
+                while (dialog != null && dialog.ControlType != FlaUI.Core.Definitions.ControlType.Window) dialog = dialog.Parent;
+                var conferma = (dialog ?? crea).FindFirstDescendant(cf => cf.ByAutomationId("CreazioneGuidata_ConfermaDuplicato_CheckBox"));
+                if (conferma != null && conferma.AsCheckBox().IsChecked != true) conferma.AsCheckBox().Toggle();
+                if (!crea.IsEnabled)
+                    throw new InvalidOperationException("Creazione guidata: 'Crea' disabilitato (associazioni obbligatorie mancanti nel dialog).");
+                crea.AsButton().SafeInvoke();
+                var chiusura = DateTime.UtcNow.AddSeconds(10);
+                while (DateTime.UtcNow < chiusura && desktop.FindAllChildren(cf => cf.ByProcessId(pid))
+                           .Any(w => w.FindFirstDescendant(cf => cf.ByAutomationId("CreazioneGuidata_Crea_Button")) != null))
+                    System.Threading.Thread.Sleep(100);
+                return;
+            }
+            var casella = _window.FindFirstDescendant(cf => cf.ByAutomationId(idCasella))?.AsTextBox();
+            if (casella != null && string.IsNullOrEmpty(casella.Text)) return; // voce esistente riusata senza dialog
+            System.Threading.Thread.Sleep(100);
+        }
+        throw new TimeoutException("Creazione guidata: ne' dialog ne' aggiunta completata entro 15 s.");
     }
 
     /// <summary>Vero se la voce compare come testo nella finestra (badge della funzionalita' scelta).</summary>

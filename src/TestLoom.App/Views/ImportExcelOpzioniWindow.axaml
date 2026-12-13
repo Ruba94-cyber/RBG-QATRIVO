@@ -1,5 +1,5 @@
 <Window xmlns="https://github.com/avaloniaui"
-        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml" xmlns:controls="using:TestLoom.App.Views.Controls"
         xmlns:services="using:TestLoom.App.Services"
         x:Class="TestLoom.App.Views.ImportExcelOpzioniWindow"
         Title="{Binding Source={x:Static services:LocalizationService.Instance}, Path=Lingua, Converter={x:Static services:TraduciConverter.Instance}, ConverterParameter=ImportExcelOpzioniTitolo}"
@@ -10,7 +10,7 @@
 
         <StackPanel Spacing="4">
             <TextBlock Text="{Binding Source={x:Static services:LocalizationService.Instance}, Path=Lingua, Converter={x:Static services:TraduciConverter.Instance}, ConverterParameter=ImportExcelFoglioLabel}" FontSize="13" FontWeight="SemiBold" />
-            <ComboBox x:Name="FoglioCombo" Classes="Field" HorizontalAlignment="Stretch" AutomationProperties.AutomationId="ImportExcel_Foglio_ComboBox" />
+            <ComboBox controls:ElencoConRicerca.Attivo="True" x:Name="FoglioCombo" Classes="Field" HorizontalAlignment="Stretch" AutomationProperties.AutomationId="ImportExcel_Foglio_ComboBox" />
         </StackPanel>
 
         <StackPanel Spacing="4">

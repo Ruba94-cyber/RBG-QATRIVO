@@ -65,6 +65,34 @@ public static class ExportConfigurazioniService
 
     private static string Chiave(string pagina) => "Export.Configurazioni." + pagina;
 
+    /// <summary>Chiavi colonna rimosse dal prodotto e sostituite da piu colonne: le configurazioni salvate con la vecchia chiave
+    /// si espandono in place (stessa posizione) invece di perdere la colonna in silenzio.</summary>
+    private static readonly IReadOnlyDictionary<string, string[]> ColonneSostituite = new Dictionary<string, string[]>(StringComparer.OrdinalIgnoreCase)
+    {
+        ["WuExportColWuRev"] = ["WuExportColWu", "WuExportColRev"],
+    };
+
+    /// <summary>Applica le sostituzioni di <see cref="ColonneSostituite"/> a una lista di colonne salvata, senza duplicati.</summary>
+    public static List<string> NormalizzaColonne(IEnumerable<string> colonne)
+    {
+        var risultato = new List<string>();
+        foreach (var colonna in colonne ?? Enumerable.Empty<string>())
+        {
+            if (colonna == null) continue;
+            var sostituzione = ColonneSostituite.TryGetValue(colonna, out var nuove) ? nuove : new[] { colonna };
+            foreach (var nuova in sostituzione)
+                if (!risultato.Contains(nuova, StringComparer.OrdinalIgnoreCase)) risultato.Add(nuova);
+        }
+        return risultato;
+    }
+
+    private static void NormalizzaConfigurazione(ExportConfigurazione c)
+    {
+        c.Colonne = new Dictionary<string, List<string>>(c.Colonne ?? new(), StringComparer.OrdinalIgnoreCase);
+        foreach (var sezione in c.Colonne.Keys.ToList())
+            c.Colonne[sezione] = NormalizzaColonne(c.Colonne[sezione] ?? new List<string>());
+    }
+
     public static ExportConfigurazioniPagina Carica(AppState state, string pagina)
     {
         var testo = ViewStateService.Leggi(state, Chiave(pagina));
@@ -75,7 +103,7 @@ public static class ExportConfigurazioniService
             letta.Configurazioni = letta.Configurazioni
                 .Where(c => !string.IsNullOrWhiteSpace(c.Nome)).Take(Massimo).ToList();
             foreach (var c in letta.Configurazioni)
-                c.Colonne = new Dictionary<string, List<string>>(c.Colonne ?? new(), StringComparer.OrdinalIgnoreCase);
+                NormalizzaConfigurazione(c);
             return letta;
         }
         catch (JsonException) { return new ExportConfigurazioniPagina(); }
@@ -123,7 +151,7 @@ public static class ExportConfigurazioniService
         {
             var c = JsonSerializer.Deserialize<ExportConfigurazione>(testo, Json);
             if (c == null) return null;
-            c.Colonne = new Dictionary<string, List<string>>(c.Colonne ?? new(), StringComparer.OrdinalIgnoreCase);
+            NormalizzaConfigurazione(c);
             return c;
         }
         catch (JsonException) { return null; }

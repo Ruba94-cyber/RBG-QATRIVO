@@ -91,7 +91,7 @@ public sealed class TempoReportTests
     [Fact]
     public void TutteLeEsecuzioni_VentiPiuDieci_TotaleTrentaMediaQuindici()
     {
-        var t = Test("T-1", Rev(Giorno, Op("F1", "BCM", Esito.Conforme, 20)), Rev(Giorno.AddDays(1), Op("F1", "BCM", Esito.Conforme, 10)));
+        var t = Test("T-1", Rev(Giorno, Op("F1", "BCM", Esito.Conforme, 20), Op("F1", "BCM", Esito.Conforme, 10)));
 
         var valore = Cella(Genera(Config(ModalitaCellaMatrice.TempoTotale), t), "F1", "BCM").Tempo;
 
@@ -203,7 +203,7 @@ public sealed class TempoReportTests
     public void MediaDiAggregato_EPesataSuiValoriNoti_NonMediaDiMedie()
     {
         // BCM: F1 = 10 e 20 (media 15), F2 = 60. Pesata: (10+20+60)/3 = 30. Media di medie: (15+60)/2 = 37,5.
-        var a = Test("T-a", Rev(Giorno, Op("F1", "BCM", Esito.Conforme, 10)), Rev(Giorno.AddDays(1), Op("F1", "BCM", Esito.Conforme, 20)));
+        var a = Test("T-a", Rev(Giorno, Op("F1", "BCM", Esito.Conforme, 10), Op("F1", "BCM", Esito.Conforme, 20)));
         var b = Test("T-b", Rev(Giorno, Op("F2", "BCM", Esito.Conforme, 60)));
 
         var risultato = Genera(Config(ModalitaCellaMatrice.TempoMedio), a, b);
@@ -218,10 +218,10 @@ public sealed class TempoReportTests
     public void FiltroOperazione_StrettoEVuotoNonCorrisponde()
     {
         var t = Test("T-1",
-            Rev(Giorno, Op("F1", "BCM", Esito.Conforme, 10)),
-            Rev(Giorno.AddDays(1), Op("F1", "BCM", Esito.Conforme, 15)),
-            Rev(Giorno.AddDays(2), Op("F1", "BCM", Esito.Conforme, 20)),
-            Rev(Giorno.AddDays(3), Op("F1", "BCM", Esito.Conforme, null)));
+            Rev(Giorno, Op("F1", "BCM", Esito.Conforme, 10),
+            Op("F1", "BCM", Esito.Conforme, 15),
+            Op("F1", "BCM", Esito.Conforme, 20),
+            Op("F1", "BCM", Esito.Conforme, null)));
 
         var maggiore = Config(ModalitaCellaMatrice.TempoTotale);
         maggiore.FiltroTempoOperazione = new FiltroDurataMinuti(OperatoreDurata.Maggiore, 15);
@@ -240,7 +240,7 @@ public sealed class TempoReportTests
     [Fact]
     public void FiltroTotaleTest_SelezionaIlTestPerLaSommaDelleSueOperazioni()
     {
-        var grande = Test("T-grande", Rev(Giorno, Op("F1", "BCM", Esito.Conforme, 10)), Rev(Giorno.AddDays(1), Op("F1", "BCM", Esito.Conforme, 20)));
+        var grande = Test("T-grande", Rev(Giorno, Op("F1", "BCM", Esito.Conforme, 10), Op("F1", "BCM", Esito.Conforme, 20)));
         var piccolo = Test("T-piccolo", Rev(Giorno, Op("F1", "BCM", Esito.Conforme, 5)));
         var config = Config(ModalitaCellaMatrice.TempoTotale);
         config.FiltroTempoTotaleTest = new FiltroDurataMinuti(OperatoreDurata.Maggiore, 10);
@@ -378,7 +378,7 @@ public sealed class TempoReportTests
     [Fact]
     public void FiltroOperazione_PerBase_UltimoStatoSullaCombinazioneCorrente_TuttiISuiTentativi()
     {
-        var t = Test("T-1", Rev(Giorno, Op("F1", "BCM", Esito.Conforme, 20)), Rev(Giorno.AddDays(1), Op("F1", "BCM", Esito.Conforme, 10)));
+        var t = Test("T-1", Rev(Giorno, Op("F1", "BCM", Esito.Conforme, 20), Op("F1", "BCM", Esito.Conforme, 10)));
         var tutte = Config(ModalitaCellaMatrice.TempoTotale);
         tutte.FiltroTempoOperazione = new FiltroDurataMinuti(OperatoreDurata.Maggiore, 15);
         var ultimo = Config(ModalitaCellaMatrice.TempoTotale, BaseTempoMatrice.UltimoStato);
@@ -393,7 +393,7 @@ public sealed class TempoReportTests
     [Fact]
     public void FiltriModelli_ApplicanoLoStessoCriterioAlTest()
     {
-        var t = Test("T-1", Rev(Giorno, Op("F1", "BCM", Esito.Conforme, 10)), Rev(Giorno.AddDays(1), Op("F1", "BCM", Esito.Conforme, 20)));
+        var t = Test("T-1", Rev(Giorno, Op("F1", "BCM", Esito.Conforme, 10), Op("F1", "BCM", Esito.Conforme, 20)));
 
         Assert.True(new ReportFilter { TempoOperazione = new FiltroDurataMinuti(OperatoreDurata.Maggiore, 15) }.Corrisponde(t));
         Assert.False(new ReportFilter { TempoOperazione = new FiltroDurataMinuti(OperatoreDurata.Maggiore, 25) }.Corrisponde(t));

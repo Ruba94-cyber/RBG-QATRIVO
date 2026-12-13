@@ -22,6 +22,8 @@ internal sealed class FinoOneDriveAccesso : IOneDriveAccesso
 
     public bool EDentroOneDrive(string percorso) => DentroOneDrive;
     public bool ClientInEsecuzione() => Client;
+    public HashSet<string> Spariti = new(StringComparer.OrdinalIgnoreCase);
+    public bool FileEsiste(string percorso) => !Spariti.Contains(percorso);
     public bool AvviaClient() { AvvioClientChiamate++; if (ClientAvviabile) Client = true; return ClientAvviabile; }
 
     public ScansioneCloud Scansiona(string radice, IReadOnlyCollection<string> percorsiSospetti, CancellationToken ct)
@@ -38,12 +40,17 @@ internal sealed class FinoOneDriveAccesso : IOneDriveAccesso
 
     public bool Internet { get; set; } = true;
     public bool InternetOnline() => Internet;
+    /// <summary>Segnale locale "radice raggiungibile e scrivibile" (indipendente dalla sonda di rete).</summary>
+    public bool RadiceScrivibile = true;
+    public bool RadiceRaggiungibileScrivibile(string radice) => RadiceScrivibile;
+    /// <summary>Se valorizzato, il richiamo fallisce solo per i percorsi che soddisfano il predicato.</summary>
+    public Func<string, bool>? ScaricaFalliscePer;
     public List<string> Sollecitati { get; } = new();
     public void Sollecita(string percorso) => Sollecitati.Add(percorso);
 
     public void Scarica(string percorso, CancellationToken ct)
     {
-        if (ScaricaFallisce) throw new IOException("richiamo non riuscito");
+        if (ScaricaFallisce || ScaricaFalliscePer?.Invoke(percorso) == true) throw new IOException("richiamo non riuscito");
         lock (Scaricati) Scaricati.Add(percorso);
         lock (File)
             File = File.Select(f => f.Percorso == percorso ? f with { Stato = StatoFileCloud.Locale } : f).ToList();
@@ -82,6 +89,125 @@ public sealed class OneDriveSyncServiceTests : IDisposable
             oraUtc: () => _ora);
 
     [Fact]
+    public void Riconcilia_CodaVuota_ChiudeIlPromemoriaDeiFileRegistrati()
+    {
+        _store.Valore = new OneDrivePendente { RegistratoIlUtc = _ora, NumeroFile = 1, Percorsi = new List<string> { "x.json" } };
+        // OneDrive ha finito di caricare: nessun file risulta piu' in attesa.
+        Assert.True(Servizio().RiconciliaPendenteRegistrato(_radice));
+        Assert.Null(_store.Valore);
+    }
+
+    [Fact]
+    public void Riconcilia_FileAncoraInCoda_NonCancellaIlPromemoria()
+    {
+        _store.Valore = new OneDrivePendente { RegistratoIlUtc = _ora, NumeroFile = 1, Percorsi = new List<string> { "x.json" } };
+        _od.File.Add(new FileCloud(P("x.json"), StatoFileCloud.InAttesaCaricamento, 1));
+        Assert.False(Servizio().RiconciliaPendenteRegistrato(_radice));
+        Assert.NotNull(_store.Valore);
+    }
+
+    [Fact]
+    public void Riconcilia_ClientSpento_NonAffermaNulla()
+    {
+        _store.Valore = new OneDrivePendente { RegistratoIlUtc = _ora, NumeroFile = 1, Percorsi = new List<string> { "x.json" } };
+        _od.Client = false;
+        Assert.False(Servizio().RiconciliaPendenteRegistrato(_radice));
+        Assert.NotNull(_store.Valore);
+    }
+
+    [Fact]
+    public void Riconcilia_AlcuniFileCaricati_RiduceIlPromemoriaAQuelliRimasti()
+    {
+        _store.Valore = new OneDrivePendente { RegistratoIlUtc = _ora, NumeroFile = 2, Percorsi = new List<string> { "a.json", "b.json" } };
+        _od.File.Add(new FileCloud(P("b.json"), StatoFileCloud.InAttesaCaricamento, 1));
+        Assert.True(Servizio().RiconciliaPendenteRegistrato(_radice));
+        Assert.Equal(1, _store.Valore!.NumeroFile);
+    }
+
+    [Fact]
+    public void Riconcilia_FileSparitoDalDisco_ChiudeIlPromemoriaDaSolo()
+    {
+        _store.Valore = new OneDrivePendente { RegistratoIlUtc = _ora, NumeroFile = 1, Percorsi = new List<string> { "x.json" } };
+        _od.File.Add(new FileCloud(P("x.json"), StatoFileCloud.InAttesaCaricamento, 1));
+        _od.Spariti.Add(P("x.json"));
+        Assert.True(Servizio().RiconciliaPendenteRegistrato(_radice));
+        Assert.Null(_store.Valore);
+    }
+
+    [Fact]
+    public void ControllaESollecita_TuttoCaricato_ChiudeIlPromemoria()
+    {
+        _store.Valore = new OneDrivePendente { RegistratoIlUtc = _ora, NumeroFile = 1, Percorsi = new List<string> { "x.json" } };
+        var e = Servizio().ControllaESollecita(_radice);
+        Assert.True(e.Chiuso);
+        Assert.Empty(e.Restanti);
+        Assert.Null(_store.Valore);
+    }
+
+    [Fact]
+    public void ControllaESollecita_FileAncoraInCoda_ElencaIFileEChiedeARiprovare()
+    {
+        _store.Valore = new OneDrivePendente { RegistratoIlUtc = _ora, NumeroFile = 1, Percorsi = new List<string> { "x.json" } };
+        _od.File.Add(new FileCloud(P("x.json"), StatoFileCloud.InAttesaCaricamento, 1));
+        var e = Servizio().ControllaESollecita(_radice);
+        Assert.False(e.Chiuso);
+        Assert.Equal(new[] { "x.json" }, e.Restanti);
+        Assert.Equal(1, e.Sollecitati);
+        Assert.Contains(P("x.json"), _od.Sollecitati);
+        Assert.NotNull(_store.Valore);
+    }
+
+    [Fact]
+    public void ControllaESollecita_ClientSpento_LoDiceENonChiudeNulla()
+    {
+        _store.Valore = new OneDrivePendente { RegistratoIlUtc = _ora, NumeroFile = 1, Percorsi = new List<string> { "x.json" } };
+        _od.Client = false; _od.ClientAvviabile = false;
+        var e = Servizio().ControllaESollecita(_radice);
+        Assert.False(e.ClientAttivo);
+        Assert.False(e.Chiuso);
+        Assert.NotNull(_store.Valore);
+    }
+
+    [Fact]
+    public void ChiudiPromemoriaSuConfermaUtente_EliminaSoloIlPromemoriaLocale()
+    {
+        _store.Valore = new OneDrivePendente { RegistratoIlUtc = _ora, NumeroFile = 2, Percorsi = new List<string> { "a.json", "b.json" } };
+        Servizio().ChiudiPromemoriaSuConfermaUtente(_radice);
+        Assert.Null(_store.Valore);
+    }
+
+    [Fact]
+    public void ControllaESollecita_ClientSpento_LoRiavviaDaSolo()
+    {
+        _store.Valore = new OneDrivePendente { RegistratoIlUtc = _ora, NumeroFile = 1, Percorsi = new List<string> { "x.json" } };
+        _od.Client = false; _od.ClientAvviabile = true;
+        var e = Servizio().ControllaESollecita(_radice);
+        Assert.True(e.ClienteAvviato);
+        Assert.Equal(1, _od.AvvioClientChiamate);
+        Assert.True(e.ClientAttivo);
+    }
+
+    [Fact]
+    public void ControllaESollecita_FileNonPiuPresente_LoTogliedalPromemoria()
+    {
+        _store.Valore = new OneDrivePendente { RegistratoIlUtc = _ora, NumeroFile = 1, Percorsi = new List<string> { "x.json" } };
+        _od.File.Add(new FileCloud(P("x.json"), StatoFileCloud.InAttesaCaricamento, 1));
+        _od.Spariti.Add(P("x.json"));
+        var e = Servizio().ControllaESollecita(_radice);
+        Assert.True(e.Chiuso);
+        Assert.Equal(1, e.Scomparsi);
+        Assert.Null(_store.Valore);
+    }
+
+    [Fact]
+    public void ControllaESollecita_NessunPromemoria_NonFaNulla()
+    {
+        var e = Servizio().ControllaESollecita(_radice);
+        Assert.True(e.NessunPendente);
+        Assert.Equal(0, _od.Scansioni);
+    }
+
+    [Fact]
     public async Task CartellaNonOneDrive_NonApplicabile_NessunAccesso()
     {
         _od.DentroOneDrive = false;
@@ -92,18 +218,24 @@ public sealed class OneDriveSyncServiceTests : IDisposable
     }
 
     [Fact]
-    public async Task Avvio_ScaricaISoloOnline_EDichiaraCompletata()
+    public async Task Avvio_ScaricaIFileDiControllo_ELIdratazioneDelResto_VaInBackground()
     {
+        // Modificato: prima "Completata" scaricava TUTTO entro il timeout (impossibile con 22000 file). Ora solo i file di
+        // controllo (requisiti.json nella radice) sono attesi; il testcase di dominio si idrata in background senza bloccare.
         _od.File.Add(new FileCloud(P("requisiti.json"), StatoFileCloud.SoloOnline, 10));
         _od.File.Add(new FileCloud(P(@"testcases\BCM\testcase_1.json"), StatoFileCloud.SoloOnline, 10));
         var avanzamenti = new List<AvanzamentoSyncOneDrive>();
 
-        var r = await Servizio().VerificaEForzaAvvioAsync(_radice, new SincronoProgress(avanzamenti.Add));
+        var s = Servizio();
+        var r = await s.VerificaEForzaAvvioAsync(_radice, new SincronoProgress(avanzamenti.Add));
 
-        Assert.Equal(EsitoSyncOneDrive.Completata, r.Esito);
+        Assert.Equal(EsitoSyncOneDrive.SincronizzazioneInCorso, r.Esito);
+        Assert.True(r.Sicuro);
+        Assert.Contains(P("requisiti.json"), _od.Scaricati);
+        Assert.Contains(avanzamenti, a => a.Fase == FaseSyncOneDrive.Scaricamento && a.Totale == 2 && a.DaScaricare == 1);
+        await s.AttendiBulk();
         Assert.Equal(2, _od.Scaricati.Count);
-        Assert.Contains(avanzamenti, a => a.Fase == FaseSyncOneDrive.Scaricamento && a.Totale == 2 && a.DaScaricare == 2);
-        Assert.Contains(avanzamenti, a => a.Elaborati == 2 && a.Totale == 2);
+        Assert.Equal(0, s.BulkRimanenti(_radice));
     }
 
     [Fact]
@@ -145,12 +277,36 @@ public sealed class OneDriveSyncServiceTests : IDisposable
     }
 
     [Fact]
-    public async Task Avvio_SenzaInternet_EsitoOffline_NonSicuro()
+    public async Task Avvio_SenzaInternet_ConClienteERadiceScrivibile_NonBlocca()
+    {
+        // Modificato: la sonda TCP/HTTP da sola da' falsi negativi con proxy/VPN; con client attivo e radice scrivibile e
+        // nessun file di controllo mancante, "offline" e' solo informativo (prima: Offline -> sola lettura).
+        _od.Internet = false;
+        var r = await Servizio().VerificaEForzaAvvioAsync(_radice);
+        Assert.Equal(EsitoSyncOneDrive.Completata, r.Esito);
+        Assert.True(r.Sicuro);
+    }
+
+    [Fact]
+    public async Task Avvio_SenzaInternet_RadiceNonRaggiungibile_ConControlloMancante_EsitoOffline()
     {
         _od.Internet = false;
+        _od.RadiceScrivibile = false;
+        _od.ScaricaFallisce = true;
+        _od.File.Add(new FileCloud(P("version-manifest.json"), StatoFileCloud.SoloOnline, 10));
         var r = await Servizio().VerificaEForzaAvvioAsync(_radice);
         Assert.Equal(EsitoSyncOneDrive.Offline, r.Esito);
         Assert.False(r.Sicuro);
+    }
+
+    [Fact]
+    public async Task Avvio_SenzaInternet_MaControlloNonScaricabile_Timeout_NonOffline()
+    {
+        _od.Internet = false;
+        _od.ScaricaFallisce = true;
+        _od.File.Add(new FileCloud(P("version-manifest.json"), StatoFileCloud.SoloOnline, 10));
+        var r = await Servizio().VerificaEForzaAvvioAsync(_radice);
+        Assert.Equal(EsitoSyncOneDrive.Timeout, r.Esito);
     }
 
     [Fact]

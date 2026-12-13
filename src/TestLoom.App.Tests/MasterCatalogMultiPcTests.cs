@@ -68,7 +68,8 @@ public sealed class MasterCatalogMultiPcTests : IDisposable
         p => p.RequisitiFile,
         id => new Requisito { Id = id, Testo = "testo " + id },
         new Modifica<Requisito>(r => r.Testo = ValoreModificato, r => r.Testo == ValoreModificato),
-        new Modifica<Requisito>(r => r.ApplicabileBanco = true, r => r.ApplicabileBanco),
+        // 7.5.0: ApplicabileBanco e stato rimosso dal prodotto; secondo campo semplice = progetto Ticketing del primo collegamento.
+        new Modifica<Requisito>(r => r.PolarionProgetto = "REQ_PROJ", r => r.PolarionProgetto == "REQ_PROJ"),
         new Modifica<Requisito>(r => r.Archiviata = true, r => r.Archiviata));
 
     // Veicolo ha, oltre alla chiave Nome, solo GammaNome e Archiviata: per S2 il PC-B modifica Archiviata
@@ -497,7 +498,7 @@ public sealed class MasterCatalogMultiPcTests : IDisposable
         PhaseDMasterConflictResolver.VersionIdOf(mutazione.Operation, mutazione.PayloadSha256);
 
     /// <summary>Conflitto su RigaBase di Requisiti: PC-A modifica Testo con l'engine reale, PC-B modifica
-    /// ApplicabileBanco offline partendo dalla stessa testa. Dopo la replica nei due sensi le teste sono concorrenti.</summary>
+    /// PolarionProgetto offline partendo dalla stessa testa. Dopo la replica nei due sensi le teste sono concorrenti.</summary>
     private (Postazione A, Postazione B, Guid Uid) CreaConflittoRequisiti()
     {
         var c = Requisiti();
@@ -581,7 +582,7 @@ public sealed class MasterCatalogMultiPcTests : IDisposable
         var nonVisualizzata = Assert.Single(conflitto.Versioni, v => !v.Visualizzata);
         // Le due modifiche toccano campi diversi: la versione non mostrata differisce dalla mostrata su entrambi.
         Assert.Contains("Testo", nonVisualizzata.CampiDiversi);
-        Assert.Contains("ApplicabileBanco", nonVisualizzata.CampiDiversi);
+        Assert.Contains("PolarionProgetto", nonVisualizzata.CampiDiversi);
     }
 
     [Fact]
@@ -608,7 +609,7 @@ public sealed class MasterCatalogMultiPcTests : IDisposable
             Assert.Equal(scelta.PayloadSha256, testa.PayloadSha256, ignoreCase: true);
             var voce = Assert.Single(snapshot.Items, r => MasterEntityIdentityService.GetRequired(r) == uid);
             Assert.Equal(ValoreModificato, voce.Testo);
-            Assert.False(voce.ApplicabileBanco);
+            Assert.Null(voce.PolarionProgetto);
         }
     }
 
@@ -701,10 +702,13 @@ public sealed class MasterCatalogMultiPcTests : IDisposable
         var altra = versioni.Single(v => !v.Visualizzata);
         var prep = RecordMergeEngine.Prepare(RecordMergeKind.Generico, visualizzata.PayloadUtf8, altra.PayloadUtf8);
         Assert.True(prep.Confrontabile);
-        // Testo dalla visualizzata, ApplicabileBanco dall'altra: i due campi toccati da PC-A e PC-B vengono uniti.
+        // I due campi toccati da PC-A (Testo) e PC-B (PolarionProgetto) vengono uniti, ciascuno dalla versione che lo ha
+        // modificato (quale delle due sia "visualizzata" dipende dal payload, non dal PC).
         var scelte = new RecordMergeChoices();
-        scelte.Scelte["Testo"] = RecordFieldChoice.Mia;
-        scelte.Scelte["ApplicabileBanco"] = RecordFieldChoice.Loro;
+        var campoTesto = prep.Plan!.Fields.Single(f => f.Name == "Testo");
+        scelte.Scelte["Testo"] = campoTesto.Mia?.ToString() == ValoreModificato ? RecordFieldChoice.Mia : RecordFieldChoice.Loro;
+        var campoPolarion = prep.Plan.Fields.Single(f => f.Name == "PolarionProgetto");
+        scelte.Scelte["PolarionProgetto"] = campoPolarion.Mia is not null ? RecordFieldChoice.Mia : RecordFieldChoice.Loro;
         foreach (var d in prep.Plan!.Differences.Where(x => !scelte.Scelte.ContainsKey(x.Name))) scelte.Scelte[d.Name] = RecordFieldChoice.Mia;
         var unito = prep.Plan.Build(scelte, "Mario");
 
@@ -717,8 +721,8 @@ public sealed class MasterCatalogMultiPcTests : IDisposable
         {
             Assert.Empty(PhaseDMasterConflictResolver.Elenca(pc.Cartella, pc.Locale));
             var voce = Assert.Single(new MasterDataRepository<Requisito>(pc.Paths.RequisitiFile).Load(), r => Chiave(r) == RigaBase);
-            Assert.Equal(prep.Plan.Fields.Single(f => f.Name == "Testo").Mia!.ToString(), voce.Testo);
-            Assert.Equal(prep.Plan.Fields.Single(f => f.Name == "ApplicabileBanco").Loro!.GetValue<bool>(), voce.ApplicabileBanco);
+            Assert.Equal(ValoreModificato, voce.Testo);
+            Assert.Equal("REQ_PROJ", voce.PolarionProgetto);
         }
         Assert.Equal(2, DomainRecoveryService.GetAll(a.Paths).Count(r => r.Category == DomainRecoveryCategory.CatalogoMaster));
         Assert.NotNull(conflitto);

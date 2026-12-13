@@ -111,7 +111,7 @@ internal sealed class IndiceFontiStatoPropagato
         {
             var veicoliTest = test.VeicoliEffettivi;
             var originiPerGruppo = new Dictionary<ChiaveGruppo, OrigineVeicolo>(ChiaveGruppoComparer.Instance);
-            for (var revisioneIndice = 0; revisioneIndice < test.Esecuzioni.Count; revisioneIndice++)
+            for (var revisioneIndice = test.PrimaRevisioneNeiReport; revisioneIndice < test.Esecuzioni.Count; revisioneIndice++)
             {
                 var revisione = test.Esecuzioni[revisioneIndice];
                 var condizioni = revisione.CondizioniEffettive;

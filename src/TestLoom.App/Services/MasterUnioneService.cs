@@ -357,16 +357,17 @@ public static class MasterUnioneService
         }
     }
 
-    /// <summary>Collegamento Ticketing del requisito: se la voce corretta non ne ha, eredita quello della scartata (mai perdere un
-    /// collegamento); se entrambe ne hanno uno diverso vince quello della voce corretta, segnalato come avviso.</summary>
+    /// <summary>Collegamenti Ticketing del requisito (7.5.0, collegamenti multipli): UNIONE senza duplicati. La voce corretta
+    /// conserva i propri collegamenti (il suo primo resta il primo) e riceve in coda quelli della scartata che non ha: nessun
+    /// collegamento viene mai perso. Se entrambe ne avevano di diversi lo si segnala come avviso informativo.</summary>
     private static void FondiCollegamentoPolarion(Requisito scartato, Requisito corretto, List<string> avvisi)
     {
-        var daScartato = RequisitoPolarionRegole.Di(scartato);
-        if (daScartato is null) return;
-        var daCorretto = RequisitoPolarionRegole.Di(corretto);
-        if (daCorretto is null) RequisitoPolarionRegole.Imposta(corretto, daScartato);
-        else if (!daCorretto.Equals(daScartato))
-            avvisi.Add($"Requisito: collegamento Ticketing diverso tra le due voci unite ('{daScartato}' e '{daCorretto}') — mantenuto quello della voce corretta.");
+        var daScartato = RequisitoPolarionRegole.Tutti(scartato);
+        if (daScartato.Count == 0) return;
+        var avevaCollegamenti = RequisitoPolarionRegole.Tutti(corretto).Count > 0;
+        var aggiunti = RequisitoPolarionRegole.Unisci(corretto, daScartato);
+        if (avevaCollegamenti && aggiunti.Count > 0)
+            avvisi.Add($"Requisito: collegamenti Ticketing uniti tra le due voci (aggiunti {RequisitoPolarionRegole.FormattaElenco(aggiunti)}).");
     }
 
     /// <summary>Copia (non unione: la destinazione è una voce nuova, vuota) le stesse proprietà "utili" di
@@ -380,6 +381,8 @@ public static class MasterUnioneService
                 RequisitoApplicabilita.ImpostaSottoveicoli(rd, RequisitoApplicabilita.SottoveicoliDi(ro));
                 rd.PolarionProgetto = ro.PolarionProgetto;
                 rd.PolarionWorkItemId = ro.PolarionWorkItemId;
+                rd.PolarionCollegamentiAggiuntivi = ro.PolarionCollegamentiAggiuntivi?
+                    .Select(x => new RequisitoPolarionRiferimento { Progetto = x.Progetto, WorkItemId = x.WorkItemId }).ToList();
                 rd.VeicoliEcuD4D = ro.VeicoliEcuD4D?.Select(x => new RequisitoVeicoloEcu { Veicolo = x.Veicolo, Componente = x.Componente }).ToList();
                 break;
             case Componente eo when destinazione is Componente ed:

@@ -46,7 +46,7 @@ public sealed class MasterGapsCoverageMasterDataUiTests : UiTestBase
         componente.First(e => e.Nome == Componente).VeicoliAssociati = new List<string> { Veh };
         state.Master.Componente.Save(componente);
 
-        var extra = new Requisito { Id = ReqD4d, Testo = "Requisito Extra per guasto", ApplicabileBanco = true, ModificatoDa = "UITests" };
+        var extra = new Requisito { Id = ReqD4d, Testo = "Requisito Extra per guasto", ModificatoDa = "UITests" };
         RequisitoApplicabilita.ImpostaTipo(extra, TipoRequisito.Extra);
         RequisitoApplicabilita.ImpostaSottoveicoli(extra, new[] { Veh });
         state.Master.Requisiti.Save(new List<Requisito>
@@ -186,6 +186,20 @@ public sealed class MasterGapsCoverageMasterDataUiTests : UiTestBase
         }
     }
 
+    /// <summary>L'albero guasto mostra Veicolo > componente > codici con i nodi componente chiusi: i codici compaiono dopo l'espansione del nodo.</summary>
+    /// <summary>L'albero guasto (Veicolo > componente > codici) e' una ListBox virtualizzata dentro un Expander appena aperto: la riga
+    /// del codice entra nell'albero di automazione solo dopo che la lista e' stata messa a fuoco e scorsa.</summary>
+    private static void EspandiNodoEcuDtc(AutomationElement window)
+    {
+        for (var tentativo = 0; tentativo < 3 && ElementFinders.TryFindById(window, IdVoceDtc) == null; tentativo++)
+        {
+            var nodoEcu = ElementFinders.WaitById(window, $"Requis_Guasto_Componente_{Veh}_{Componente}");
+            nodoEcu.Focus();
+            Keyboard.Type(VirtualKeyShort.DOWN);
+            Thread.Sleep(600);
+        }
+    }
+
     [Fact]
     public void RequisitoD4d_AggiungeEdEliminaUnDtc_PersisteNelCatalogo()
     {
@@ -204,6 +218,7 @@ public sealed class MasterGapsCoverageMasterDataUiTests : UiTestBase
             ElementFinders.WaitComboBoxById(window, "Requis_Guasto_Componente_Combo").SelectByText(Componente);
             ElementFinders.WaitTextBoxById(window, "Requis_Guasto_Codice_TextBox").SetText(DtcNuovo);
             ElementFinders.WaitButtonById(window, "Requis_Guasto_Aggiungi_Button").SafeInvoke();
+            EspandiNodoEcuDtc(window);
             ElementFinders.WaitById(window, IdVoceDtc);
 
             extra.Salva();
@@ -215,6 +230,7 @@ public sealed class MasterGapsCoverageMasterDataUiTests : UiTestBase
             extra.IniziaModifica();
             SelezionaRigaPerIndice(extra.Grid, extra.ChiaviVisibili().ToList().IndexOf(ReqD4d));
             ElementFinders.WaitById(window, "Requis_Guasto_Expander").Patterns.ExpandCollapse.PatternOrDefault?.Expand();
+            EspandiNodoEcuDtc(window);
             var voce = ElementFinders.WaitById(window, IdVoceDtc);
             var rimuovi = Wait.ForElement(() => voce.FindFirstDescendant(cf => cf.ByControlType(ControlType.Button).And(cf.ByName("✕"))),
                 "pulsante di rimozione della voce guasto");

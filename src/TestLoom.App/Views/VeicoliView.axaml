@@ -4,6 +4,7 @@
              xmlns:services="using:TestLoom.App.Services"
              xmlns:models="using:TestLoom.App.Models"
              xmlns:local="using:TestLoom.App"
+             xmlns:controls="using:TestLoom.App.Views.Controls"
              xmlns:conv="using:Avalonia.Data.Converters"
              x:Class="TestLoom.App.Views.VeicoliView"
              x:DataType="vm:VeicoliViewModel"
@@ -210,8 +211,8 @@
                                 <ComboBox ItemsSource="{Binding #Root.((vm:VeicoliViewModel)DataContext).GammeDisponibili}" SelectedItem="{Binding GammaNome}" HorizontalAlignment="Stretch" Margin="2"
                                           IsEnabled="{Binding #Root.((vm:VeicoliViewModel)DataContext).InModifica}"
                                           IsVisible="{Binding #Root.((vm:VeicoliViewModel)DataContext).GammeDisponibili, Converter={x:Static local:ListaEntroSogliaConverter.Instance}}" />
-                                <AutoCompleteBox MinimumPrefixLength="0" ItemsSource="{Binding #Root.((vm:VeicoliViewModel)DataContext).GammeDisponibili}" SelectedItem="{Binding GammaNome}" HorizontalAlignment="Stretch" Margin="2"
-                                          FilterMode="Custom" ItemFilter="{x:Static local:AutoCompleteFilters.Stringa}"
+                                <controls:ListaPickerButton ItemsSource="{Binding #Root.((vm:VeicoliViewModel)DataContext).GammeDisponibili}" SelectedItem="{Binding GammaNome}" Margin="2"
+                                          Placeholder="{Binding Source={x:Static services:LocalizationService.Instance}, Path=Lingua, Converter={x:Static services:TraduciConverter.Instance}, ConverterParameter=SelezionaElenco}"
                                           IsEnabled="{Binding #Root.((vm:VeicoliViewModel)DataContext).InModifica}"
                                           IsVisible="{Binding #Root.((vm:VeicoliViewModel)DataContext).GammeDisponibili, Converter={x:Static local:ListaOltreSogliaConverter.Instance}}" />
                             </Panel>

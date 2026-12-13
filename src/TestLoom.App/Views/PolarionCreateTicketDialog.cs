@@ -138,10 +138,12 @@ internal static class PolarionCreateTicketDialog
         AddField(layout, L("Descrizione", "Description", "Description"), description);
         var priorities = new[] { "", "P1", "P2", "P3", "P4", "P5" };
         var priorityBox = new ComboBox { ItemsSource = priorities, SelectedItem = priorities.Contains(suggestedPriority) ? suggestedPriority : "" };
+        Controls.ElencoConRicerca.SetAttivo(priorityBox, true);
         AddField(layout, L("Priorità (facoltativa)", "Priority (optional)", "Priorité (facultative)"), priorityBox);
         var severities = new[] { "", "Enhancement", "Trivial", "Minor", "Normal", "Major", "Critical" };
         var severityBox = new ComboBox { ItemsSource = severities,
             SelectedItem = severities.FirstOrDefault(x => x.Equals(suggestedSeverity, StringComparison.OrdinalIgnoreCase)) ?? "" };
+        Controls.ElencoConRicerca.SetAttivo(severityBox, true);
         AddField(layout, L("Severità (facoltativa)", "Severity (optional)", "Gravité (facultative)"), severityBox);
         // These are Ticketing identities, intentionally independent of the two TestLoom users.
         var browserAssigneeChoices = new[] { "" }.Concat(settings.AssegnatariEsta).ToArray();
@@ -149,6 +151,7 @@ internal static class PolarionCreateTicketDialog
         {
             ItemsSource = browserAssigneeChoices, SelectedItem = "",
         };
+        Controls.ElencoConRicerca.SetAttivo(browserAssignee, true);
         AutomationProperties.SetAutomationId(browserAssignee, "PolarionCreate_BrowserAssignee");
         AddField(layout, L("Assegnatario Ticketing (facoltativo; da verificare nel browser)",
             "Ticketing assignee (optional; verify in browser)",

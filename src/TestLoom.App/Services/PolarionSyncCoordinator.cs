@@ -31,6 +31,9 @@ internal sealed class PolarionSyncCoordinator
         {
             WorkspaceWritePolicy.EnsureCanWrite(_paths, "Ticketing scheduled sync");
             Directory.CreateDirectory(_paths.PolarionSnapshotDir);
+            // Every PC polls once a minute: do not create and delete a lock file in the
+            // shared folder just to find out that nothing is due.
+            if (!IsDue(interval, nowUtc)) return null;
             var acquired = _locks.TryAcquire(StatePath, Owner);
             if (!acquired.Acquisito || acquired.DetenutoDa?.SessionId is not { Length: > 0 } session)
                 return null;
@@ -38,15 +41,10 @@ internal sealed class PolarionSyncCoordinator
             try
             {
                 if (!lease.ConfirmOwnership()) { lease.Dispose(); return null; }
-                if (File.Exists(StatePath))
+                if (!IsDue(interval, nowUtc)) // Re-check under the lease.
                 {
-                    var schedule = JsonIo.TryRead<Schedule>(StatePath, out _);
-                    if (schedule is null || schedule.LastAttemptUtc == default ||
-                        schedule.LastAttemptUtc > nowUtc || nowUtc - schedule.LastAttemptUtc < interval)
-                    {
-                        lease.Dispose();
-                        return null;
-                    }
+                    lease.Dispose();
+                    return null;
                 }
                 // Record the attempt BEFORE network access, including attempts that
                 // later fail, are cancelled, or terminate with the process.
@@ -62,6 +60,14 @@ internal sealed class PolarionSyncCoordinator
             DiagnosticTraceService.Registra("Ticketing.Sync", "coordination-unavailable kind=" + ex.GetType().Name);
             return null;
         }
+    }
+
+    private bool IsDue(TimeSpan interval, DateTimeOffset nowUtc)
+    {
+        if (!File.Exists(StatePath)) return true;
+        var schedule = JsonIo.TryRead<Schedule>(StatePath, out _);
+        return schedule is not null && schedule.LastAttemptUtc != default &&
+            schedule.LastAttemptUtc <= nowUtc && nowUtc - schedule.LastAttemptUtc >= interval;
     }
 
     internal sealed class Lease : IDisposable

@@ -317,7 +317,7 @@ public partial class TestCaseEditorViewModel
                 return EsitoRecuperoBozzaModifica.DaRitentare;
             }
 
-            var merge = TestCaseThreeWayMerge.Prepara(bozza.BaseTestCase, bozza.TestCase, corrente);
+            var merge = TestCaseThreeWayMerge.Prepara(bozza.BaseTestCase, bozza.TestCase, corrente, unisciRevisioni: true);
             var scelte = merge.Conflitti.Count == 0
                 ? new Dictionary<string, SceltaMerge>()
                 : await MergeConflittoDialogService.Risolvi(merge.Conflitti);
@@ -388,10 +388,22 @@ public partial class TestCaseEditorViewModel
             return;
         }
 
+        EsitoSalvataggio = EsitoSalvataggioTest.Nessuno;
+        _salvataggioPerRadiceCambiata = false;
         try { WorkspaceWritePolicy.EnsureCanWrite(_state.Paths, LocalizationService.Instance.Traduci("TcSalvataggioTestOperazioneTesto")); }
         catch (Exception ex)
         {
-            ErroriValidazione = new List<string> { ex.Message };
+            // Degraded-safe: la cartella condivisa non e' scrivibile adesso. Se la modifica e' accodabile (Test esistente,
+            // nessun effetto collaterale su NC/segnalazioni/allegati) passa dalla stessa validazione del Salva normale e
+            // finisce nella coda locale; altrimenti resta "Non salvato" con l'editor aperto e il form intatto.
+            if (!await TentaSalvataggioDifferitoAsync(ex))
+            {
+                EsitoSalvataggio = EsitoSalvataggioTest.NonSalvato;
+                ErroriValidazione = new List<string>
+                {
+                    string.Format(LocalizationService.Instance.Traduci("SalvaEsitoNonSalvato"), ex.Message)
+                };
+            }
             return;
         }
 
@@ -502,11 +514,14 @@ public partial class TestCaseEditorViewModel
                     DiagnosticTraceService.Registra("Test.Workflow",
                         "save transaction rolled back: validation or save did not complete");
                     RipristinaFormDopoRollback(formPrima, snapshotPrima, salvatoPrima, inModificaPrima, dirtyPrima, workflowPrima);
+                    // Radice condivisa cambiata a meta' salvataggio: la modifica non e' persa, passa nella coda locale persistente.
+                    if (_salvataggioPerRadiceCambiata) AccodaDopoRadiceCambiata();
                 }
             }
             catch (Exception ex)
             {
                 CrashLogService.Registra("Test.Workflow: transaction save failed", ex);
+                var radiceCambiata = _salvataggioPerRadiceCambiata || ContieneRadiceCambiata(ex);
                 try
                 {
                     tx.Rollback();
@@ -515,6 +530,17 @@ public partial class TestCaseEditorViewModel
                 catch (Exception rollbackEx)
                 {
                     CrashLogService.Registra("Rollback Unit of Work salvataggio Test", rollbackEx);
+                    if (radiceCambiata)
+                    {
+                        // Il rollback non puo' finire finche' la radice non torna (la recovery locale conserva le before-image e lo completa
+                        // al ritorno), ma la modifica dell'utente non deve restare solo in memoria: va nella coda locale persistente.
+                        try
+                        {
+                            RipristinaFormDopoRollback(formPrima, snapshotPrima, salvatoPrima, inModificaPrima, dirtyPrima, workflowPrima);
+                            AccodaDopoRadiceCambiata();
+                        }
+                        catch (Exception codaEx) { CrashLogService.Registra("Coda locale dopo radice cambiata", codaEx); }
+                    }
                     ErroriValidazione = new List<string>
                     {
                         LocalizationService.Instance.Traduci("SafRipristinoIncompletoMsg"),
@@ -526,6 +552,7 @@ public partial class TestCaseEditorViewModel
                 RipristinaFormDopoRollback(formPrima, snapshotPrima, salvatoPrima, inModificaPrima, dirtyPrima, workflowPrima);
                 ErroriValidazione = erroriPrecedenti.Concat(new[] { ex.Message }).Where(x => !string.IsNullOrWhiteSpace(x)).Distinct().ToList();
                 if (!IsNew) SalvaBozzaModificaEsistente();
+                if (radiceCambiata) AccodaDopoRadiceCambiata();
             }
         }
 
@@ -536,6 +563,87 @@ public partial class TestCaseEditorViewModel
         {
             workingCopies.Dispose();
             _tornaAllaLista();
+        }
+    }
+
+    public enum EsitoSalvataggioTest { Nessuno, SalvatoERiconciliato, SalvatoLocalmente, InConflitto, NonSalvato }
+
+    private EsitoSalvataggioTest _esitoSalvataggio;
+    /// <summary>Esito dell'ultimo Salva: distingue riconciliato / salvato solo in locale (coda) / in conflitto / non salvato.</summary>
+    public EsitoSalvataggioTest EsitoSalvataggio
+    {
+        get => _esitoSalvataggio;
+        private set => SetProperty(ref _esitoSalvataggio, value);
+    }
+
+    // Vero se il Salva in corso e' fallito perche' la radice condivisa e' cambiata (rinominata/spostata/sostituita) a meta' salvataggio.
+    private bool _salvataggioPerRadiceCambiata;
+
+    private static bool ContieneRadiceCambiata(Exception? ex)
+    {
+        for (var e = ex; e != null; e = e.InnerException)
+            if (e is WorkspaceRootChangedException) return true;
+        return false;
+    }
+
+    /// <summary>Dopo un rollback per radice cambiata: se il Test e' accodabile la modifica passa nella coda locale persistente (mai persa); altrimenti restano form e bozza.</summary>
+    private void AccodaDopoRadiceCambiata()
+    {
+        if (!PuoAccodareSalvataggio()) return;
+        AccodaTestDifferito();
+    }
+
+    // Vero solo durante il Salva avviato da TentaSalvataggioDifferitoAsync: al punto di persistenza il Test va in coda locale.
+    private bool _salvataggioDifferitoInCorso;
+
+    // ChangeId dell'ultima modifica accodata da questa istanza dell'editor (catena per il replay: vedi AccodaTestDifferito).
+    private Guid? _ultimaModificaAccodata;
+
+    private bool PuoAccodareSalvataggio() =>
+        !IsNew && _salvatoSuDisco && _snapshot != null && TestCase.Uid != Guid.Empty && _state.CodaModificheLocali != null &&
+        !_state.EViewer && !string.IsNullOrWhiteSpace(_state.Config.OperatoreAttivo) &&
+        _anomalieNuove.Count == 0 && _segnalazioniNuove.Count == 0 && _anomalieDaAggiornare.Count == 0 &&
+        _segnalazioniDaAggiornare.Count == 0 && _anomalieDaEliminare.Count == 0 && _anomalieCollegate.Count == 0 &&
+        !_rimozioniAllegati.HaPendenti;
+
+    private async Task<bool> TentaSalvataggioDifferitoAsync(Exception motivo)
+    {
+        if (motivo is not IOException || !PuoAccodareSalvataggio()) return false;
+        _salvataggioDifferitoInCorso = true;
+        try { await SalvaCommand.ExecuteAsync(null); }
+        finally { _salvataggioDifferitoInCorso = false; }
+        return true;   // l'esito (o gli errori di validazione) li ha gia' impostati il Salva
+    }
+
+    /// <summary>Accoda il Test corrente. Vero solo a scrittura durevole avvenuta: solo allora si puo' dire "salvato in locale".</summary>
+    private bool AccodaTestDifferito()
+    {
+        var loc = LocalizationService.Instance;
+        try
+        {
+            // Catena di editing: un secondo salvataggio nella STESSA sessione contiene il primo e puo' sostituirlo in replay; un Test
+            // riaperto dalla base (nuova istanza dell'editor) parte senza genitore e non sostituisce mai le modifiche precedenti.
+            var ricevuta = _state.CodaModificheLocali!.Enqueue(PendingChangeRequest.ForTest(
+                TestCase, _snapshot!, _state.Config.OperatoreAttivo, _state.TestCases.LocalDeviceId, _ultimaModificaAccodata));
+            _ultimaModificaAccodata = ricevuta.ChangeId;
+            // La coda possiede ora la modifica: la bozza di autosave non deve riproporla come duplicato.
+            try { _state.BozzaAutosave.EliminaModifica(_state.Config.OperatoreAttivo, TestCase.Uid); } catch { }
+            ModificheNonSalvate = false;
+            EsitoSalvataggio = EsitoSalvataggioTest.SalvatoLocalmente;
+            ErroriValidazione = new List<string> { loc.Traduci("SalvaEsitoLocale") };
+            return true;
+        }
+        catch (Exception ex)
+        {
+            CrashLogService.Registra("Coda locale: accodamento Test", ex);
+            EsitoSalvataggio = EsitoSalvataggioTest.NonSalvato;
+            var dettaglio = ex is PendingChangeNotQueueableException ? ex.Message
+                : string.Format(loc.Traduci("SalvaEsitoNonSalvatoCodaNonDisponibile"), ex.Message);
+            ErroriValidazione = new List<string>
+            {
+                ex is PendingChangeNotQueueableException ? dettaglio : string.Format(loc.Traduci("SalvaEsitoNonSalvato"), dettaglio)
+            };
+            return false;
         }
     }
 
@@ -669,11 +777,7 @@ public partial class TestCaseEditorViewModel
     private bool AssicuraIdentitaBozzaSenzaPersistenza()
     {
         if (_salvatoSuDisco) return true;
-        if (TestCase.Componente.Count == 0)
-        {
-            ErroriValidazione = new List<string> { LocalizationService.Instance.Traduci("EcuRichiestaPrima") };
-            return false;
-        }
+        // 7.7.0: nessun requisito componente. Il bucket allegati è per UID e il pacchetto Ticketing omette il componente vuota.
 
         if (string.IsNullOrEmpty(TestCase.Id))
         {

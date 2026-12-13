@@ -38,7 +38,7 @@ public sealed record GraficoSnapshot(string Id, string Titolo, DatiGrafico Dati,
 public static class GraficiDatiService
 {
     public static DatiCopertura Copertura(IReadOnlyList<Requisito> requisiti, IReadOnlyList<TestCase> testCases) =>
-        DatiCopertura.Da(CoverageService.PerRequisito(requisiti, testCases, soloBanco: false, soloVeicolo: false));
+        DatiCopertura.Da(CoverageService.PerRequisito(requisiti, testCases));
 
     public static DatiAndamento Andamento(IReadOnlyList<NonConformita> nonConformita) =>
         new(ReportService.AndamentoNc(nonConformita));

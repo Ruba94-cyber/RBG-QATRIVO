@@ -16,18 +16,25 @@ public static class TestCaseThreeWayMerge
     {
         nameof(TestCase.SchemaVersion), nameof(TestCase.Uid), nameof(TestCase.RevisioneDati),
         nameof(TestCase.UltimaModifica), nameof(TestCase.ModificatoDa), nameof(TestCase.Changelog),
-        TestCaseFingerprint.StampKey, TestCaseForkResolution.StampKey
+        TestCaseFingerprint.StampKey, TestCaseForkResolution.StampKey, RevisioniConcorrenti.StampKey
     };
 
-    public static RisultatoMergeTestCase Prepara(TestCase baseVersion, TestCase miaVersione, TestCase loroVersione)
+    /// <param name="unisciRevisioni">Se entrambe le versioni hanno aggiunto REV le unisce (nessuna scartata) e annota la coppia
+    /// (<see cref="RevisioniConcorrenti"/>). Falso per il merge automatico dei fork, che lascia il caso al Master.</param>
+    public static RisultatoMergeTestCase Prepara(TestCase baseVersion, TestCase miaVersione, TestCase loroVersione,
+        bool unisciRevisioni = false)
     {
         var baseJson = JsonSerializer.SerializeToNode(baseVersion, JsonIo.Options)!.AsObject();
         var mioJson = JsonSerializer.SerializeToNode(miaVersione, JsonIo.Options)!.AsObject();
         var loroJson = JsonSerializer.SerializeToNode(loroVersione, JsonIo.Options)!.AsObject();
         var campi = new List<CampoMergeTestCase>();
+        // "Loro" e' la versione su disco: le sue REV restano dove sono.
+        var coppia = unisciRevisioni
+            ? Unisci(RevisioniConcorrenti.UnisciAggiunte(baseVersion, loroVersione, miaVersione), mioJson, loroJson)
+            : null;
 
         foreach (var nome in baseJson.Select(x => x.Key).Union(mioJson.Select(x => x.Key)).Union(loroJson.Select(x => x.Key))
-                     .Where(x => !CampiTecnici.Contains(x)).OrderBy(x => x, StringComparer.Ordinal))
+                     .Where(x => !CampiTecnici.Contains(x) && !Calcolato(x, coppia)).OrderBy(x => x, StringComparer.Ordinal))
         {
             baseJson.TryGetPropertyValue(nome, out var baseValore);
             mioJson.TryGetPropertyValue(nome, out var mioValore);
@@ -39,7 +46,7 @@ public static class TestCaseThreeWayMerge
             campi.Add(new CampoMergeTestCase(nome, baseValore?.DeepClone(), mioValore?.DeepClone(), loroValore?.DeepClone(), conflitto, sceltaAutomatica));
         }
 
-        return new RisultatoMergeTestCase(loroVersione, campi, miaVersione.Changelog);
+        return new RisultatoMergeTestCase(loroVersione, campi, miaVersione, coppia);
     }
 
     /// <summary>
@@ -47,14 +54,17 @@ public static class TestCaseThreeWayMerge
     /// modificato cosa: ogni differenza reale richiede una decisione del Master. I campi identici sono invece
     /// automatici e non affollano il dialogo.
     /// </summary>
-    public static RisultatoMergeTestCase PreparaFork(TestCase versioneCorrente, TestCase ramoRecovery)
+    public static RisultatoMergeTestCase PreparaFork(TestCase versioneCorrente, TestCase ramoRecovery, bool unisciRevisioni = false)
     {
         var mioJson = JsonSerializer.SerializeToNode(versioneCorrente, JsonIo.Options)!.AsObject();
         var loroJson = JsonSerializer.SerializeToNode(ramoRecovery, JsonIo.Options)!.AsObject();
         var campi = new List<CampoMergeTestCase>();
+        var coppia = unisciRevisioni
+            ? Unisci(RevisioniConcorrenti.UnisciAggiunte(null, versioneCorrente, ramoRecovery), mioJson, loroJson)
+            : null;
 
         foreach (var nome in mioJson.Select(x => x.Key).Union(loroJson.Select(x => x.Key))
-                     .Where(x => !CampiTecnici.Contains(x)).OrderBy(x => x, StringComparer.Ordinal))
+                     .Where(x => !CampiTecnici.Contains(x) && !Calcolato(x, coppia)).OrderBy(x => x, StringComparer.Ordinal))
         {
             mioJson.TryGetPropertyValue(nome, out var mioValore);
             loroJson.TryGetPropertyValue(nome, out var loroValore);
@@ -68,8 +78,21 @@ public static class TestCaseThreeWayMerge
                 differente ? null : SceltaMerge.Mia));
         }
 
-        return new RisultatoMergeTestCase(ramoRecovery, campi, versioneCorrente.Changelog);
+        return new RisultatoMergeTestCase(ramoRecovery, campi, versioneCorrente, coppia);
     }
+
+    private static CoppiaConcorrente? Unisci((List<Esecuzione> Unite, CoppiaConcorrente Coppia)? unione, JsonObject mio, JsonObject loro)
+    {
+        if (unione is not { } u) return null;
+        var json = JsonSerializer.SerializeToNode(u.Unite, JsonIo.Options)!;
+        mio[nameof(TestCase.Esecuzioni)] = json.DeepClone();
+        loro[nameof(TestCase.Esecuzioni)] = json.DeepClone();
+        return u.Coppia;
+    }
+
+    /// <summary>Con le REV unite le proprieta' di sola lettura (numero revisione, stato corrente...) si ricalcolano: non si scelgono.</summary>
+    private static bool Calcolato(string nome, CoppiaConcorrente? coppia) =>
+        coppia != null && typeof(TestCase).GetProperty(nome) is { CanWrite: false };
 }
 
 public enum SceltaMerge { Mia, Loro }
@@ -89,15 +112,18 @@ public sealed record CampoMergeTestCase(string Nome, JsonNode? Base, JsonNode? M
 public sealed class RisultatoMergeTestCase
 {
     private readonly TestCase _loroVersione;
-    private readonly IReadOnlyList<ChangelogEntry> _changelogMio;
+    private readonly TestCase _miaVersione;
+    private readonly CoppiaConcorrente? _coppia;
     public IReadOnlyList<CampoMergeTestCase> Campi { get; }
     public IReadOnlyList<CampoMergeTestCase> Conflitti => Campi.Where(c => c.InConflitto).ToList();
 
-    internal RisultatoMergeTestCase(TestCase loroVersione, IReadOnlyList<CampoMergeTestCase> campi, IReadOnlyList<ChangelogEntry> changelogMio)
+    internal RisultatoMergeTestCase(TestCase loroVersione, IReadOnlyList<CampoMergeTestCase> campi, TestCase miaVersione,
+        CoppiaConcorrente? coppia = null)
     {
         _loroVersione = loroVersione;
         Campi = campi;
-        _changelogMio = changelogMio;
+        _miaVersione = miaVersione;
+        _coppia = coppia;
     }
 
     public TestCase CreaVersioneRisolta(IReadOnlyDictionary<string, SceltaMerge> scelteMaster, string operatore)
@@ -115,7 +141,10 @@ public sealed class RisultatoMergeTestCase
         var risolto = json.Deserialize<TestCase>(JsonIo.Options)!;
         // Il Changelog non è un campo mergeabile (è in CampiTecnici): la versione risolta deve conservare lo storico di
         // ENTRAMBI i rami, altrimenti le voci del ramo "mio" (es. modifiche locali non ancora pubblicate) andrebbero perse.
-        risolto.Changelog = UnisciChangelog(risolto.Changelog, _changelogMio);
+        risolto.Changelog = UnisciChangelog(risolto.Changelog, _miaVersione.Changelog);
+        // Anche le revisioni concorrenti note sono tecniche: unione delle due versioni.
+        var coppie = RevisioniConcorrenti.Leggi(risolto).Concat(RevisioniConcorrenti.Leggi(_miaVersione));
+        RevisioniConcorrenti.Scrivi(risolto, _coppia == null ? coppie : coppie.Append(_coppia));
         foreach (var campo in Campi.Where(c => c.InConflitto || !JsonNode.DeepEquals(c.Base, c.Mia) || !JsonNode.DeepEquals(c.Base, c.Loro)))
         {
             var scelta = campo.InConflitto ? scelteMaster[campo.Nome] : campo.SceltaAutomatica!.Value;

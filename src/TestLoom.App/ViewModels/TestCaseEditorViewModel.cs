@@ -477,47 +477,19 @@ public partial class TestCaseEditorViewModel : ViewModelBase, IDisposable, IScor
     /// vuoto per tutta la creazione del test invece di mostrare "Nuovo test".</summary>
     public string TitoloPagina => string.IsNullOrEmpty(TestCase.Id) ? LocalizationService.Instance.Traduci("NuovoTestTitolo") : TestCase.Id;
 
-    /// <summary>Gli allegati vivono nella cartella condivisa sotto allegati/&lt;componente&gt;/&lt;Id&gt;/, e il
-    /// pacchetto Ticketing ha bisogno dello stesso Id per i nomi file/manifest, quindi entrambi richiedono
-    /// almeno il componente — l'Id, se ancora mancante, viene assegnato e il test salvato in silenzio al primo
-    /// allegato o pacchetto Ticketing (vedi AssicuraTestSalvato), non è più un requisito separato da comunicare
-    /// all'utente (feedback utente 2026-08-19, punti 1 e 2 — prima richiedevano un salvataggio manuale
-    /// esplicito prima).</summary>
-    public bool TestRichiedeEcu => TestCase.Componente.Count == 0;
+    /// <summary>Dalla 7.7.0 (feedback 2026-11-30, sezione C) né gli allegati né "Prepara dati per Ticketing" richiedono
+    /// il componente: gli allegati vivono in allegati/test/&lt;UID&gt; (indipendente da componente/ID) e il nome del pacchetto Ticketing
+    /// omette semplicemente la parte componente quando è vuota (PolarionPackageService.NomeFile/Sanitizza scartano le parti
+    /// vuote). La proprietà resta, sempre false, perché è il punto unico a cui sono legati i controlli della vista.</summary>
+    public bool TestRichiedeEcu => false;
 
-    /// <summary>Spiega nel tooltip perché "Prepara dati per Ticketing" è disabilitato (feedback utente
-    /// 2026-08-19, punto 2 — prima il bottone era semplicemente disabilitato su un test nuovo, senza dire
-    /// perché); null quando il bottone è già abilitato, nessun tooltip da mostrare.</summary>
-    public string? PreparaPolarionTooltip => TestRichiedeEcu ? LocalizationService.Instance.Traduci("EcuRichiestaPrima") : null;
+    /// <summary>Tooltip di "Prepara dati per Ticketing" quando è disabilitato: nessun blocco componente, quindi nessun tooltip.</summary>
+    public string? PreparaPolarionTooltip => null;
 
-    /// <summary>Assegna un Id e salva subito il test se non esiste ancora su disco, così un allegato può
-    /// essere aggiunto fin dal primo momento invece di richiedere un salvataggio manuale prima (feedback
-    /// utente 2026-08-19, punto 1). Idempotente: no-op se il test è già su disco. Ritorna false (e valorizza
-    /// ErroriValidazione) solo se manca il componente, l'unico dato davvero indispensabile per sapere dove salvare.</summary>
-    private bool AssicuraTestSalvato()
-    {
-        if (_salvatoSuDisco) return true;
-        if (TestCase.Componente.Count == 0)
-        {
-            ErroriValidazione = new List<string> { LocalizationService.Instance.Traduci("EcuRichiestaPrima") };
-            return false;
-        }
-        var iniziali = IdGenerator.IniziliDa(_state.Config.OperatoreAttivo);
-        TestCase.Id = IdGenerator.Genera(_state.TestCases.GetAllIds(true), iniziali);
-        TestCase.UltimaModifica = DateTime.Now;
-        TestCase.ModificatoDa = _state.Config.OperatoreAttivo;
-        _state.TestCases.Save(TestCase, isNew: true, null);
-        _salvatoSuDisco = true;
-        // Come per un test esistente aperto in modifica: senza uno snapshot qui, il Salva "vero" successivo
-        // passerebbe revisioneAttesa=null (nessun controllo conflitti) e RegistraChangelog() non avrebbe nulla
-        // da confrontare (esce subito se _snapshot è null).
-        _snapshot = Clona(TestCase);
-        OnPropertyChanged(nameof(MostraNotaPianificazione));
-        OnPropertyChanged(nameof(TitoloPagina));
-        OnPropertyChanged(nameof(TestRichiedeEcu));
-        OnPropertyChanged(nameof(PreparaPolarionTooltip));
-        return true;
-    }
+    // 7.7.0 (review C, M2): rimosso AssicuraTestSalvato, che scriveva su disco un Test nuovo appena l'utente usava
+    // "Prepara dati per Ticketing" o aggiungeva un file: un Test vuoto (senza componente/funzionalità/titolo) restava nella
+    // cartella condivisa anche annullando. Tutti i chiamanti usano ora AssicuraIdentitaBozzaSenzaPersistenza: Id
+    // assegnato in memoria, il Test arriva su disco solo con il Salva esplicito (validazioni comprese).
 
     [ObservableProperty] private bool inModifica;
     [ObservableProperty] private bool salvataggioInCorso;
@@ -1014,6 +986,56 @@ public partial class TestCaseEditorViewModel : ViewModelBase, IDisposable, IScor
     /// volta da zero.</summary>
     private EcuSelection EcuAutoSuNuovaOperazione => new(TestCase.Componente);
 
+    /// <summary>componente del test su cui la funzionalita' vale davvero (associazione del catalogo). Funzionalita' vuota, non a
+    /// catalogo o di ambito Veicolo/UnitLogger: tutti i componenti del test (non dipendono dai componenti).</summary>
+    internal List<string> EcuValidePerFunzionalita(string? funzionalita)
+    {
+        var tutte = TestCase.Componente.Where(e => !string.IsNullOrWhiteSpace(e)).ToList();
+        if (string.IsNullOrWhiteSpace(funzionalita)) return tutte;
+        var f = _tutteLeFunzionalita.FirstOrDefault(x => x.Nome.Equals(funzionalita.Trim(), StringComparison.OrdinalIgnoreCase));
+        if (f == null || f.Ambito != AmbitoFunzionalita.Componente) return tutte;
+        return tutte.Where(f.ValeSuEcu).ToList();
+    }
+
+    private bool EcuHaFunzionalitaDelTest(string componente) =>
+        TestCase.Funzionalita.Count == 0
+        || TestCase.Funzionalita.Any(f => EcuValidePerFunzionalita(f).Contains(componente, StringComparer.OrdinalIgnoreCase));
+
+    /// <summary>componente di una nuova operazione per la funzionalita' data: solo quelle che la hanno. Se nessuna componente del test la ha
+    /// resta l'elenco completo (l'operatore corregge; l'avviso lo segnala e il Report non conta la coppia).</summary>
+    private EcuSelection EcuAutoPerFunzionalita(string? funzionalita)
+    {
+        var valide = EcuValidePerFunzionalita(funzionalita);
+        return valide.Count == 0 ? EcuAutoSuNuovaOperazione : new EcuSelection(valide);
+    }
+
+    /// <summary>Funzionalita' scelta su un'operazione non ancora eseguita: i componenti senza quella funzionalita' escono dall'operazione.
+    /// Le operazioni con esito non si toccano (storico); in ogni caso l'avviso segnala le coppie non valide.</summary>
+    internal void RestringiEcuOperazioneAFunzionalita(Condizione condizione)
+    {
+        if (condizione.Esito != Esito.DaEseguire || condizione.RiguardaDtc || string.IsNullOrWhiteSpace(condizione.Funzionalita)) return;
+        var valide = EcuValidePerFunzionalita(condizione.Funzionalita);
+        var base_ = condizione.Componente.Count == 0 ? TestCase.Componente.ToList() : condizione.Componente.ToList();
+        var restano = base_.Where(e => valide.Contains(e, StringComparer.OrdinalIgnoreCase)).ToList();
+        if (restano.Count > 0 && restano.Count != base_.Count) condizione.Componente = new EcuSelection(restano);
+        AvvisaCoppieEcuFunzionalitaNonValide();
+    }
+
+    /// <summary>Notifica i componenti del test che non hanno una funzionalita' del test: per quelle coppie non si creano operazioni
+    /// e il Report non le conta.</summary>
+    private void AvvisaCoppieEcuFunzionalitaNonValide()
+    {
+        foreach (var funzionalita in TestCase.Funzionalita.Where(f => !string.IsNullOrWhiteSpace(f)).Distinct(StringComparer.OrdinalIgnoreCase))
+        {
+            var valide = EcuValidePerFunzionalita(funzionalita);
+            var mancanti = TestCase.Componente.Where(e => !string.IsNullOrWhiteSpace(e) && !valide.Contains(e, StringComparer.OrdinalIgnoreCase)).ToList();
+            if (mancanti.Count == 0) continue;
+            var messaggio = string.Format(LocalizationService.Instance.Traduci("CoppieEcuFunzionalitaAvvisoFmt"),
+                funzionalita, string.Join(", ", mancanti));
+            if (!Avvisi.Contains(messaggio)) AggiungiAvvisoErrore(messaggio); // niente duplicati a ogni aggiunta di componente/funzionalita'
+        }
+    }
+
     /// <summary>Funzionalità assegnata automaticamente a una nuova operazione quando il test ne collega una
     /// sola — nessuna scelta possibile né necessaria; vuota con 0 o 2+ Funzionalità, dove l'operatore deve
     /// scegliere esplicitamente (feedback utente 2026-08-24, terza revisione).</summary>
@@ -1347,7 +1369,7 @@ public partial class TestCaseEditorViewModel : ViewModelBase, IDisposable, IScor
         var tipo = TipoDiStrumento(nome);
         var nuove = new List<Condizione>();
         foreach (var f in OperazioniStrumentoRegole.FunzionalitaMancanti(tipo, nome, RevisioneCorrente.Condizioni, TestCase.Funzionalita))
-            nuove.Add(new Condizione { Esito = Esito.DaEseguire, Strumento = nome, Funzionalita = f, Componente = EcuAutoSuNuovaOperazione });
+            nuove.Add(new Condizione { Esito = Esito.DaEseguire, Strumento = nome, Funzionalita = f, Componente = EcuAutoPerFunzionalita(f) });
         foreach (var d in OperazioniStrumentoRegole.CoppieDtcMancanti(tipo, nome, RevisioneCorrente.Condizioni))
             nuove.Add(new Condizione
             {
@@ -1866,8 +1888,9 @@ public partial class TestCaseEditorViewModel : ViewModelBase, IDisposable, IScor
 
     /// <summary>Comando "Aggiungi guasto": dall'elenco (requisito di provenienza) oppure manuale (codice digitato).</summary>
     [RelayCommand]
-    private void AggiungiDtc()
+    private async Task AggiungiDtc()
     {
+        if (await DtcManualeGuidatoAnnullatoAsync()) return; // creazione guidata (feedback 2026-11-30, B2)
         var chiave = DtcInsScelto is { } s
             ? AggiungiDtcInjection(s.Componente, s.Codice, s.RequisitoId, s.Veicolo ?? DtcInsVeicolo)
             : AggiungiDtcInjection(DtcInsEcu, DtcInsCodiceManuale, RequisitoDaEtichetta(DtcInsRequisitoSel), DtcInsVeicolo);
@@ -2458,6 +2481,21 @@ public partial class TestCaseEditorViewModel : ViewModelBase, IDisposable, IScor
     /// lasciargli solo un messaggio di testo generico da interpretare.</summary>
     public List<CampoMancante> CampiObbligatoriMancanti { get; private set; } = new();
 
+    /// <summary>Bug utente 2026-11-27: il componente sul Test è facoltativa (vedi TestSenzaEcuTests) e una funzionalità di ambito
+    /// UnitLogger/Veicolo non ha componente per definizione, quindi l'obbligo componente del template non si applica se TUTTE le funzionalità
+    /// del test sono note nel catalogo e di ambito diverso da Componente. Una funzionalità sconosciuta o di ambito Componente mantiene
+    /// l'obbligo (scelta conservativa). Non cambia dove il test viene salvato.</summary>
+    private bool EcuNonRichiestaDalleFunzionalita => !TestCase.Funzionalita.Any(FunzionalitaDiAmbitoEcu);
+
+    /// <summary>Feedback 2026-12: il componente e' richiesta espressamente solo se il test ha almeno una funzionalita' di ambito componente
+    /// (anche senza funzionalita' non e' richiesta). Una funzionalita' sconosciuta al catalogo, o omonima di una di ambito Componente
+    /// (anche archiviata), conta come componente: scelta conservativa.</summary>
+    private bool FunzionalitaDiAmbitoEcu(string nome)
+    {
+        var omonime = _tutteLeFunzionalita.Where(f => string.Equals(f.Nome, nome, StringComparison.OrdinalIgnoreCase)).ToList();
+        return omonime.Count == 0 || omonime.Any(f => f.Ambito == AmbitoFunzionalita.Componente);
+    }
+
     /// <summary>Con strumento UnitLogger, almeno un componente e almeno un Veicolo selezionati la Funzionalita diventa obbligatoria
     /// (richiesta utente 2026-11): ma e' una obbligatorieta' "morbida", al Salva un pop-up permette di proseguire
     /// comunque senza (vedi SalvaCoreAsync). Nessun effetto se uno dei tre manca o se il Test e' solo guasto/Guasto Injection.</summary>
@@ -2490,6 +2528,7 @@ public partial class TestCaseEditorViewModel : ViewModelBase, IDisposable, IScor
             var chiave = campo.CampoSistemaChiave!;
             if (campo.StatiObbligatorio.Count > 0 && !campo.StatiObbligatorio.Contains(TestCase.StatoLavoro)) continue;
             if (!MostraCampo(chiave)) continue;
+            if (chiave == CampiSistema.Componente && EcuNonRichiestaDalleFunzionalita) continue;
             if (ValoreCampoSistemaVuoto(chiave))
             {
                 var etichetta = string.IsNullOrWhiteSpace(campo.Nome) ? CampiSistema.LabelDefault(chiave) : campo.Nome;
@@ -2513,6 +2552,7 @@ public partial class TestCaseEditorViewModel : ViewModelBase, IDisposable, IScor
     /// Pubblico: la view lo lega direttamente per mostrare/nascondere l'asterisco accanto all'etichetta.</summary>
     public bool CampoObbligatorio(string chiave)
     {
+        if (chiave == CampiSistema.Componente && EcuNonRichiestaDalleFunzionalita) return false;
         if (chiave == CampiSistema.Funzionalita && SoloStrumentiSupporto) return true;
         if (chiave == CampiSistema.Funzionalita && FunzionalitaObbligatoriaConUdtEcuVeicolo) return true;
         // 6.5.0 punto 7: template "Funzionalita non obbligatoria" -> mai obbligatoria.
@@ -2581,6 +2621,14 @@ public partial class TestCaseEditorViewModel : ViewModelBase, IDisposable, IScor
         CampiSistema.AssegnatoDa => string.IsNullOrWhiteSpace(TestCase.CreatoDa),
         _ => false,
     };
+
+    /// <summary>Vero se il campo di sistema (tra quelli con un valore verificabile) è ora compilato: usato dalla view per
+    /// spegnere l'evidenziazione "campo mancante" appena l'utente lo compila. Chiavi non verificabili: false.</summary>
+    public bool CampoSistemaCompilato(string chiave) => chiave is CampiSistema.Componente or CampiSistema.Veicolo or CampiSistema.Funzionalita
+        or CampiSistema.DescrizioneBreve or CampiSistema.Descrizione or CampiSistema.DescrizioneProblema or CampiSistema.Matricola
+        or CampiSistema.BaselineSw or CampiSistema.BaselineHw or CampiSistema.StrumentiUsati or CampiSistema.Scadenza
+        or CampiSistema.Assegnatario
+        && !ValoreCampoSistemaVuoto(chiave);
 
     private void NotificaVisibilitaCampiTemplate()
     {
@@ -2882,6 +2930,7 @@ public partial class TestCaseEditorViewModel : ViewModelBase, IDisposable, IScor
 
         TestCase.UltimaModifica = DateTime.Now;
         TestCase.ModificatoDa = _state.Config.OperatoreAttivo;
+        TicketOperazioni.PulisciOrfani(TestCase);
         _state.TestCases.Save(TestCase, !_salvatoSuDisco, _salvatoSuDisco ? _snapshot?.RevisioneDati : null);
         _salvatoSuDisco = true;
         // Il repository puo' aver esteso la storia (TestRevisionSafety: modifica tecnica in-place -> nuova REV):
@@ -2994,6 +3043,7 @@ public partial class TestCaseEditorViewModel : ViewModelBase, IDisposable, IScor
         CopiaCampiDallaPrecedenteOperazioneCommand.NotifyCanExecuteChanged(); // la prima operazione non ha precedenti
         RicostruisciDtcInseriti();
         SincronizzaEsitoCondizioni();
+        AggiornaOperazioniTicket();
     }
 
     [ObservableProperty] private string? suggerimentoCronologiaTesto;
@@ -3486,7 +3536,7 @@ public partial class TestCaseEditorViewModel : ViewModelBase, IDisposable, IScor
         var nuove = parsed.Operations.Select(row => new Condizione
         {
             Esito = Esito.DaEseguire,
-            Componente = EcuAutoSuNuovaOperazione,
+            Componente = EcuAutoPerFunzionalita(row.Function),
             Funzionalita = row.Function,
             Nota = row.Note
         }).ToList();
@@ -3513,7 +3563,7 @@ public partial class TestCaseEditorViewModel : ViewModelBase, IDisposable, IScor
         // "Nuova operazione" e intenzionalmente indipendente: non copia l'operazione precedente e non puo
         // risolverla. Per riprovare la stessa operazione si usa il comando dedicato Ripeti, che registra la
         // radice della catena e permette al calcolo di considerare soltanto l'ultimo tentativo.
-        var nuovaCondizione = new Condizione { Esito = Esito.DaEseguire, Componente = EcuAutoSuNuovaOperazione, Funzionalita = FunzionalitaAutoSeSingola };
+        var nuovaCondizione = new Condizione { Esito = Esito.DaEseguire, Componente = EcuAutoPerFunzionalita(FunzionalitaAutoSeSingola), Funzionalita = FunzionalitaAutoSeSingola };
         RevisioneCorrente.Condizioni.Add(nuovaCondizione);
         AvviaCopiaDurataOperazione(nuovaCondizione);
         AggiornaCampiVisualCondizione(nuovaCondizione);
@@ -3694,7 +3744,7 @@ public partial class TestCaseEditorViewModel : ViewModelBase, IDisposable, IScor
         var destinazione = vuota;
         if (destinazione == null)
         {
-            destinazione = new Condizione { Esito = Esito.DaEseguire, Componente = EcuAutoSuNuovaOperazione, Funzionalita = FunzionalitaAutoSeSingola };
+            destinazione = new Condizione { Esito = Esito.DaEseguire, Componente = EcuAutoPerFunzionalita(FunzionalitaAutoSeSingola), Funzionalita = FunzionalitaAutoSeSingola };
             RevisioneCorrente.Condizioni.Add(destinazione);
         }
         var durataPropria = destinazione.DurataMinuti;
@@ -4374,27 +4424,39 @@ public partial class TestCaseEditorViewModel : ViewModelBase, IDisposable, IScor
         ModificheNonSalvate = true;
     }
 
+    /// <summary>Il selettore Veicolo serve SOLO ad aggiungere (feedback utente 2026-11-27, punto 5): ogni valore scelto
+    /// entra in TestCase.Veicoli e il selettore torna subito vuoto. Prima faceva anche da "veicolo principale" (se svuotato
+    /// si reimpostava su TestCase.Veicolo), e dopo gamma + rimozioni mostrava/riportava un veicolo gia' rimosso. Valori
+    /// vuoti (write-back transitori della ComboBox, refresh dei cataloghi) non sono mai un dato: il principale e il
+    /// contesto si leggono dai chip.</summary>
     partial void OnVeicoloSelezionatoChanged(string value)
     {
+        if (value == null) veicoloSelezionato = ""; // write-back null della ComboBox: il selettore vuoto e' sempre ""
         if (_riallineamentoListeMaster) return;
-        if (string.IsNullOrWhiteSpace(value))
+        if (string.IsNullOrWhiteSpace(value)) return;
+        var nome = value.Trim();
+        if (!TestCase.Veicoli.Contains(nome, StringComparer.OrdinalIgnoreCase))
         {
-            if (!string.IsNullOrWhiteSpace(TestCase.Veicolo)) SetProperty(ref veicoloSelezionato, TestCase.Veicolo, nameof(VeicoloSelezionato));
-            OnPropertyChanged(nameof(EcuDisponibili));
-            OnPropertyChanged(nameof(FunzionalitaDisponibili));
-            return;
-        }
-        if (!TestCase.Veicoli.Contains(value, StringComparer.OrdinalIgnoreCase))
-        {
-            TestCase.Veicoli.Add(value);
-            VeicoliSelezionatiVisual.Add(value);
+            TestCase.Veicoli.Add(nome);
+            VeicoliSelezionatiVisual.Add(nome);
         }
         TestCase.NormalizzaVeicoli();
-        if (string.IsNullOrWhiteSpace(TestCase.ContestoPredefinito.Veicolo)) TestCase.ContestoPredefinito.Veicolo = value;
+        AllineaContestoVeicolo();
+        SetProperty(ref veicoloSelezionato, "", nameof(VeicoloSelezionato));
         OnPropertyChanged(nameof(EcuDisponibili));
         OnPropertyChanged(nameof(FunzionalitaDisponibili));
         ValutaFuoriCategoria();
         ModificheNonSalvate = true;
+    }
+
+    /// <summary>ContestoPredefinito.Veicolo resta un veicolo del test: se vuoto o non piu' in elenco (rimosso) segue il
+    /// principale (TestCase.Veicolo, primo dell'elenco; vuoto quando non resta nessun veicolo).</summary>
+    private void AllineaContestoVeicolo()
+    {
+        TestCase.ContestoPredefinito ??= new ContestoProva();
+        var contesto = TestCase.ContestoPredefinito.Veicolo;
+        if (string.IsNullOrWhiteSpace(contesto) || !TestCase.Veicoli.Contains(contesto, StringComparer.OrdinalIgnoreCase))
+            TestCase.ContestoPredefinito.Veicolo = TestCase.Veicolo;
     }
 
     partial void OnAssegnatarioSelezionatoChanged(string? value)
@@ -4528,7 +4590,7 @@ public partial class TestCaseEditorViewModel : ViewModelBase, IDisposable, IScor
 
         templateSelezionato = TemplateCorrente;
         statoLavoroSelezionato = TestCase.StatoLavoro;
-        veicoloSelezionato = TestCase.Veicolo;
+        veicoloSelezionato = ""; // selettore solo per aggiungere: il principale si vede nei chip
         assegnatarioSelezionato = TestCase.Assegnatario;
         severitaSelezionata = TestCase.Severita;
         prioritaSelezionata = TestCase.Priorita;
@@ -4550,6 +4612,7 @@ public partial class TestCaseEditorViewModel : ViewModelBase, IDisposable, IScor
         foreach (var c in TestCase.TestCorrelati) TestCorrelatiVisual.Add(c);
         foreach (var kv in TestCase.CampiCustom) CampiCustomVisual.Add(new CampoCustomRiga { Chiave = kv.Key, Valore = kv.Value });
         foreach (var t in TestCase.TicketCollegati) TicketCollegatiVisual.Add(t);
+        AggiornaOperazioniTicket();
 
         // templateSelezionato è assegnato direttamente al campo backing qui sopra (non passa per la property
         // pubblica), quindi il partial OnTemplateSelezionatoChanged non scatta: senza questa chiamata esplicita
@@ -4683,7 +4746,7 @@ public partial class TestCaseEditorViewModel : ViewModelBase, IDisposable, IScor
             // i backing field evita di marcare il test come modificato e impedisce ai valori transitori emessi
             // dalla UI durante il refresh di diventare dati reali.
             TemplateSelezionato = TemplateCorrente;
-            VeicoloSelezionato = TestCase.Veicolo;
+            VeicoloSelezionato = ""; // selettore solo per aggiungere: resta vuoto anche dopo il refresh
             AssegnatarioSelezionato = TestCase.Assegnatario;
             // Riallinea la ComboBox Operatore (il cui writeback e' stato ignorato) al valore persistente.
             OnPropertyChanged(nameof(RevisioneCorrenteOperatore));
@@ -5857,10 +5920,11 @@ public partial class TestCaseEditorViewModel : ViewModelBase, IDisposable, IScor
     /// slave può solo compilare e creare nuovi test"), ora richiede PuoGestireStrumenti come il resto della
     /// gestione strumenti da dentro un test.</summary>
     [RelayCommand]
-    private void AggiungiStrumentoRapido()
+    private async Task AggiungiStrumentoRapido()
     {
         if (!PuoGestireStrumenti || string.IsNullOrWhiteSpace(NuovoStrumentoNome) || !_state.CartellaValida) return;
         var nome = NuovoStrumentoNome.Trim();
+        if (await CreazioneGuidataGestitaAsync(TipoVoceCatalogo.Strumento, nome)) return;
         var repo = _state.Master.Strumenti;
         var lista = repo.Load();
         if (!lista.Any(s => s.Nome.Equals(nome, StringComparison.OrdinalIgnoreCase)))
@@ -5881,10 +5945,11 @@ public partial class TestCaseEditorViewModel : ViewModelBase, IDisposable, IScor
     /// stesso comando già usato dal picker ScegliEcu) la aggiunge alla selezione del test corrente.
     /// Associa automaticamente i veicoli attualmente selezionati nel test corrente alla nuova componente.</summary>
     [RelayCommand]
-    private void AggiungiEcuRapido()
+    private async Task AggiungiEcuRapido()
     {
         if (!PuoAggiungereCampiSistemaRapidi || string.IsNullOrWhiteSpace(NuovoEcuNome) || !_state.CartellaValida) return;
         var nome = NuovoEcuNome.Trim();
+        if (await CreazioneGuidataGestitaAsync(TipoVoceCatalogo.Componente, nome)) return;
         var repo = _state.Master.Componente;
         var lista = repo.Load();
         var esistente = lista.FirstOrDefault(e => e.Nome.Equals(nome, StringComparison.OrdinalIgnoreCase));
@@ -5926,10 +5991,11 @@ public partial class TestCaseEditorViewModel : ViewModelBase, IDisposable, IScor
     /// (scelta conservativa: il ripristino e' una decisione del Master): si mostra solo un avviso.
     /// NuovaFunzionalita assegnata DOPO OnDatiRicaricati (fuori dal guard _riallineamentoListeMaster).</summary>
     [RelayCommand]
-    private void AggiungiFunzionalitaRapida()
+    private async Task AggiungiFunzionalitaRapida()
     {
         if (!PuoAggiungereCampiSistemaRapidi || string.IsNullOrWhiteSpace(NuovaFunzionalitaCatalogoNome) || !_state.CartellaValida) return;
         var nome = NuovaFunzionalitaCatalogoNome.Trim();
+        if (await CreazioneGuidataGestitaAsync(TipoVoceCatalogo.Funzionalita, nome)) return;
         AvvisoFunzionalitaRapida = null;
         var repo = _state.Master.Funzionalita;
         var lista = repo.Load();
@@ -5984,10 +6050,11 @@ public partial class TestCaseEditorViewModel : ViewModelBase, IDisposable, IScor
     /// _riallineamentoListeMaster): l'assegnazione qui fuori dal guard passa dal normale
     /// OnVeicoloSelezionatoChanged, che aggiunge davvero il nuovo veicolo a TestCase.Veicoli.</summary>
     [RelayCommand]
-    private void AggiungiVeicoloRapido()
+    private async Task AggiungiVeicoloRapido()
     {
         if (!PuoAggiungereCampiSistemaRapidi || string.IsNullOrWhiteSpace(NuovoVeicoloNome) || !_state.CartellaValida) return;
         var nome = NuovoVeicoloNome.Trim();
+        if (await CreazioneGuidataGestitaAsync(TipoVoceCatalogo.Veicolo, nome)) return;
         var repo = _state.Master.Veicoli;
         var lista = repo.Load();
         var esistente = lista.FirstOrDefault(v => v.Nome.Equals(nome, StringComparison.OrdinalIgnoreCase));
@@ -6773,10 +6840,16 @@ public partial class TestCaseEditorViewModel : ViewModelBase, IDisposable, IScor
     private void RimuoviVeicolo(string? nome)
     {
         if (string.IsNullOrWhiteSpace(nome)) return;
+        TestCase.NormalizzaVeicoli(); // un test legacy con il solo Veicolo diventa prima una lista esplicita
         TestCase.Veicoli.RemoveAll(v => v.Equals(nome, StringComparison.OrdinalIgnoreCase));
-        VeicoliSelezionatiVisual.Remove(nome);
+        foreach (var visuale in VeicoliSelezionatiVisual.Where(v => v.Equals(nome, StringComparison.OrdinalIgnoreCase)).ToList())
+            VeicoliSelezionatiVisual.Remove(visuale);
+        // Rimosso l'ultimo veicolo: NormalizzaVeicoli riaggiungerebbe il vecchio TestCase.Veicolo come se fosse un test
+        // legacy (causa del bug "Defensive resta", feedback 2026-11-27 punto 5) — il principale va svuotato prima.
+        if (TestCase.Veicoli.Count == 0) TestCase.Veicolo = "";
         TestCase.NormalizzaVeicoli();
-        VeicoloSelezionato = "";
+        AllineaContestoVeicolo();
+        SetProperty(ref veicoloSelezionato, "", nameof(VeicoloSelezionato));
         OnPropertyChanged(nameof(EcuDisponibili));
         OnPropertyChanged(nameof(FunzionalitaDisponibili));
         ValutaFuoriCategoria();
@@ -6794,6 +6867,7 @@ public partial class TestCaseEditorViewModel : ViewModelBase, IDisposable, IScor
                 VeicoliSelezionatiVisual.Add(v.Nome);
             }
         TestCase.NormalizzaVeicoli();
+        AllineaContestoVeicolo();
         OnPropertyChanged(nameof(EcuDisponibili));
         OnPropertyChanged(nameof(FunzionalitaDisponibili));
         ValutaFuoriCategoria();
@@ -6958,8 +7032,10 @@ public partial class TestCaseEditorViewModel : ViewModelBase, IDisposable, IScor
         AllineaOperazioniDopoFunzionalitaAggiunta();
         NuovaFunzionalita = "";
         ModificheNonSalvate = true;
+        OnPropertyChanged(nameof(EcuObbligatorio));
         ValutaCandidati();
         AggiornaSuggerimentoCronologia();
+        AvvisaCoppieEcuFunzionalitaNonValide();
     }
     [RelayCommand]
     private async Task RimuoviFunzionalita(string? nome)
@@ -6972,6 +7048,7 @@ public partial class TestCaseEditorViewModel : ViewModelBase, IDisposable, IScor
         FunzionalitaVisual.Remove(nome);
         OnPropertyChanged(nameof(FunzionalitaOperazioniDisponibili));
         RimuoviOperazioniStrumentoDiFunzionalita(nome);
+        OnPropertyChanged(nameof(EcuObbligatorio));
         if (RevisioneCorrente != null)   // le operazioni di proprieta di uno strumento (rimaste perche con esito) conservano la loro funzionalita
             foreach (var condizione in RevisioneCorrente.Condizioni.Where(c => string.IsNullOrWhiteSpace(c.Strumento) && c.Funzionalita.Equals(nome, StringComparison.OrdinalIgnoreCase)))
                 condizione.Funzionalita = FunzionalitaAutoSeSingola;
@@ -7021,6 +7098,7 @@ public partial class TestCaseEditorViewModel : ViewModelBase, IDisposable, IScor
         EcuVisual.Add(valore.Trim());
         if (string.IsNullOrWhiteSpace(TestCase.ContestoPredefinito.Componente)) TestCase.ContestoPredefinito.Componente = valore.Trim();
         RiallineaEcuOperazioniDopoCambioElenco(vecchioElenco);
+        AvvisaCoppieEcuFunzionalitaNonValide();
         ValutaCandidati();
         ModificheNonSalvate = true;
         OnPropertyChanged(nameof(TestRichiedeEcu));
@@ -7064,7 +7142,7 @@ public partial class TestCaseEditorViewModel : ViewModelBase, IDisposable, IScor
         {
             var seguivaDefault = condizione.Componente.Count == 0
                 || (condizione.Componente.Count == vecchioElenco.Count && condizione.Componente.All(e => vecchioElenco.Contains(e, StringComparison.OrdinalIgnoreCase)));
-            if (seguivaDefault) condizione.Componente = EcuAutoSuNuovaOperazione;
+            if (seguivaDefault) condizione.Componente = condizione.Esito == Esito.DaEseguire ? EcuAutoPerFunzionalita(condizione.Funzionalita) : EcuAutoSuNuovaOperazione;
         }
     }
 
@@ -7273,10 +7351,53 @@ public partial class TestCaseEditorViewModel : ViewModelBase, IDisposable, IScor
         };
         TestCase.TicketCollegati.Add(ticket);
         TicketCollegatiVisual.Add(ticket);
+        AggiornaOperazioniTicket();
         DiagnosticTraceService.Registra("Test.TICKET.Reference", "added test=" + TestCase.Id +
             " ticket=" + riferimento);
         NuovoTicketRiferimento = "";
         NuovoTicketUrl = "";
+        ModificheNonSalvate = true;
+    }
+
+    /// <summary>Ricalcola per ogni ticket le operazioni collegate (orfani esclusi) e quelle ancora collegabili, dalle
+    /// revisioni dell'editor (Esecuzioni, fonte di verita' fino al Salva). Le voci sono proprieta' non osservabili del
+    /// ticket: la collezione viene ripopolata con gli stessi oggetti perche' la riga si ridisegni.</summary>
+    private void AggiornaOperazioniTicket()
+    {
+        if (TicketCollegatiVisual.Count == 0) return;
+        var operazioni = TicketOperazioni.OperazioniLogiche(Esecuzioni);
+        var ticket = TicketCollegatiVisual.ToList();
+        foreach (var t in ticket)
+        {
+            t.OperazioniVisualizzate = TicketOperazioni.Collegate(t, operazioni);
+            var collegate = new HashSet<Guid>(t.OperazioniUidEffettive);
+            t.OperazioniCollegabili = operazioni.Where(o => !collegate.Contains(o.Identita))
+                .Select(o => new OperazioneTicketVoce { Identita = o.Identita, Etichetta = o.Etichetta, Ticket = t }).ToList();
+        }
+        TicketCollegatiVisual.Clear();
+        foreach (var t in ticket) TicketCollegatiVisual.Add(t);
+    }
+
+    /// <summary>Collega il ticket della voce all'operazione logica della voce (feedback 2026-11-27, punto 3b): vale per
+    /// tutti i tentativi della stessa operazione. Solo in modifica.</summary>
+    [RelayCommand]
+    private void CollegaOperazioneTicket(OperazioneTicketVoce? voce)
+    {
+        if (!InModifica || voce?.Ticket is not { } ticket || !TestCase.TicketCollegati.Contains(ticket)) return;
+        ticket.OperazioniUid ??= new List<Guid>();
+        if (ticket.OperazioniUid.Contains(voce.Identita)) return;
+        ticket.OperazioniUid.Add(voce.Identita);
+        AggiornaOperazioniTicket();
+        ModificheNonSalvate = true;
+    }
+
+    [RelayCommand]
+    private void ScollegaOperazioneTicket(OperazioneTicketVoce? voce)
+    {
+        if (!InModifica || voce?.Ticket?.OperazioniUid is not { } operazioni) return;
+        if (!operazioni.Remove(voce.Identita)) return;
+        if (operazioni.Count == 0) voce.Ticket.OperazioniUid = null;
+        AggiornaOperazioniTicket();
         ModificheNonSalvate = true;
     }
 
@@ -7350,15 +7471,15 @@ public partial class TestCaseEditorViewModel : ViewModelBase, IDisposable, IScor
     /// all'apertura di una Claim, e aggiunge subito un riferimento in Ticket collegati col riferimento reale
     /// da compilare appena la claim esiste (formato tipico TICKET-xxxxx). Disponibile su qualunque test già
     /// salvato, non solo in modifica (Addendum §3, feedback QA: prima richiedeva di entrare in modifica senza
-    /// motivo, dato che non tocca il test). Su un test ancora nuovo, salva subito in automatico appena il componente è
-    /// nota (AssicuraTestSalvato, stesso principio degli allegati) invece di richiedere un salvataggio manuale
-    /// esplicito prima (feedback utente 2026-08-19, punto 2). Sezioni e cartella di destinazione li sceglie
+    /// motivo, dato che non tocca il test). Su un test ancora nuovo assegna solo l'Id in memoria
+    /// (AssicuraIdentitaBozzaSenzaPersistenza): il Test non viene scritto su disco prima del Salva (7.7.0). Sezioni e cartella di destinazione li sceglie
     /// l'utente nei dialoghi di code-behind (OnCreaTicket): null qui significa "annullato".</summary>
     [RelayCommand]
     private void CreaTicket(RichiestaPacchettoPolarion? richiesta)
     {
         if (!_state.CartellaValida || richiesta == null || string.IsNullOrWhiteSpace(richiesta.Cartella)) return;
-        if (!AssicuraTestSalvato()) return;
+        // Il pacchetto si genera dalla fotografia in memoria: nessun bisogno di scrivere il Test su disco.
+        if (!AssicuraIdentitaBozzaSenzaPersistenza()) return;
         string percorso;
         try
         {
@@ -7452,6 +7573,9 @@ public partial class TestCaseEditorViewModel : ViewModelBase, IDisposable, IScor
             AggiornaCampiVisualCondizione(c);
             AvviaCopiaDurataOperazione(c);
         }
+        // Le nuove operazioni sono indipendenti (OperazioneOrigineUid invariato): i ticket seguono per posizione (feedback 2026-11-30, B1).
+        if (precedente != null) TicketOperazioni.SeguiNuovaIterazione(TestCase.TicketCollegati, precedente.Condizioni, Esecuzioni[^1].Condizioni);
+        AggiornaOperazioniTicket(); // anche senza collegamenti: le nuove operazioni diventano collegabili nel selettore
         AssegnatarioSelezionato = _state.Config.OperatoreAttivo; // chi crea la nuova iterazione ne diventa il responsabile corrente (Addendum §18)
         OnPropertyChanged(nameof(RevisioneCorrenteOperatore));
         ModificheNonSalvate = true;
@@ -7460,24 +7584,10 @@ public partial class TestCaseEditorViewModel : ViewModelBase, IDisposable, IScor
 
     // ----- Allegati (Addendum §17.0) -----
 
+    /// <summary>Stesso percorso unico di AggiungiAllegatoSicuro: Id in memoria, nessun Test scritto su disco prima del
+    /// Salva e allegato tracciato come "della sessione" (ripulito se la bozza viene scartata).</summary>
     [RelayCommand]
-    private async Task AggiungiAllegato(string? percorsoFile)
-    {
-        if (string.IsNullOrEmpty(percorsoFile) || !_state.CartellaValida) return;
-        if (!AssicuraTestSalvato()) return;
-        try
-        {
-            var allegato = await AttachmentService.SalvaAsync(_state.Paths, TestCase, percorsoFile, _state.Config.OperatoreAttivo);
-            TestCase.Allegati.Add(allegato);
-            AllegatiVisual.Add(allegato);
-            if (allegato.DimensioneByte > AttachmentService.SogliaAvvisoByte)
-                Avvisi = Avvisi.Append(string.Format(LocalizationService.Instance.Traduci("AllegatoGrandeFmt"), allegato.NomeFile, allegato.DimensioneByte / 1024 / 1024)).ToList();
-        }
-        catch (Exception ex)
-        {
-            ErroriValidazione = new List<string> { ex.Message };
-        }
-    }
+    private Task AggiungiAllegato(string? percorsoFile) => AggiungiAllegatoSicuroCore(percorsoFile);
 
     [RelayCommand]
     private void RimuoviAllegato(Allegato? allegato)
@@ -7507,22 +7617,8 @@ public partial class TestCaseEditorViewModel : ViewModelBase, IDisposable, IScor
 
     /// <summary>Chiamato dal code-behind dopo il picker nativo (stesso schema di OnSceglieFileAllegato):
     /// non è un [RelayCommand] perché il code-behind lo invoca direttamente con due argomenti già pronti.</summary>
-    public async Task CollegaFileCampoStrumento(CampoStrumentoValore? campo, string? percorsoFile)
-    {
-        if (campo == null || string.IsNullOrEmpty(percorsoFile) || !_state.CartellaValida) return;
-        if (!AssicuraTestSalvato()) return;
-        try
-        {
-            var allegato = await AttachmentService.SalvaAsync(_state.Paths, TestCase, percorsoFile, _state.Config.OperatoreAttivo);
-            TestCase.Allegati.Add(allegato);
-            AllegatiVisual.Add(allegato);
-            campo.Valore = allegato.NomeFile;
-        }
-        catch (Exception ex)
-        {
-            ErroriValidazione = new List<string> { ex.Message };
-        }
-    }
+    public Task CollegaFileCampoStrumento(CampoStrumentoValore? campo, string? percorsoFile) =>
+        CollegaFileCampoStrumentoSicuro(campo, percorsoFile);
 
     [RelayCommand]
     private void ApriFileCampoStrumento(CampoStrumentoValore? campo)
@@ -7530,6 +7626,17 @@ public partial class TestCaseEditorViewModel : ViewModelBase, IDisposable, IScor
         if (campo?.Valore == null) return;
         var allegato = TestCase.Allegati.FirstOrDefault(a => a.NomeFile == campo.Valore);
         if (allegato != null) ApriAllegato(allegato);
+    }
+
+    /// <summary>Svuota un campo Lista (feedback utente 2026-11-27: "se seleziono ... Panasonic FG-Z3 da un elenco non mi e' piu'
+    /// possibile toglierlo"). Il valore torna assente (chiave rimossa, stessa convenzione di un campo mai compilato), quindi
+    /// changelog e validazione di obbligatorieta' al salvataggio restano quelli di una normale modifica. Solo in modifica.</summary>
+    [RelayCommand]
+    private void SvuotaCampoLista(CampoStrumentoValore? campo)
+    {
+        if (campo == null || !InModifica || !campo.Modificabile || !campo.HaValore) return;
+        campo.Valore = null;
+        ModificheNonSalvate = true;
     }
 
     [RelayCommand]
@@ -7682,7 +7789,9 @@ public partial class TestCaseEditorViewModel : ViewModelBase, IDisposable, IScor
         if (RevisioneCorrente != null && TestCase.Componente.Count > 0 && !(SoloOperazioniDtc && !IsNew))
         {
             var ecuCoperte = RevisioneCorrente.CondizioniEffettive.SelectMany(c => c.Componente).ToHashSet(StringComparer.OrdinalIgnoreCase);
-            var ecuNonCoperte = TestCase.Componente.Where(e => !ecuCoperte.Contains(e)).ToList();
+            // Un componente che non ha nessuna delle funzionalita' del test non puo' avere operazioni (coppia non valida): non blocca il
+            // salvataggio, e' gia' segnalata dall'avviso (AvvisaCoppieEcuFunzionalitaNonValide) e il Report non la conta.
+            var ecuNonCoperte = TestCase.Componente.Where(e => !ecuCoperte.Contains(e) && EcuHaFunzionalitaDelTest(e)).ToList();
             if (ecuNonCoperte.Count > 0)
                 errori.Add(string.Format(loc.Traduci("ValEcuSenzaOperazioneFmt"), string.Join(", ", ecuNonCoperte)));
         }
@@ -7799,7 +7908,7 @@ public partial class TestCaseEditorViewModel : ViewModelBase, IDisposable, IScor
         // questo punto del metodo.
         await AggiornaAvvisoAltraPostazioneAsync();
         if (_disposto || _annullamentoInCorso || (modificaAttivaAlSalvataggio && !InModifica)) return;
-        if (!PuoModificare)
+        if (!PuoModificare && !_salvataggioDifferitoInCorso)
         {
             ErroriValidazione = new List<string> { MotivoSalvataggioNonConsentito(loc) };
             return;
@@ -7817,7 +7926,7 @@ public partial class TestCaseEditorViewModel : ViewModelBase, IDisposable, IScor
         // La finestra può essere stata chiusa mentre era aperta la conferma modale: in quel caso Dispose ha
         // trasferito il rilascio del lease al coordinatore e il comando non deve più committare la bozza.
         if (_disposto || _annullamentoInCorso || (modificaAttivaAlSalvataggio && !InModifica)) return;
-        if (!PuoModificare)
+        if (!PuoModificare && !_salvataggioDifferitoInCorso)
         {
             ErroriValidazione = new List<string> { MotivoSalvataggioNonConsentito(loc) };
             return;
@@ -7917,14 +8026,23 @@ public partial class TestCaseEditorViewModel : ViewModelBase, IDisposable, IScor
             OnPropertyChanged(nameof(PreparaPolarionTooltip));
         }
 
+        // Riferimenti ticket -> operazioni non piu' esistenti (operazione eliminata): ripuliti qui, a revisioni definitive.
+        if (TicketOperazioni.PulisciOrfani(TestCase) > 0) AggiornaOperazioniTicket();
         RegistraChangelog();
         try
         {
             TestCase.UltimaModifica = DateTime.Now;
             TestCase.ModificatoDa = _state.Config.OperatoreAttivo;
             var assegnatarioPrima = _snapshot?.Assegnatario;
+            if (_salvataggioDifferitoInCorso)
+            {
+                // Degraded-safe: niente scrittura condivisa. Il Test resta nell'editor e nella coda locale, mai "salvato".
+                AccodaTestDifferito();
+                return;
+            }
             _state.TestCases.Save(TestCase, !_salvatoSuDisco, _salvatoSuDisco ? _snapshot?.RevisioneDati : null);
             _salvatoSuDisco = true;
+            EsitoSalvataggio = EsitoSalvataggioTest.SalvatoERiconciliato;
             // Test persistito senza gli allegati staccati: solo ora i relativi binari possono lasciare il bucket attivo.
             var paths = _state.Paths;
             var salvato = TestCase;
@@ -8028,6 +8146,7 @@ public partial class TestCaseEditorViewModel : ViewModelBase, IDisposable, IScor
         catch (ConflittoRevisioneException ex)
         {
             DiagnosticTraceService.Registra("Test.Workflow", "save conflict: optimistic revision mismatch");
+            EsitoSalvataggio = EsitoSalvataggioTest.InConflitto;
             _state.Notifiche.Add(new NotificaApp { Destinatario = _state.Config.OperatoreAttivo, Tipo = "Conflitto", Titolo = LocalizationService.Instance.Traduci("NotificaConflittoTitolo"), Messaggio = string.Format(LocalizationService.Instance.Traduci("NotificaConflittoBodyFmt"), TestCase.Id), ElementoId = TestCase.Id });
             if (!_state.EMaster)
             {
@@ -8051,7 +8170,7 @@ public partial class TestCaseEditorViewModel : ViewModelBase, IDisposable, IScor
                 return;
             }
 
-            var merge = TestCaseThreeWayMerge.Prepara(_snapshot, TestCase, loroVersione);
+            var merge = TestCaseThreeWayMerge.Prepara(_snapshot, TestCase, loroVersione, unisciRevisioni: true);
             var scelte = merge.Conflitti.Count == 0
                 ? new Dictionary<string, SceltaMerge>()
                 : await MergeConflittoDialogService.Risolvi(merge.Conflitti);
@@ -8086,6 +8205,8 @@ public partial class TestCaseEditorViewModel : ViewModelBase, IDisposable, IScor
         {
             CrashLogService.Registra("Test.Save: persistence/workflow", ex);
             DiagnosticTraceService.Registra("Test.Workflow", "save failed: " + ex.GetType().Name);
+            if (ContieneRadiceCambiata(ex)) _salvataggioPerRadiceCambiata = true;
+            EsitoSalvataggio = EsitoSalvataggioTest.NonSalvato;
             ErroriValidazione = new List<string> { string.Format(LocalizationService.Instance.Traduci("SalvataggioTestErroreFmt"), ex.Message) };
             return;
         }
@@ -8138,6 +8259,8 @@ public partial class TestCaseEditorViewModel : ViewModelBase, IDisposable, IScor
         OnPropertyChanged(nameof(NumeroRevisione));
         OnPropertyChanged(nameof(StoricoRevisioni));
         OnPropertyChanged(nameof(ChangelogVuoto));
+        OnPropertyChanged(nameof(AvvisoRevisioniConcorrenti));
+        OnPropertyChanged(nameof(MostraAvvisoRevisioniConcorrenti));
         ModificheNonSalvate = true;
     }
 

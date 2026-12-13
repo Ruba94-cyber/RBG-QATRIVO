@@ -334,7 +334,13 @@ public static class TicketExportService
         if (sezioni.Contains(PolarionSezioni.TicketCollegati) && tc.TicketCollegati.Count > 0)
         {
             sb.AppendLine("--- Ticket già collegati ---");
-            foreach (var t in tc.TicketCollegati) sb.AppendLine($"  {t.Riferimento}");
+            // Operazioni a cui si riferisce il ticket (feedback 2026-11-27, punto 3b): orfani ignorati.
+            var operazioniTicket = TicketOperazioni.OperazioniLogiche(tc.Esecuzioni);
+            foreach (var t in tc.TicketCollegati)
+            {
+                var operazioni = TicketOperazioni.EtichetteCollegate(t, operazioniTicket);
+                sb.AppendLine(string.IsNullOrEmpty(operazioni) ? $"  {t.Riferimento}" : $"  {t.Riferimento} — operazioni: {operazioni}");
+            }
             sb.AppendLine();
         }
 

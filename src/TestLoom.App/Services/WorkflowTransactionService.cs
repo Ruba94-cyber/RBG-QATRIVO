@@ -51,14 +51,34 @@ public static class WorkflowTransactionService
     // una riverifica concorrente (es. Begin di un altro thread) non deve annullare il lavoro di una transazione viva.
     private static readonly ConcurrentDictionary<Guid, byte> _attive = new();
 
+    /// <summary>Nome dell'operatore corrente (impostato dall'applicazione); scritto nel marker condiviso per sapere chi ha avviato un salvataggio. Null se non disponibile.</summary>
+    public static Func<string?>? OperatorNameProvider { get; set; }
+
     public static bool IsActive => Current.Value != null;
     public static Guid? ActiveId => Current.Value?.Manifest.Id;
     public static bool IsActiveAnywhere => Volatile.Read(ref _globalActiveCount) > 0;
+
+    /// <summary>
+    /// Vero se la transazione <paramref name="id"/> è ancora in corso in QUESTO processo (da Begin fino al termine di commit/rollback). È l'unica
+    /// condizione per cui un marker più vecchio del limite assoluto (<see cref="SharedWorkflowTransactionGuard.MarkerMaxAge"/>) conta ancora come vivo.
+    /// </summary>
+    internal static bool IsLiveLocally(Guid id) => _attive.ContainsKey(id);
+
+    /// <summary>Solo test: invocato dentro il lock del marker, dopo lo snapshot delle entry e prima della scrittura, per riprodurre le corse con Capture/Record*.</summary>
+    internal static Action? MarkerWriteTestHook { get; set; }
+
+    private static int _timerBattitoAttivi;
+
+    /// <summary>Numero di timer di battito del marker ancora vivi nel processo (diagnostica/test: dopo ogni uscita non conclusiva deve tornare al valore precedente).</summary>
+    internal static int TimerBattitoAttivi => Volatile.Read(ref _timerBattitoAttivi);
 
     public static WorkflowTransactionScope Begin(DataPaths paths, string description)
     {
         if (Current.Value != null)
             throw new InvalidOperationException("Esiste già una transazione workflow attiva nello stesso flusso.");
+
+        // Controllo di salute leggero e non bloccante (debounce interno): il chiamante non attende mai l'esito.
+        StorageHealthService.Current?.NotifyCriticalOperation();
 
         // Riprova il recupero delle transazioni locali rimaste pendenti: finché la ricevuta di una di esse non è verificabile
         // le scritture restano bloccate e il motivo esatto viene riportato a chi salva.
@@ -238,6 +258,12 @@ public static class WorkflowTransactionService
         {
             try
             {
+                // Transazione viva in questo processo: va saltata PRIMA di aprirne il manifest, altrimenti la lettura concorrente
+                // può far fallire il PersistManifest del proprietario (D1 del chaos test).
+                var dirName = Path.GetFileName(txDir);
+                if (dirName.StartsWith("tx-", StringComparison.OrdinalIgnoreCase) &&
+                    Guid.TryParseExact(dirName.AsSpan(3), "N", out var attivaId) && _attive.ContainsKey(attivaId))
+                    continue;
                 var manifestPath = Path.Combine(txDir, "manifest.json");
                 var manifest = ReadManifest(manifestPath)
                     ?? throw new InvalidDataException($"Manifest di recovery illeggibile: {manifestPath}");
@@ -268,12 +294,36 @@ public static class WorkflowTransactionService
                 // Esito indeterminato: nessun file è stato toccato, il messaggio è già localizzato.
                 throw;
             }
+            catch (Exception ex) when (ex.InnerException is WorkflowRollbackConflictException)
+            {
+                // Il proprietario torna dopo ore/giorni e un altro PC ha nel frattempo modificato i file: la transazione non è mai stata
+                // committata (nessuna ricevuta) e ripristinare le before-image cancellerebbe il lavoro altrui. Nessun blocco permanente:
+                // le before-image restano conservate in quarantena locale per la revisione, il marker condiviso viene chiuso.
+                QuarantineLocalTransaction(paths, txDir, ex.InnerException!);
+            }
             catch (Exception ex)
             {
                 CrashLogService.Registra($"Recovery transazione workflow: {txDir}", ex);
                 throw new InvalidDataException("È presente un salvataggio TestLoom interrotto che non è stato possibile ripristinare automaticamente. Scrittura bloccata per evitare perdita di stato.", ex);
             }
         }
+    }
+
+    private static void QuarantineLocalTransaction(DataPaths paths, string txDir, Exception conflict)
+    {
+        var name = Path.GetFileName(txDir);
+        var qdir = Path.Combine(WorkspaceDirectory(paths.Root), "quarantine");
+        WorkspaceRootGuard.CreateDirectoryUnderRoot(qdir);
+        var target = Path.Combine(qdir, $"{name}.{DateTime.UtcNow:yyyyMMddTHHmmss}");
+        Directory.Move(txDir, target);
+        if (name.StartsWith("tx-", StringComparison.OrdinalIgnoreCase) &&
+            Guid.TryParseExact(name.AsSpan(3), "N", out var id))
+        {
+            try { DeleteTechnicalFile(SharedMarkerPath(paths.Root, id)); }
+            catch (Exception ex) { CrashLogService.Registra($"Chiusura marker transazione in conflitto {id:N}", ex); }
+        }
+        DiagnosticTraceService.Registra("Transazione.RecoveryInConflitto",
+            $"dir={name}; before-image conservate in {target}; motivo={conflict.Message}");
     }
 
     public sealed class WorkflowTransactionScope : IDisposable
@@ -290,6 +340,12 @@ public static class WorkflowTransactionService
         }
 
         public Guid Id => _tx?.Manifest.Id ?? Guid.Empty;
+
+        /// <summary>Esegue un giro del battito periodico (stesso percorso del timer). Usato dai test di concorrenza per non dipendere dal timer reale.</summary>
+        internal void EseguiBattitoPeriodico() => _tx?.BattitoPeriodico();
+
+        /// <summary>Solo test: il marker condiviso è stato dichiarato perso (cancellato/sostituito da un altro PC).</summary>
+        internal bool MarkerPerso => _tx?.MarkerPerso ?? false;
 
         private void ReleaseGlobalActive()
         {
@@ -309,10 +365,12 @@ public static class WorkflowTransactionService
             {
                 _tx.Commit();
                 _completed = true;
+                StorageHealthService.Current?.NotifySaveSucceeded();
             }
             catch (Exception ex)
             {
                 CrashLogService.Registra($"Commit transazione workflow {_id:N}", ex);
+                StorageHealthService.Current?.NotifyIoError(ex);
                 throw;
             }
             finally
@@ -365,6 +423,15 @@ public static class WorkflowTransactionService
         // Ultimo battito scritto nel marker condiviso. Resta null finché il marker non è scritto da questa istanza (es. recovery).
         private DateTime? _ultimoBattitoUtc;
 
+        // Identità della radice condivisa catturata a Begin (null per le istanze di recovery o se la radice non esisteva). Vedi WorkspaceRootGuard.
+        private WorkspaceRootIdentity? _rootIdentity;
+
+        // Before-image da pubblicare nel marker condiviso (additivo): una per file, con limite di dimensione, indicizzate per BackupFile.
+        private readonly Dictionary<string, string?> _beforeImagesMarker = new(StringComparer.OrdinalIgnoreCase);
+        private long _beforeImagesMarkerBytes;
+        private const int MaxBeforeImageBytes = 192 * 1024;
+        private const int MaxBeforeImagesTotalBytes = 384 * 1024;
+
         public WorkflowTransactionManifest Manifest { get; }
         public bool CanDefer => !_finished && !_committing;
 
@@ -400,13 +467,15 @@ public static class WorkflowTransactionService
             try
             {
                 preparation.PersistManifest();
-                preparation.WriteSharedMarker();
+                // Il marker condiviso NON si pubblica più qui: un salvataggio bloccato dalla validazione o annullato prima di
+                // toccare un file non deve mai creare né cancellare un file nella cartella OneDrive. Il 2026-12-11 due soli marker
+                // a zero voci, nati da salvataggi annullati, sono ricomparsi sugli altri PC dopo la cancellazione e hanno bloccato
+                // tutti. Il marker viene pubblicato al primo Capture, cioè subito prima della prima mutazione reale.
                 Directory.Move(preparationDir, txDir);
 
-                var tx = new WorkflowTransaction(paths, txDir, manifest, pubblicazioneTentata: false)
-                {
-                    _ultimoBattitoUtc = preparation._ultimoBattitoUtc
-                };
+                var tx = new WorkflowTransaction(paths, txDir, manifest, pubblicazioneTentata: false);
+                // Identità della radice condivisa: ogni mutazione e il commit la riverificano (radice rinominata/spostata a metà salvataggio).
+                if (Directory.Exists(paths.Root)) tx._rootIdentity = WorkspaceRootGuard.Capture(paths.Root);
                 SharedWorkflowTransactionGuard.EnsureNoBlockingTransaction(paths, "Avvio salvataggio workflow", id);
                 return tx;
             }
@@ -446,12 +515,46 @@ public static class WorkflowTransactionService
         public bool RequiresVisibility(string path) =>
             TestLoomStorageOwnership.IsVisibilityManagedDomainJsonPath(_paths.Root, path);
 
+        /// <summary>
+        /// Fallisce (WorkspaceRootChangedException) se la radice condivisa non è più quella su cui la transazione è nata. Nessuna scrittura
+        /// e nessun commit può proseguire su una radice rinominata, spostata o sostituita: la transazione resta rollbackabile e il
+        /// chiamante conserva la modifica (bozza/coda locale).
+        /// </summary>
+        private void VerifyRoot(bool completo = false)
+        {
+            if (_rootIdentity == null) return;
+            WorkspaceRootGuard.Verify(_rootIdentity, completo);
+        }
+
         public void Capture(string path)
         {
             if (_finished || _committing) throw new InvalidOperationException("Transazione workflow non più modificabile.");
+            VerifyRoot();
+            // Marker perso (cancellato da un altro PC): nessuna ulteriore mutazione, prima di toccare qualunque file.
+            if (_markerLost) throw MarkerPersoException();
             var full = Path.GetFullPath(path);
             var normalized = NormalizePath(full);
             if (!_captured.Add(normalized)) return;
+
+            if (_ultimoBattitoUtc == null && !_markerPubblicato)
+            {
+                // Prima mutazione della transazione: da qui esiste uno stato potenzialmente intermedio, quindi il marker serve.
+                // La verifica di concorrenza avviene subito dopo la pubblicazione e PRIMA di toccare qualunque file.
+                try
+                {
+                    WriteSharedMarker(crea: true);
+                    _markerPubblicato = true;
+                    SharedWorkflowTransactionGuard.EnsureNoBlockingTransaction(_paths, "Avvio salvataggio workflow", Manifest.Id);
+                }
+                catch
+                {
+                    _captured.Remove(normalized);
+                    _markerPubblicato = false;
+                    _ultimoBattitoUtc = null;
+                    try { DeleteTechnicalFile(_sharedMarkerPath); } catch { /* il marker scaduto verrà risolto dalla barriera */ }
+                    throw;
+                }
+            }
 
             var entry = new WorkflowTransactionEntry
             {
@@ -467,36 +570,58 @@ public static class WorkflowTransactionService
                 entry.BeforeSha256 = WorkflowTransactionVisibilityService.Hash(File.ReadAllBytes(backup));
             }
 
-            Manifest.Entries.Add(entry);
-            Manifest.State = WorkflowTransactionState.Applying;
+            // Review fix #4: le entry sono lette dal battito su un altro thread (BuildMarkerEntries): ogni mutazione sotto lo stesso lock.
+            lock (_markerLock)
+            {
+                Manifest.Entries.Add(entry);
+                Manifest.State = WorkflowTransactionState.Applying;
+            }
             PersistManifest();
+            // Il marker è sparito durante questo aggiornamento (un altro PC lo ha chiuso): la entry è solo catturata, il file è ancora intatto.
+            if (_markerLost) throw MarkerPersoException();
         }
 
         public void RecordFinal(string path, string sha256, bool logicallyDeleted)
         {
             if (_finished || _committing) throw new InvalidOperationException("Transazione workflow non più modificabile.");
+            VerifyRoot();
             var full = Path.GetFullPath(path);
             var entry = FindOrCapture(full);
-            entry.FinalSha256 = sha256;
-            entry.LogicallyDeleted = logicallyDeleted;
-            entry.PhysicallyDeleted = false;
-            entry.MutationCompleted = true;
-            entry.IntendedSha256 = null;
-            entry.IntendedDelete = false;
+            lock (_markerLock)
+            {
+                entry.FinalSha256 = sha256;
+                entry.LogicallyDeleted = logicallyDeleted;
+                entry.PhysicallyDeleted = false;
+                entry.MutationCompleted = true;
+                entry.IntendedSha256 = null;
+                entry.IntendedDelete = false;
+                // Firma economica (lunghezza + mtime) del file appena scritto: il pre-commit rifa l'hash solo se cambia.
+                entry.FinalLength = null; entry.FinalWriteTicks = null;
+                try
+                {
+                    var fi = new FileInfo(full);
+                    if (fi.Exists) { entry.FinalLength = fi.Length; entry.FinalWriteTicks = fi.LastWriteTimeUtc.Ticks; }
+                }
+                catch (Exception) { /* senza firma si ricade sull'hash completo */ }
+            }
             PersistManifest();
         }
 
         public void RecordPhysicalDelete(string path)
         {
             if (_finished || _committing) throw new InvalidOperationException("Transazione workflow non più modificabile.");
+            VerifyRoot();
             var full = Path.GetFullPath(path);
             var entry = FindOrCapture(full);
-            entry.FinalSha256 = null;
-            entry.LogicallyDeleted = false;
-            entry.PhysicallyDeleted = true;
-            entry.MutationCompleted = true;
-            entry.IntendedSha256 = null;
-            entry.IntendedDelete = false;
+            lock (_markerLock)
+            {
+                entry.FinalSha256 = null;
+                entry.LogicallyDeleted = false;
+                entry.PhysicallyDeleted = true;
+                entry.MutationCompleted = true;
+                entry.IntendedSha256 = null;
+                entry.IntendedDelete = false;
+            }
             PersistManifest();
         }
 
@@ -506,10 +631,14 @@ public static class WorkflowTransactionService
         public void RecordWriteIntent(string path, string sha256Atteso)
         {
             if (_finished || _committing) throw new InvalidOperationException("Transazione workflow non più modificabile.");
+            VerifyRoot();
             var full = Path.GetFullPath(path);
             var entry = FindOrCapture(full);
-            entry.IntendedSha256 = sha256Atteso;
-            entry.IntendedDelete = false;
+            lock (_markerLock)
+            {
+                entry.IntendedSha256 = sha256Atteso;
+                entry.IntendedDelete = false;
+            }
             PersistManifest();
         }
 
@@ -519,10 +648,14 @@ public static class WorkflowTransactionService
         public void RecordDeleteIntent(string path)
         {
             if (_finished || _committing) throw new InvalidOperationException("Transazione workflow non più modificabile.");
+            VerifyRoot();
             var full = Path.GetFullPath(path);
             var entry = FindOrCapture(full);
-            entry.IntendedSha256 = null;
-            entry.IntendedDelete = true;
+            lock (_markerLock)
+            {
+                entry.IntendedSha256 = null;
+                entry.IntendedDelete = true;
+            }
             PersistManifest();
         }
 
@@ -565,6 +698,23 @@ public static class WorkflowTransactionService
                         "La transazione TestLoom contiene una mutazione obbligatoria fallita. Commit bloccato: verrà eseguito il rollback per preservare lo stato precedente.",
                         _fault);
 
+                // Ultimo controllo prima del punto di commit: stessa radice (id workspace incluso) e marker ancora al suo posto.
+                VerifyRoot(completo: true);
+                // Review fix #2: un marker cancellato da un altro PC (es. ripristino D4 dopo un battito in ritardo) NON va mai ricreato dal
+                // battito: _markerLost lo ricorda anche se il file fosse ricomparso. Senza il nostro marker il commit non è sicuro.
+                if (_markerLost) throw MarkerPersoException();
+                if (_markerPubblicato)
+                {
+                    var stato = VerificaMarkerCondiviso();
+                    if (stato == EsitoMarkerCondiviso.Perso) { DichiaraMarkerPerso(); throw MarkerPersoException(); }
+                    // Inconcludente (radice non raggiungibile ora, p.es. disconnessione SMB breve): non e' una prova di perdita, ma senza
+                    // marker verificabile il commit non e' sicuro. Commit rifiutato (rollback), SENZA dichiarare il marker perso.
+                    if (stato == EsitoMarkerCondiviso.Inconcludente)
+                        throw new IOException("Commit annullato: la cartella condivisa non è raggiungibile e il marker del salvataggio non è verificabile in questo momento. Riprova.");
+                }
+                // Prima di pubblicare la ricevuta ogni file gestito deve avere ancora i byte scritti da questa transazione.
+                VerificaStatoFinaleAnteCommit();
+
                 receipt = BuildCommitReceipt();
                 if (receipt.Entries.Count > 0)
                 {
@@ -590,6 +740,56 @@ public static class WorkflowTransactionService
             CompletaCommit(receipt.CompletedUtc);
         }
 
+        private static WorkspaceRootChangedException MarkerPersoException() => new(
+            "Il marker del salvataggio non è più presente nella cartella condivisa: la cartella è stata sostituita o il salvataggio è stato chiuso da un altro PC. Commit annullato.");
+
+        /// <summary>
+        /// Rilegge e rifà l'hash di ogni path mutato dalla transazione contro l'hash finale registrato (review fix #2): se un altro PC ha
+        /// ripristinato o modificato un file dopo la nostra write, il ledger non deve dichiarare committato uno stato che non esiste più.
+        /// </summary>
+        [ThreadStatic] private static long _verificheHashAnteCommit;
+
+        /// <summary>Solo test: numero di file per cui il pre-commit (sul thread corrente) ha dovuto rifare l'hash completo.</summary>
+        internal static long VerificheHashAnteCommit => _verificheHashAnteCommit;
+
+        private static string HashFileStreaming(string path)
+        {
+            using var stream = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete, 64 * 1024, FileOptions.SequentialScan);
+            return Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(stream));
+        }
+
+        private void VerificaStatoFinaleAnteCommit()
+        {
+            foreach (var e in Manifest.Entries)
+            {
+                if (!e.MutationCompleted) continue;
+                var nome = Path.GetFileName(e.Path);
+                if (e.PhysicallyDeleted)
+                {
+                    if (File.Exists(e.Path))
+                        throw new IOException($"Commit annullato: '{nome}' è ricomparso dopo l'eliminazione della transazione (modificato da un altro PC).");
+                    continue;
+                }
+                if (string.IsNullOrWhiteSpace(e.FinalSha256)) continue;
+                string? hash;
+                try
+                {
+                    // Percorso veloce: stessa lunghezza e stesso mtime registrati subito dopo la nostra scrittura = nessuno ha riscritto il file.
+                    // Se differiscono (o la firma non c'e') si rifa l'hash, in streaming (nessun file caricato interamente in memoria).
+                    var info = new FileInfo(e.Path);
+                    if (info.Exists && e.FinalLength is long len && e.FinalWriteTicks is long ticks &&
+                        info.Length == len && info.LastWriteTimeUtc.Ticks == ticks)
+                        continue;
+                    _verificheHashAnteCommit++;
+                    hash = info.Exists ? HashFileStreaming(e.Path) : null;
+                }
+                catch (Exception ex) when (ex is not (FileNotFoundException or DirectoryNotFoundException))
+                { throw new IOException($"Commit annullato: '{nome}' non è verificabile prima del commit.", ex); }
+                if (hash == null || !string.Equals(hash, e.FinalSha256, StringComparison.OrdinalIgnoreCase))
+                    throw new IOException($"Commit annullato: '{nome}' non contiene più i byte scritti dalla transazione (modificato o ripristinato da un altro PC).");
+            }
+        }
+
         /// <summary>
         /// Passi successivi al commit avvenuto (ricevuta pubblicata oppure manifest committed). Non riportano errori come commit
         /// fallito: la ricevuta nel ledger è già l'esito autorevole e i passi residui vengono completati dalla recovery.
@@ -607,7 +807,7 @@ public static class WorkflowTransactionService
 
             // La receipt rende il dominio verificabile senza più bisogno del marker pending.
             var markerRimosso = true;
-            try { DeleteTechnicalFile(_sharedMarkerPath); }
+            try { CloseSharedMarker(); }
             catch (Exception ex)
             {
                 markerRimosso = false;
@@ -657,28 +857,55 @@ public static class WorkflowTransactionService
         /// Esito autorevole del punto di commit: unica base per il ripristino. Un errore di lettura del ledger produce
         /// Sconosciuto, mai "ricevuta assente".
         /// </summary>
-        public EsitoRicevutaCommit VerificaRicevutaCommit(out string? dettaglio)
+        public EsitoRicevutaCommit VerificaRicevutaCommit(out string? dettaglio) =>
+            VerificaRicevutaCommit(out dettaglio, out _);
+
+        private EsitoRicevutaCommit VerificaRicevutaCommit(out string? dettaglio, out bool irregolarita)
         {
+            irregolarita = false;
             if (!_pubblicazioneTentata)
             {
                 dettaglio = null;
                 return EsitoRicevutaCommit.AssenteCertificata;
             }
-            return WorkflowCommitLedgerService.VerificaRicevuta(_paths, Manifest.DeviceId, Manifest.Id, out dettaglio);
+            return WorkflowCommitLedgerService.VerificaRicevutaDettagliata(
+                _paths, Manifest.DeviceId, Manifest.Id, Manifest.StartedUtc, out dettaglio, out irregolarita);
         }
 
         public void CleanupCommitted()
         {
-            DeleteTechnicalFile(_sharedMarkerPath);
+            CloseSharedMarker();
             DeleteDirectoryBestEffort(_transactionDirectory);
             _finished = true;
         }
 
         public void Rollback()
         {
+            try { RollbackCore(); }
+            finally
+            {
+                // Review fix #1: QUALUNQUE uscita non conclusiva del rollback (esito Sconosciuto -> WorkflowVerificaPendenteException,
+                // PersistManifest fallito, errori di ripristino, eccezioni impreviste) deve fermare il battito. Altrimenti il timer
+                // tiene vivo il marker per sempre e blocca tutti i PC. Il marker resta (barriera per gli altri) e scade da solo.
+                if (!_finished) FermaBattito();
+            }
+        }
+
+        private void RollbackCore()
+        {
             if (_finished) return;
 
-            var esito = VerificaRicevutaCommit(out var dettaglio);
+            if (Manifest.State == WorkflowTransactionState.RolledBack)
+            {
+                // Rollback già concluso (crash o delete del marker fallita dopo la fine): nulla da ripristinare. Rifare il rollback
+                // fallirebbe contro lo stato già ripristinato e produrrebbe un blocco permanente (RC4). Chiude solo gli artefatti.
+                CloseSharedMarker();
+                DeleteDirectoryBestEffort(_transactionDirectory);
+                _finished = true;
+                return;
+            }
+
+            var esito = VerificaRicevutaCommit(out var dettaglio, out var irregolarita);
             if (esito == EsitoRicevutaCommit.Committed)
             {
                 // Ricevuta nel ledger: il commit è avvenuto. Nessuna before-image va ripristinata; i passi post-commit si completano.
@@ -689,14 +916,17 @@ public static class WorkflowTransactionService
             {
                 // Esito indeterminato: la ricevuta potrebbe esistere in un ledger non leggibile e annullare le scritture
                 // perderebbe un commit riuscito. Nessun file, manifest o marker viene toccato: il prossimo tentativo riverifica.
-                throw new WorkflowVerificaPendenteException(dettaglio);
+                // Eccezione: se il ledger è illeggibile per un'irregolarità PERMANENTE (righe corrotte, non un errore di I/O) il PC non deve
+                // restare bloccato per sempre. Decidono gli hash dei file, mai la sola assenza della ricevuta (vedi sotto).
+                if (!irregolarita) throw new WorkflowVerificaPendenteException(dettaglio);
+                RisolviEsitoSconosciutoConProvaHash();
             }
 
             _committing = false;
             Manifest.State = WorkflowTransactionState.RollingBack;
             PersistManifest();
 
-            Exception? firstError = null;
+            var errori = new List<Exception>();
             InternalIoDepth.Value++;
             try
             {
@@ -711,17 +941,26 @@ public static class WorkflowTransactionService
                     }
                     catch (Exception ex)
                     {
-                        firstError ??= ex;
+                        errori.Add(ex);
                         CrashLogService.Registra($"Rollback transazione {Manifest.Id:N}: {entry.Path}", ex);
                     }
                 }
             }
             finally { InternalIoDepth.Value--; }
 
-            if (firstError != null)
+            if (errori.Count > 0)
             {
+                // Review fix #5: la recovery quarantena (RecoverPending) solo se TUTTI gli errori sono conflitti di ownership. Un solo
+                // errore non-conflitto (I/O, before-image mancante/corrotta) significa che il ripristino è ancora possibile/atteso:
+                // la causa riportata è allora il primo errore NON conflitto, mai un conflitto che ne maschererebbe la natura.
+                var firstError = errori.All(e => e is WorkflowRollbackConflictException)
+                    ? errori[0]
+                    : errori.First(e => e is not WorkflowRollbackConflictException);
                 Manifest.State = WorkflowTransactionState.RecoveryRequired;
                 PersistManifest();
+                // Il proprietario non sta più applicando nulla: il battito deve smettere, altrimenti il marker resterebbe "vivo" per sempre e
+                // bloccherebbe anche la recovery di questo stesso PC. Il marker resta (blocca gli altri) e scade da solo.
+                FermaBattito();
                 throw new IOException("Rollback del salvataggio TestLoom incompleto. La recovery area è stata conservata e la scrittura deve restare bloccata fino al ripristino.", firstError);
             }
 
@@ -734,9 +973,53 @@ public static class WorkflowTransactionService
             Manifest.State = WorkflowTransactionState.RolledBack;
             Manifest.CompletedUtc = DateTime.UtcNow;
             PersistManifest();
-            DeleteTechnicalFile(_sharedMarkerPath);
+            CloseSharedMarker();
             DeleteDirectoryBestEffort(_transactionDirectory);
             _finished = true;
+        }
+
+        /// <summary>
+        /// Ricevuta non provabile per ledger corrotto ma file leggibili: l'unica prova è lo stato dei file rispetto agli hash registrati.
+        /// Il rollback procede (ogni ripristino resta comunque protetto dall'hash atteso per entry) SOLO se non può annullare un commit:
+        ///  - nessun file è allo stato finale: non c'è nulla da annullare;
+        ///  - alcuni file sono allo stato finale e altri alla before-image, nessuno diverso: un commit richiede tutti i file allo stato
+        ///    finale, quindi la transazione non è committata.
+        /// Se invece tutti i file sono allo stato finale (potrebbe essere un commit riuscito), o un file ha un contenuto diverso, non si
+        /// ripristina nulla e non si pubblica nessuna ricevuta: la transazione va in quarantena locale con le before-image (nessuna perdita,
+        /// nessun blocco permanente) e i dati restano come sono, esattamente come per un PC esterno (AppliedFully).
+        /// </summary>
+        private void RisolviEsitoSconosciutoConProvaHash()
+        {
+            int soloPrima = 0, soloDopo = 0, altri = 0;
+            foreach (var e in Manifest.Entries)
+            {
+                var senzaMutazione = !e.MutationCompleted && e.IntendedSha256 == null && !e.IntendedDelete;
+                if (senzaMutazione && !e.PhysicallyDeleted) continue;   // solo Capture: nessuna prova da leggere
+                string? hash = null;
+                try { hash = File.Exists(e.Path) ? HashCurrent(e.Path) : null; }
+                catch { altri++; continue; }
+
+                var prima = e.Existed ? hash != null && string.Equals(hash, e.BeforeSha256, StringComparison.OrdinalIgnoreCase) : hash == null;
+                var attesoHash = e.FinalSha256 ?? e.IntendedSha256;
+                var dopo = e.PhysicallyDeleted || e.IntendedDelete
+                    ? hash == null
+                    : attesoHash != null && hash != null && string.Equals(hash, attesoHash, StringComparison.OrdinalIgnoreCase);
+                if (prima && dopo) continue;
+                if (prima) soloPrima++;
+                else if (dopo) soloDopo++;
+                else altri++;
+            }
+
+            if (altri == 0 && (soloDopo == 0 || soloPrima > 0))
+            {
+                DiagnosticTraceService.Registra("Transazione.RollbackSuProvaHash",
+                    $"id={Manifest.Id:N}; ricevuta non provabile (ledger irregolare); file prima={soloPrima} dopo={soloDopo}");
+                return;
+            }
+
+            var msg = "Ricevuta di commit non provabile (ledger con righe illeggibili) e i file potrebbero essere già nello stato committato: " +
+                      "nessun ripristino, la transazione viene messa in quarantena con le before-image.";
+            throw new IOException(msg, new WorkflowRollbackConflictException(msg));
         }
 
         private void RollbackTrackedEntry(WorkflowTransactionEntry entry)
@@ -758,7 +1041,7 @@ public static class WorkflowTransactionService
                 // La nostra delete è ancora l'ultimo stato solo se il path è rimasto assente. Una ricreazione
                 // concorrente appartiene a qualcun altro e non può essere sovrascritta dalla before-image.
                 if (File.Exists(entry.Path))
-                    throw new IOException($"Rollback bloccato: '{Path.GetFileName(entry.Path)}' è stato ricreato dopo la delete della transazione.");
+                    throw new WorkflowRollbackConflictException($"Rollback bloccato: '{Path.GetFileName(entry.Path)}' è stato ricreato dopo la delete della transazione.");
                 if (entry.Existed) RestoreBeforeImage(entry);
                 return;
             }
@@ -766,11 +1049,19 @@ public static class WorkflowTransactionService
             if (string.IsNullOrWhiteSpace(entry.FinalSha256))
                 throw new InvalidDataException($"Manifest transazionale incompleto per '{Path.GetFileName(entry.Path)}': hash finale assente.");
             if (!File.Exists(entry.Path))
-                throw new IOException($"Rollback bloccato: '{Path.GetFileName(entry.Path)}' non è più presente dopo la write della transazione.");
+            {
+                // Rollback ripreso dopo un'interruzione: un file creato da noi e già rimosso è lo stato desiderato.
+                if (!entry.Existed) return;
+                throw new WorkflowRollbackConflictException($"Rollback bloccato: '{Path.GetFileName(entry.Path)}' non è più presente dopo la write della transazione.");
+            }
 
             var currentHash = HashCurrent(entry.Path);
             if (!string.Equals(currentHash, entry.FinalSha256, StringComparison.OrdinalIgnoreCase))
-                throw new IOException($"Rollback bloccato: '{Path.GetFileName(entry.Path)}' è stato modificato da un'altra postazione dopo la write TestLoom.");
+            {
+                // Rollback ripreso: la before-image è già stata ripristinata prima dell'interruzione (idempotenza).
+                if (entry.Existed && string.Equals(currentHash, entry.BeforeSha256, StringComparison.OrdinalIgnoreCase)) return;
+                throw new WorkflowRollbackConflictException($"Rollback bloccato: '{Path.GetFileName(entry.Path)}' è stato modificato da un'altra postazione dopo la write TestLoom.");
+            }
 
             if (entry.Existed) RestoreBeforeImage(entry);
             else File.Delete(entry.Path); // hash provato: stiamo eliminando esattamente il file creato da noi.
@@ -809,12 +1100,12 @@ public static class WorkflowTransactionService
                     RestoreBeforeImage(entry); // eliminazione avvenuta: si riporta il before-image.
                     return;
                 }
-                throw new IOException($"Rollback bloccato: '{nome}' non è più presente dopo l'intenzione registrata dalla transazione.");
+                throw new WorkflowRollbackConflictException($"Rollback bloccato: '{nome}' non è più presente dopo l'intenzione registrata dalla transazione.");
             }
 
             // Creato da un altro PC dopo la nostra Capture (create-only fallito): non è nostro e non va toccato.
             if (!entry.Existed && entry.FinalSha256 == null) return;
-            throw new IOException($"Rollback bloccato: '{nome}' contiene un contenuto non riconducibile alla transazione.");
+            throw new WorkflowRollbackConflictException($"Rollback bloccato: '{nome}' contiene un contenuto non riconducibile alla transazione.");
         }
 
         private void RollbackLegacyEntryConservatively(WorkflowTransactionEntry entry)
@@ -825,9 +1116,9 @@ public static class WorkflowTransactionService
             if (!string.IsNullOrWhiteSpace(entry.FinalSha256))
             {
                 if (!File.Exists(entry.Path))
-                    throw new IOException($"Recovery legacy ambigua: '{Path.GetFileName(entry.Path)}' è assente.");
+                    throw new WorkflowRollbackConflictException($"Recovery legacy ambigua: '{Path.GetFileName(entry.Path)}' è assente.");
                 if (!string.Equals(HashCurrent(entry.Path), entry.FinalSha256, StringComparison.OrdinalIgnoreCase))
-                    throw new IOException($"Recovery legacy bloccata: '{Path.GetFileName(entry.Path)}' non contiene più l'output della transazione.");
+                    throw new WorkflowRollbackConflictException($"Recovery legacy bloccata: '{Path.GetFileName(entry.Path)}' non contiene più l'output della transazione.");
                 if (entry.Existed) RestoreBeforeImage(entry);
                 else File.Delete(entry.Path);
                 return;
@@ -836,15 +1127,15 @@ public static class WorkflowTransactionService
             if (entry.Existed)
             {
                 if (!File.Exists(entry.Path))
-                    throw new IOException($"Recovery legacy ambigua: '{Path.GetFileName(entry.Path)}' è stato eliminato dopo Capture.");
+                    throw new WorkflowRollbackConflictException($"Recovery legacy ambigua: '{Path.GetFileName(entry.Path)}' è stato eliminato dopo Capture.");
                 if (!string.IsNullOrWhiteSpace(entry.BeforeSha256) &&
                     string.Equals(HashCurrent(entry.Path), entry.BeforeSha256, StringComparison.OrdinalIgnoreCase))
                     return; // nessuna mutazione visibile: before-image è già al suo posto.
-                throw new IOException($"Recovery legacy ambigua per '{Path.GetFileName(entry.Path)}': nessun marker di ownership post-write.");
+                throw new WorkflowRollbackConflictException($"Recovery legacy ambigua per '{Path.GetFileName(entry.Path)}': nessun marker di ownership post-write.");
             }
 
             if (File.Exists(entry.Path))
-                throw new IOException($"Recovery legacy ambigua: '{Path.GetFileName(entry.Path)}' è comparso dopo una Capture che lo vedeva assente.");
+                throw new WorkflowRollbackConflictException($"Recovery legacy ambigua: '{Path.GetFileName(entry.Path)}' è comparso dopo una Capture che lo vedeva assente.");
         }
 
         private void RestoreBeforeImage(WorkflowTransactionEntry entry)
@@ -869,7 +1160,7 @@ public static class WorkflowTransactionService
             if (_finished) return;
             if (Manifest.Entries.Count != 0 || Manifest.State != WorkflowTransactionState.Prepared) return;
 
-            try { DeleteTechnicalFile(_sharedMarkerPath); }
+            try { CloseSharedMarker(); }
             catch (Exception ex) { CrashLogService.Registra($"Ritiro marker transazione preparata {Manifest.Id:N}", ex); }
             DeleteDirectoryBestEffort(_transactionDirectory);
             _finished = true;
@@ -887,25 +1178,282 @@ public static class WorkflowTransactionService
             InternalIoDepth.Value++;
             try { WriteObjectDurable(_manifestPath, Manifest); }
             finally { InternalIoDepth.Value--; }
+            AggiornaMarkerProveSeCambiate();
             RinnovaMarkerSeNecessario();
         }
 
-        private void WriteSharedMarker()
+        /// <summary>
+        /// Il marker condiviso deve sempre contenere la prova di cosa la transazione ha toccato PRIMA che lo faccia: è ciò che permette
+        /// a un altro PC di chiudere una transazione abbandonata senza il proprietario. Best-effort: se la scrittura fallisce il marker
+        /// resta valido ma meno informativo, e il lettore ricade sul comportamento conservativo.
+        /// </summary>
+        private void AggiornaMarkerProveSeCambiate()
         {
-            var marker = new WorkflowTransactionMarker
+            if (_finished || _ultimoBattitoUtc == null) return;
+            if (string.Equals(_markerProofSignature, MarkerProofSignature(), StringComparison.Ordinal)) return;
+            try { WriteSharedMarker(); }
+            catch (Exception ex) { CrashLogService.Registra($"Aggiornamento prove marker transazione {Manifest.Id:N}", ex); }
+        }
+
+        /// <summary>
+        /// Scrive il marker condiviso. <paramref name="crea"/> è true SOLO per la pubblicazione iniziale (primo Capture). Battiti e aggiornamenti
+        /// riscrivono il marker solo se il file esiste ancora ed è il nostro (review fix #2): un marker cancellato da un altro PC (ripristino D4,
+        /// chiusura di un marker scaduto) non viene mai ricreato da un battito in ritardo, che farebbe sembrare ancora valido un salvataggio
+        /// già chiuso. In quel caso la transazione dichiara il marker perso (<see cref="_markerLost"/>) e non è più committabile.
+        /// Snapshot delle entry, firma delle prove e scrittura avvengono nella STESSA sezione critica che protegge Capture/Record*
+        /// (review fix #4): il marker con N entry non può più sovrascrivere quello con N+1 dichiarandolo aggiornato.
+        /// </summary>
+        private void WriteSharedMarker(bool crea = false)
+        {
+            // Fix D3: la verifica di presenza (che puo' includere l'attesa di ~1 s per confermare un'assenza due volte) avviene FUORI da
+            // _markerLock. Prima il Thread.Sleep teneva il lock e Capture/Record* (thread UI) restavano bloccati fino a 1 s mentre il timer di
+            // battito confermava un'assenza. La semantica e' invariata (assenza confermata due volte, radice raggiungibile); tutte le decisioni
+            // di stato (_markerClosed/_markerLost) sono riverificate DENTRO il lock subito prima di scrivere, quindi un battito in ritardo
+            // non puo' ricreare un marker chiuso.
+            if (_markerClosed || _markerLost) return;
+            if (!crea)
             {
-                Id = Manifest.Id,
-                DeviceId = Manifest.DeviceId,
-                StartedUtc = Manifest.StartedUtc,
-                Device = Environment.MachineName,
-                Description = Manifest.Description,
-                HeartbeatUtc = DateTime.UtcNow,
-                LeaseSeconds = (int)MarkerLease.TotalSeconds
-            };
-            InternalIoDepth.Value++;
-            try { WriteObjectDurable(_sharedMarkerPath, marker); }
-            finally { InternalIoDepth.Value--; }
-            _ultimoBattitoUtc = marker.HeartbeatUtc;
+                var esitoMarker = VerificaMarkerCondiviso();
+                if (esitoMarker == EsitoMarkerCondiviso.Perso) { DichiaraMarkerPerso(); return; }
+                // Inconcludente: radice irraggiungibile o assenza non confermata. Nessun battito ora (mai ricreare il file), nessuna dichiarazione di perdita.
+                if (esitoMarker == EsitoMarkerCondiviso.Inconcludente) return;
+            }
+
+            lock (_markerLock)
+            {
+                // Dopo la chiusura il marker non deve mai più essere (ri)scritto: un battito in ritardo che ricrea il file appena
+                // cancellato produrrebbe esattamente il marker orfano dell'incidente del 2026-12-11.
+                if (_markerClosed || _markerLost) return;
+
+                var stato = Manifest.State;
+                var marker = new WorkflowTransactionMarker
+                {
+                    Id = Manifest.Id,
+                    DeviceId = Manifest.DeviceId,
+                    StartedUtc = Manifest.StartedUtc,
+                    Device = Environment.MachineName,
+                    MachineName = Environment.MachineName,
+                    OperatorName = SafeOperatorName(),
+                    Description = Manifest.Description,
+                    HeartbeatUtc = DateTime.UtcNow,
+                    LeaseSeconds = (int)MarkerLease.TotalSeconds,
+                    SchemaVersion = 2,
+                    Phase = stato switch
+                    {
+                        WorkflowTransactionState.RolledBack => "RolledBack",
+                        WorkflowTransactionState.Committed => "Committed",
+                        _ => "Active"
+                    },
+                    Entries = BuildMarkerEntries()
+                };
+                var firma = MarkerProofSignature(stato);
+                MarkerWriteTestHook?.Invoke();
+                InternalIoDepth.Value++;
+                try { WriteObjectDurable(_sharedMarkerPath, marker); }
+                finally { InternalIoDepth.Value--; }
+                _ultimoBattitoUtc = marker.HeartbeatUtc;
+                _markerProofSignature = firma;
+                if (!_battitoFermo && _heartbeatTimer == null)
+                {
+                    _heartbeatTimer = new Timer(_ => BattitoPeriodico(), null, MarkerHeartbeatInterval, MarkerHeartbeatInterval);
+                    Interlocked.Increment(ref _timerBattitoAttivi);
+                }
+            }
+        }
+
+        private bool _markerLost;
+
+        /// <summary>Il marker condiviso è stato cancellato/sostituito da un altro PC: ferma il battito, la transazione non è più committabile.</summary>
+        public bool MarkerPerso => _markerLost;
+
+        private void DichiaraMarkerPerso()
+        {
+            lock (_markerLock)
+            {
+                if (_markerLost) return;
+                _markerLost = true;
+                _battitoFermo = true;
+                DisponiTimerBattito();
+            }
+            CrashLogService.Registra($"Marker transazione {Manifest.Id:N} non più presente: battito fermato, commit non più possibile",
+                new IOException("Marker condiviso cancellato o sostituito da un altro PC."));
+        }
+
+        /// <summary>
+        /// Vero se il marker condiviso esiste ed è il nostro. Un marker presente ma temporaneamente illeggibile (contesa del client di
+        /// sincronizzazione) NON è una cancellazione: conta come presente. Solo assenza o Id diverso significano "perso".
+        /// </summary>
+        private enum EsitoMarkerCondiviso { Nostro, Perso, Inconcludente }
+
+        /// <summary>Attesa fra le due verifiche di assenza del marker (default ~1 s). Sostituibile nei test.</summary>
+        internal static TimeSpan AttesaConfermaAssenzaMarker { get; set; } = TimeSpan.FromSeconds(1);
+
+        /// <summary>
+        /// Il marker e' PERSO solo se la radice condivisa e' raggiungibile (Directory.Exists) E la sua assenza (o Id diverso) e' confermata
+        /// due volte a ~1 s di distanza. Radice non raggiungibile (disconnessione SMB breve, share che torna) = inconcludente: non si annulla nulla.
+        /// </summary>
+        private EsitoMarkerCondiviso VerificaMarkerCondiviso()
+        {
+            var primo = LeggiMarkerCondivisoUnaVolta();
+            if (primo != EsitoMarkerCondiviso.Perso) return primo;
+            if (!RadiceRaggiungibile()) return EsitoMarkerCondiviso.Inconcludente;
+            Thread.Sleep(AttesaConfermaAssenzaMarker);
+            if (!RadiceRaggiungibile()) return EsitoMarkerCondiviso.Inconcludente;
+            var secondo = LeggiMarkerCondivisoUnaVolta();
+            return secondo == EsitoMarkerCondiviso.Perso && RadiceRaggiungibile() ? EsitoMarkerCondiviso.Perso
+                : secondo == EsitoMarkerCondiviso.Nostro ? EsitoMarkerCondiviso.Nostro : EsitoMarkerCondiviso.Inconcludente;
+        }
+
+        private bool RadiceRaggiungibile()
+        {
+            try { return Directory.Exists(_paths.Root); }
+            catch { return false; }
+        }
+
+        /// <summary>Una lettura del marker. Un marker presente ma temporaneamente illeggibile (contesa del client di sincronizzazione) NON e' una cancellazione.</summary>
+        private EsitoMarkerCondiviso LeggiMarkerCondivisoUnaVolta()
+        {
+            try
+            {
+                if (!File.Exists(_sharedMarkerPath)) return EsitoMarkerCondiviso.Perso;
+                var m = JsonSerializer.Deserialize<WorkflowTransactionMarker>(JsonIo.ReadAllBytesShared(_sharedMarkerPath), JsonIo.Options);
+                return m == null || m.Id == Manifest.Id ? EsitoMarkerCondiviso.Nostro : EsitoMarkerCondiviso.Perso;
+            }
+            catch (Exception ex) when (ex is FileNotFoundException or DirectoryNotFoundException) { return EsitoMarkerCondiviso.Perso; }
+            catch { return File.Exists(_sharedMarkerPath) ? EsitoMarkerCondiviso.Nostro : EsitoMarkerCondiviso.Perso; }
+        }
+
+        private readonly object _markerLock = new();
+        private bool _markerClosed;
+        private Timer? _heartbeatTimer;
+
+        /// <summary>Battito indipendente dalle mutazioni: un proprietario vivo ma lento non deve mai sembrare morto agli altri PC.</summary>
+        internal void BattitoPeriodico()
+        {
+            try
+            {
+                if (_finished || _markerClosed || _markerLost || _battitoFermo) return;
+                WriteSharedMarker();
+            }
+            catch (Exception ex) { CrashLogService.Registra($"Battito periodico marker {Manifest.Id:N}", ex); }
+        }
+
+        /// <summary>Ferma i battiti senza rimuovere il marker (rollback incompleto): il marker scade e la recovery può riprendere.</summary>
+        private void FermaBattito()
+        {
+            lock (_markerLock)
+            {
+                _battitoFermo = true;
+                DisponiTimerBattito();
+            }
+        }
+
+        private void DisponiTimerBattito()
+        {
+            lock (_markerLock)
+            {
+                if (_heartbeatTimer == null) return;
+                _heartbeatTimer.Dispose();
+                _heartbeatTimer = null;
+                Interlocked.Decrement(ref _timerBattitoAttivi);
+            }
+        }
+
+        private bool _battitoFermo;
+
+        /// <summary>Chiude il marker in modo definitivo e atomico rispetto al battito: dopo questa chiamata il file non può ricomparire.</summary>
+        private void CloseSharedMarker()
+        {
+            lock (_markerLock)
+            {
+                _markerClosed = true;
+                DisponiTimerBattito();
+                DeleteTechnicalFile(_sharedMarkerPath);
+            }
+        }
+
+        private string? _markerProofSignature;
+        private bool _markerPubblicato;
+
+        private static string? SafeOperatorName()
+        {
+            try { var n = OperatorNameProvider?.Invoke(); return string.IsNullOrWhiteSpace(n) ? null : n; }
+            catch { return null; }
+        }
+
+        private List<WorkflowTransactionMarkerEntry> BuildMarkerEntries()
+        {
+            var list = new List<WorkflowTransactionMarkerEntry>(Manifest.Entries.Count);
+            foreach (var e in Manifest.Entries)
+            {
+                string rel;
+                try { rel = WorkflowTransactionVisibilityService.NormalizeRelativePath(_paths.Root, e.Path); }
+                catch { rel = e.Path; }
+                var image = BeforeImageForMarker(e);
+                list.Add(new WorkflowTransactionMarkerEntry
+                {
+                    RelativePath = rel,
+                    Existed = e.Existed,
+                    BeforeSha256 = e.BeforeSha256,
+                    ExpectedSha256 = e.FinalSha256 ?? e.IntendedSha256,
+                    ExpectedAbsent = e.PhysicallyDeleted || e.IntendedDelete,
+                    BeforeImageBase64 = image,
+                    // File oltre i limiti di dimensione: nessun ripristino automatico possibile da un altro PC (serve il Master).
+                    BeforeImageOmitted = e.Existed && image == null ? true : null
+                });
+            }
+            return list;
+        }
+
+        /// <summary>
+        /// Before-image (base64) del file, pubblicata NEL marker condiviso insieme all'hash: un altro PC, se il proprietario non torna, può
+        /// ripristinare lo stato precedente solo dopo aver provato per hash che nessuno ha toccato i file (vedi ForeignTransactionResolver).
+        /// Limiti per file e totali: oltre, l'immagine non viene pubblicata e per quel file vale il comportamento di sempre (quarantena senza
+        /// ripristino). Additivo: i marker schema 2 senza il campo restano validi. L'integrità è verificata sull'hash prima del ripristino.
+        /// </summary>
+        /// <summary>Lettura del file di backup per la before-image del marker. Sostituibile nei test per simulare un errore transitorio di I/O.</summary>
+        internal static Func<string, byte[]> LeggiBackupPerMarker { get; set; } = File.ReadAllBytes;
+
+        private string? BeforeImageForMarker(WorkflowTransactionEntry e)
+        {
+            if (!e.Existed || string.IsNullOrWhiteSpace(e.BeforeSha256) || string.IsNullOrWhiteSpace(e.BackupFile)) return null;
+            if (_beforeImagesMarker.TryGetValue(e.BackupFile, out var cached)) return cached;
+            string? base64 = null;
+            try
+            {
+                var backup = Path.Combine(_transactionDirectory, e.BackupFile);
+                var info = new FileInfo(backup);
+                if (info.Exists && info.Length <= MaxBeforeImageBytes && _beforeImagesMarkerBytes + info.Length <= MaxBeforeImagesTotalBytes)
+                {
+                    var bytes = LeggiBackupPerMarker(backup);
+                    if (string.Equals(WorkflowTransactionVisibilityService.Hash(bytes), e.BeforeSha256, StringComparison.OrdinalIgnoreCase))
+                    {
+                        base64 = Convert.ToBase64String(bytes);
+                        _beforeImagesMarkerBytes += bytes.Length;
+                    }
+                }
+            }
+            catch (Exception ex)
+            {
+                // Errore transitorio (file bloccato, I/O): NON si memorizza null, altrimenti BeforeImageOmitted varrebbe per tutta la
+                // transazione. Si ritenta al prossimo aggiornamento del marker.
+                CrashLogService.Registra($"Before-image per marker condiviso {Manifest.Id:N}", ex);
+                return null;
+            }
+            _beforeImagesMarker[e.BackupFile] = base64;
+            return base64;
+        }
+
+        private string MarkerProofSignature() => MarkerProofSignature(Manifest.State);
+
+        private string MarkerProofSignature(WorkflowTransactionState stato)
+        {
+            var sb = new System.Text.StringBuilder();
+            sb.Append((int)stato).Append('|');
+            foreach (var e in Manifest.Entries)
+                sb.Append(e.Path).Append(':').Append(e.BeforeSha256).Append(':').Append(e.FinalSha256 ?? e.IntendedSha256)
+                  .Append(':').Append(e.PhysicallyDeleted || e.IntendedDelete).Append(';');
+            return sb.ToString();
         }
 
         /// <summary>
@@ -941,7 +1489,7 @@ public static class WorkflowTransactionService
     private static void WriteBytesDurable(string path, ReadOnlySpan<byte> bytes)
     {
         var dir = Path.GetDirectoryName(path)!;
-        Directory.CreateDirectory(dir);
+        WorkspaceRootGuard.CreateDirectoryUnderRoot(dir);   // marker/ripristini sulla radice condivisa non la ricreano mai
         var temp = path + ".tmp-" + Guid.NewGuid().ToString("N")[..8];
         try
         {
@@ -1098,6 +1646,9 @@ public sealed class WorkflowTransactionManifest
     public List<WorkflowTransactionEntry> Entries { get; set; } = new();
 }
 
+/// <summary>Il file è stato modificato da un'altra postazione dopo la nostra write: il rollback non deve sovrascrivere il lavoro altrui.</summary>
+public sealed class WorkflowRollbackConflictException(string message) : IOException(message);
+
 public sealed class WorkflowTransactionEntry
 {
     public string Path { get; set; } = "";
@@ -1114,6 +1665,14 @@ public sealed class WorkflowTransactionEntry
 
     /// <summary>Intenzione di eliminazione fisica registrata prima di File.Delete (review P1.9).</summary>
     public bool IntendedDelete { get; set; }
+
+    /// <summary>Lunghezza del file subito dopo la scrittura della transazione (solo memoria): il pre-commit rifa l'hash solo se lunghezza o mtime differiscono.</summary>
+    [System.Text.Json.Serialization.JsonIgnore]
+    public long? FinalLength { get; set; }
+
+    /// <summary>Ultima modifica (UTC ticks) subito dopo la scrittura della transazione (solo memoria).</summary>
+    [System.Text.Json.Serialization.JsonIgnore]
+    public long? FinalWriteTicks { get; set; }
 }
 
 public sealed class WorkflowTransactionMarker
@@ -1124,9 +1683,53 @@ public sealed class WorkflowTransactionMarker
     public string Device { get; set; } = "";
     public string Description { get; set; } = "";
 
+    /// <summary>Operatore che ha avviato il salvataggio (additivo, schema v2; assente nei marker precedenti).</summary>
+    public string? OperatorName { get; set; }
+
+    /// <summary>Nome del PC che ha avviato il salvataggio (additivo; come Device, esplicito).</summary>
+    public string? MachineName { get; set; }
+
     /// <summary>Ultimo segno di vita del proprietario (review P2.4). Assente nei marker delle versioni precedenti, che restano bloccanti.</summary>
     public DateTime? HeartbeatUtc { get; set; }
 
     /// <summary>Durata del lease a partire da <see cref="HeartbeatUtc"/>, in secondi. Assente nei marker delle versioni precedenti.</summary>
     public int? LeaseSeconds { get; set; }
+
+    /// <summary>
+    /// 0/assente = marker legacy (nessuna prova sugli esiti). 2 = il marker riporta fase ed entry con gli hash prima/dopo, così
+    /// QUALUNQUE PC può dimostrare se la transazione ha mutato lo stato condiviso senza dipendere dalle before-image locali del proprietario.
+    /// </summary>
+    public int SchemaVersion { get; set; }
+
+    /// <summary>Active, RolledBack o Committed. Un marker residuo in RolledBack/Committed è solo la cancellazione non ancora sincronizzata.</summary>
+    public string? Phase { get; set; }
+
+    /// <summary>Elenco dei file toccati con hash prima/atteso. Solo per <see cref="SchemaVersion"/> &gt;= 2.</summary>
+    public List<WorkflowTransactionMarkerEntry>? Entries { get; set; }
+}
+
+public sealed class WorkflowTransactionMarkerEntry
+{
+    /// <summary>Percorso relativo alla radice dati (separatore normalizzato).</summary>
+    public string RelativePath { get; set; } = "";
+    public bool Existed { get; set; }
+    public string? BeforeSha256 { get; set; }
+
+    /// <summary>Hash finale confermato oppure, in mancanza, hash dell'intenzione di scrittura.</summary>
+    public string? ExpectedSha256 { get; set; }
+
+    /// <summary>True se la mutazione prevista è la cancellazione fisica del file.</summary>
+    public bool ExpectedAbsent { get; set; }
+
+    /// <summary>
+    /// Before-image del file in base64 (additivo, opzionale: assente nei marker precedenti e per file oltre il limite di dimensione).
+    /// Permette a un altro PC di ripristinare lo stato precedente per hash-precondizione se il proprietario non torna.
+    /// </summary>
+    public string? BeforeImageBase64 { get; set; }
+
+    /// <summary>
+    /// True se il file esisteva ma la before-image NON è stata pubblicata (oltre i limiti di dimensione): in caso di stato misto un altro PC non
+    /// può ripristinarlo e serve un operatore Master. Additivo; assente (null) quando la before-image è presente o il file non esisteva.
+    /// </summary>
+    public bool? BeforeImageOmitted { get; set; }
 }

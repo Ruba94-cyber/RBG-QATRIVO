@@ -65,8 +65,6 @@ public sealed class MasterDataAdditionalScaleTests : IDisposable
             {
                 Id = $"REQ-{i:D6}",
                 Testo = i == count - 1 ? "Testo requisito target 099999" : $"Requisito prestazioni {i:D6}",
-                ApplicabileBanco = (i & 1) == 0,
-                ApplicabileVeicolo = true,
                 ModificatoDa = "Seed"
             })
             .ToList());

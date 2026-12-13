@@ -211,38 +211,42 @@ public sealed class SharedReadContentionTests : IDisposable
     }
 
     /// <summary>
-    /// Fail-closed preservato. Se la contesa non si libera entro la finestra di retry il workspace si blocca
-    /// comunque (mai "nel dubbio procedi"), ma il messaggio dichiara la contesa di I/O e dice esplicitamente
-    /// che il marker non risulta danneggiato: l'utente non va a caccia di una corruzione inesistente.
+    /// CONTRATTO AGGIORNATO (review fix #3). Prima: contesa persistente sul marker = blocco anche della LETTURA. Ora la lettura non e' mai
+    /// bloccata da un marker illeggibile (un file bloccato/placeholder non dimostra che ci sia una scrittura in corso). La SCRITTURA resta
+    /// fail-closed e il messaggio distingue ancora la contesa di I/O dalla corruzione, cosi' l'utente non va a caccia di un danno inesistente.
     /// </summary>
     [Fact]
-    public void Guard_ContesaPersistenteSulMarker_BloccaMaDistingueLaContesaDallaCorruzione()
+    public void Guard_ContesaPersistenteSulMarker_LaLetturaNonBloccaMaLaScritturaSiEDistingueLaContesaDallaCorruzione()
     {
         var paths = new DataPaths(_root);
         var markerPath = ScriviMarker("PC-BLOCCATO", "save-test:TC-BLOCCATO");
 
         using var esclusivo = new FileStream(markerPath, FileMode.Open, FileAccess.Read, FileShare.None);
 
-        Assert.False(SharedWorkflowTransactionGuard.CanReadConsistently(paths, out var messaggio));
-        Assert.Contains("contesa", messaggio, StringComparison.OrdinalIgnoreCase);
-        Assert.Contains("non risulta danneggiato", messaggio, StringComparison.OrdinalIgnoreCase);
-        Assert.DoesNotContain("recovery", messaggio, StringComparison.OrdinalIgnoreCase);
+        Assert.True(SharedWorkflowTransactionGuard.CanReadConsistently(paths, out _));
+        var ex = Assert.Throws<IOException>(() => SharedWorkflowTransactionGuard.EnsureNoBlockingTransaction(paths, "scrittura-di-prova"));
+        Assert.Contains("temporaneamente bloccato", ex.Message, StringComparison.OrdinalIgnoreCase);
+        Assert.Contains("non risulta danneggiato", ex.Message, StringComparison.OrdinalIgnoreCase);
+        Assert.DoesNotContain("recovery", ex.Message, StringComparison.OrdinalIgnoreCase);
     }
 
-    /// <summary>Regressione: un marker davvero corrotto deve continuare a bloccare, come prima della C2.</summary>
+    /// <summary>
+    /// CONTRATTO AGGIORNATO (review fix #3): un marker davvero corrotto continua a bloccare le SCRITTURE (fail-closed fino all'osservazione
+    /// monotona + quarantena con evidenza), ma non blocca piu' le LETTURE: prima congelava per sempre l'intera visualizzazione.
+    /// </summary>
     [Fact]
-    public void Guard_MarkerRealmenteCorrotto_ContinuaABloccare()
+    public void Guard_MarkerRealmenteCorrotto_BloccaLeScrittureMaNonLeLetture()
     {
         var paths = new DataPaths(_root);
         var markerPath = Path.Combine(_root, "_ditm", "transactions", $"{Guid.NewGuid():N}.pending.json");
         Directory.CreateDirectory(Path.GetDirectoryName(markerPath)!);
         File.WriteAllText(markerPath, "{broken");
 
-        Assert.False(SharedWorkflowTransactionGuard.CanReadConsistently(paths, out var messaggio));
-        Assert.Contains("illeggibile", messaggio, StringComparison.OrdinalIgnoreCase);
-        Assert.Contains("recovery", messaggio, StringComparison.OrdinalIgnoreCase);
-        Assert.Throws<IOException>(() =>
+        Assert.True(SharedWorkflowTransactionGuard.CanReadConsistently(paths, out _));
+        var ex = Assert.Throws<IOException>(() =>
             SharedWorkflowTransactionGuard.EnsureNoBlockingTransaction(paths, "scrittura-di-prova"));
+        Assert.Contains("illeggibile", ex.Message, StringComparison.OrdinalIgnoreCase);
+        Assert.Contains("recovery", ex.Message, StringComparison.OrdinalIgnoreCase);
     }
 
     /// <summary>

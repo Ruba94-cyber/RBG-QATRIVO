@@ -34,11 +34,12 @@ public sealed class ConteggioLavoroPerOperatoreTests
     }
 
     [Fact]
-    public void OperazioneSuDueEcu_ValeDue_NaENonTestataZero_ReteEsclusa()
+    public void OperazioneSuDueEcu_ValeUno_NaENonTestataZero_ReteEsclusa()
     {
         var rev = new Esecuzione { Iterazione = 1, Operatore = "Mario", Condizioni = [Op(Esito.Conforme, "BCM", "VMU"), Op(Esito.NonApplicabile, "BCM"), Op(Esito.DaEseguire, "BCM")] };
         var rete = new Esecuzione { Iterazione = 2, Operatore = "Mario", Origine = OrigineRevisione.Rete, Condizioni = [Op(Esito.Conforme, "BCM")] };
-        Assert.Equal(2, HomeViewModel.ContaEsecuzioniPerOperatore([Test(rev, rete)])["Mario"]);
+        // Regola utente 2026-12: piu' componente nella stessa operazione contano una volta sola.
+        Assert.Equal(1, HomeViewModel.ContaEsecuzioniPerOperatore([Test(rev, rete)])["Mario"]);
     }
 
     [Fact]
@@ -172,7 +173,7 @@ public sealed class ConteggioLavoroPerOperatoreTests
         var rev2 = RevCopia(rev1, 2, "Mario");
         var tc = Test(rev1, rev2);
         var unita = OperationalSemantics.OperatorWorkUnitsPerRevision(tc);
-        Assert.Equal([3, 0], unita);
+        Assert.Equal([2, 0], unita);
         Assert.Equal(unita.Sum(), HomeViewModel.ContaEsecuzioniPerOperatore([tc])["Mario"]);
     }
 }

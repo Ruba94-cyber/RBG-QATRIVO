@@ -36,7 +36,19 @@ public static class VistaCampiOperazione
     {
         if (haValore) return false;
         if (overrides.TryGetValue(chiave, out var mostra)) return !mostra;
+        if (OverrideLegacyWorkingUnit(chiave, overrides) is { } mostraLegacy) return !mostraLegacy;
         return nascostiDelTemplate?.Contains(chiave, StringComparer.OrdinalIgnoreCase) == true;
+    }
+
+    /// <summary>7.5.1, lettura compatibile senza riscrivere i Test: un override salvato sul vecchio campo unico UnitLogger "Pacchetto + rev."
+    /// vale per entrambi i campi separati "Pacchetto"/"Versione Pacchetto" che lo hanno sostituito, finche' il Test non ha un
+    /// override esplicito per il campo separato. Null se non applicabile.</summary>
+    private static bool? OverrideLegacyWorkingUnit(string chiave, IReadOnlyDictionary<string, bool> overrides)
+    {
+        if (overrides.Count == 0 || !Services.RevisioneUdtService.EChiaveCampoSeparato(chiave)) return null;
+        foreach (var (chiaveOverride, mostra) in overrides)
+            if (Services.RevisioneUdtService.EChiaveCampoUnico(chiaveOverride)) return mostra;
+        return null;
     }
 
     /// <summary>Imposta la visibilita' voluta di un campo. Se coincide col default del tipo di test l'override viene tolto.</summary>
@@ -45,7 +57,13 @@ public static class VistaCampiOperazione
     {
         var overrides = LeggiOverride(valoriTest);
         var defaultVisibile = nascostiDelTemplate?.Contains(chiave, StringComparer.OrdinalIgnoreCase) != true;
-        if (visibile == defaultVisibile) overrides.Remove(chiave);
+        // Con un override legacy del campo unico WU (vedi OverrideLegacyWorkingUnit) togliere l'override del campo separato lo
+        // riporterebbe al valore legacy, non al default: la scelta resta esplicita.
+        if (visibile == defaultVisibile)
+        {
+            overrides.Remove(chiave);
+            if (OverrideLegacyWorkingUnit(chiave, overrides) is { } legacy && legacy != visibile) overrides[chiave] = visibile;
+        }
         else overrides[chiave] = visibile;
         ScriviOverride(valoriTest, overrides);
     }

@@ -166,18 +166,21 @@ public sealed class ConteggiPianificazioneReteTests : IDisposable
         Assert.Equal(2, s.RevisionCount);          // solo le REV eseguite (non la pianificata di A)
         Assert.Equal(1, s.TestedCount);
         Assert.Equal(1, s.ConformingCount);        // la REV Rete ha portato B a Conforme
-        Assert.Equal(2, s.OperationAttemptCount);  // l'operazione di rete conta sul test
+        Assert.Equal(1, s.OperationAttemptCount);  // dalla 7.9.0 (regola 2026-12) le operazioni del test contano solo sull'ultima REV (qui quella di Rete); le REV precedenti sono storico
 
         var service = new LocalOperationalStatisticsService(store.DatabasePath);
         var o = service.GetArchiveStatistics();
         Assert.Equal(2, o.RevisionCount);
         Assert.Equal(1, o.TestedCount);
         Assert.Equal(1, o.ConformingCount);
-        Assert.Equal(2, o.OperationAttemptCount);
+        Assert.Equal(1, o.OperationAttemptCount);   // idem: solo l'ultima REV
 
         var byEcu = Assert.Single(service.GetByEcu());
-        Assert.Equal(2, byEcu.OperationAttemptCount);
-        var byOp = Assert.Single(service.GetByOperator());
+        Assert.Equal(1, byEcu.OperationAttemptCount);
+        // Per operatore: percorso di produzione = indice (test_revision, include le REV superate). Il servizio operativo
+        // legge le operazioni dall'indice, che dalla 7.9.0 contiene solo l'ultima REV (qui di Rete): nessun operatore.
+        Assert.Empty(service.GetByOperator());
+        var byOp = Assert.Single(store.GetOperatorOperationStatistics());
         Assert.Equal("Mario", byOp.Operator);
         Assert.Equal(1, byOp.OperationAttemptCount);
         Assert.Equal(1, byOp.RevisionCount);

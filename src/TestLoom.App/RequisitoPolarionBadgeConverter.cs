@@ -29,15 +29,33 @@ public sealed class RequisitoPolarionBadgeConverter : IMultiValueConverter
 
     public static RequisitoBadge? Crea(DataPaths? paths, string id)
     {
-        var s = RequisitoPolarionCache.TryGet(paths, id);
-        if (s is not { Collegato: true }) return null;
+        var tutti = RequisitoPolarionCache.TryGetTutti(paths, id);
+        if (tutti is not { Count: > 0 } || !tutti[0].Collegato) return null;
+        var s = tutti[0];
         var loc = LocalizationService.Instance;
-        var testo = s.TestoBreve(loc);
-        var tip = id + " · " + s.Link + "\n" + RequisitoPolarionUi.EtichettaClasse(s.Classe) +
-                  (s.Classe == PolarionStatoClasse.NonDisponibile ? "" : "\n" + loc.Scegli("Commenti", "Comments", "Commentaires") + ": " + s.Commenti) +
-                  "\n" + loc.Scegli("Clic per il dettaglio", "Click for details", "Clic pour le détail");
+        var testo = s.TestoBreve(loc) + (tutti.Count > 1 ? " (+" + (tutti.Count - 1) + ")" : "");
+        var tip = id + "\n" + TooltipCollegamenti(tutti, loc) + "\n" + loc.Scegli("Clic per il dettaglio", "Click for details", "Clic pour le détail");
         return new RequisitoBadge { Id = id, Testo = id + " · " + testo, Tooltip = tip, Pennello = RequisitoPolarionUi.Pennello(s.Classe, s.Obsoleto) };
     }
+
+    /// <summary>Una riga per collegamento: "PROGETTO/ID · classe · commenti" (7.5.0, collegamenti multipli).</summary>
+    private static string TooltipCollegamenti(IReadOnlyList<RequisitoPolarionStato> stati, LocalizationService loc) =>
+        string.Join("\n", stati.Where(s => s.Collegato).Select(s => s.Link + " · " + RequisitoPolarionUi.EtichettaClasse(s.Classe) +
+            (s.Classe == PolarionStatoClasse.NonDisponibile ? "" : " · " + loc.Scegli("Commenti", "Comments", "Commentaires") + ": " + s.Commenti)));
+
+    /// <summary>Testo della cella Ticketing della tabella Requisiti: tutti i collegamenti, ciascuno con lo stato in cache
+    /// ("PROGETTO/ID: stato; ...") se la cache corrisponde ai collegamenti correnti, altrimenti i soli collegamenti.</summary>
+    internal static string TestoCella(IReadOnlyList<RequisitoPolarionLink> links, IReadOnlyList<RequisitoPolarionStato>? stati, LocalizationService loc)
+    {
+        if (stati is null || !Coerente(links, stati)) return RequisitoPolarionRegole.FormattaElenco(links);
+        return links.Count == 1 ? stati[0].TestoBreve(loc)
+            : string.Join("; ", stati.Select(s => s.Link!.Value.WorkItemId + ": " + s.TestoBreve(loc)));
+    }
+
+    /// <summary>La cache descrive esattamente i collegamenti correnti (stesso ordine, senza maiuscole)?</summary>
+    internal static bool Coerente(IReadOnlyList<RequisitoPolarionLink> links, IReadOnlyList<RequisitoPolarionStato>? stati) =>
+        stati is not null && links.Count > 0 && stati.Count == links.Count &&
+        links.Zip(stati).All(p => p.Second.Link is { } l && ConfrontoSenzaMaiuscole.Instance.Equals(l, p.First));
 
     public object? Convert(IList<object?> values, Type targetType, object? parameter, CultureInfo culture)
     {
@@ -56,20 +74,21 @@ public sealed class RequisitoPolarionBadgeConverter : IMultiValueConverter
         }
         if (values.Count > 0 && values[0] is Requisito req)
         {
-            // Cella della tabella Requisiti: il collegamento puo essere appena stato modificato e non ancora salvato.
-            var link = RequisitoPolarionRegole.Di(req);
+            // Cella della tabella Requisiti: i collegamenti possono essere appena stati modificati e non ancora salvati.
+            var links = RequisitoPolarionRegole.Tutti(req);
             var inModifica = values.Count > 3 && values[3] is true;
             var loc = LocalizationService.Instance;
-            var b = link is null ? null : Crea(paths, req.Id);
-            var coerente = b is not null && RequisitoPolarionCache.TryGet(paths, req.Id)?.Link is { } l && ConfrontoSenzaMaiuscole.Instance.Equals(l, link.Value);
+            var stati = links.Count == 0 ? null : RequisitoPolarionCache.TryGetTutti(paths, req.Id);
+            var coerente = Coerente(links, stati);
             return modo switch
             {
-                "pennello" => coerente ? b!.Pennello : Brushes.Gray,
-                "tooltip" => coerente ? b!.Tooltip : link is null
-                    ? (inModifica ? loc.Scegli("Clic per collegare il requisito a un work item Ticketing (progetto e ID)", "Click to link the requirement to a Ticketing work item (project and ID)", "Cliquez pour lier l'exigence à un work item Ticketing (projet et ID)")
+                "pennello" => coerente ? RequisitoPolarionUi.Pennello(stati![0].Classe, stati[0].Obsoleto) : Brushes.Gray,
+                "tooltip" => coerente ? req.Id + "\n" + TooltipCollegamenti(stati!, loc) + "\n" + loc.Scegli("Clic per il dettaglio", "Click for details", "Clic pour le détail")
+                    : links.Count == 0
+                    ? (inModifica ? loc.Scegli("Clic per collegare il requisito a uno o piu work item Ticketing (progetto e ID)", "Click to link the requirement to one or more Ticketing work items (project and ID)", "Cliquez pour lier l'exigence à un ou plusieurs work items Ticketing (projet et ID)")
                                   : loc.Scegli("Nessun collegamento Ticketing", "No Ticketing link", "Aucun lien Ticketing"))
-                    : link.Value + " · " + loc.Scegli("non ancora sincronizzato o non salvato", "not yet synced or not saved", "pas encore synchronisé ou enregistré"),
-                _ => link is null ? (inModifica ? loc.Scegli("Collega…", "Link…", "Lier…") : loc.Scegli("Non collegato", "Not linked", "Non lié")) : coerente ? b!.Testo.Substring(req.Id.Length + 3) : link.Value.ToString()
+                    : RequisitoPolarionRegole.FormattaElenco(links) + " · " + loc.Scegli("non ancora sincronizzato o non salvato", "not yet synced or not saved", "pas encore synchronisé ou enregistré"),
+                _ => links.Count == 0 ? (inModifica ? loc.Scegli("Collega…", "Link…", "Lier…") : loc.Scegli("Non collegato", "Not linked", "Non lié")) : TestoCella(links, stati, loc)
             };
         }
         if (values.Count > 0 && values[0] is TestCase tc)

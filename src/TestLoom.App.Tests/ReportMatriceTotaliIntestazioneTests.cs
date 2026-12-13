@@ -306,7 +306,12 @@ public sealed class ReportMatriceTotaliIntestazioneTests
             var mario = CreaTest("T-1", "Lettura guasto", "BCM", "Dalia A", "Mario", new DateTime(2026, 1, 1), Esito.Conforme);
             state.TestCases.Save(mario, true);
 
-            var bytes = ReportService.GeneraExcel(new ReportFilter(), state, "Operatore Prova A", ConfigEcuAssegnatario);
+            // Feedback 2026-11-30: i riassunti % sono opzionali (spenti di default); qui si verificano accesi.
+            var config = new ConfigurazioneMatriceReport
+            {
+                AsseX = DimensioniMatrice.Componente, AsseY = DimensioniMatrice.Assegnatario, PercentualeRighe = true, PercentualeColonne = true,
+            };
+            var bytes = ReportService.GeneraExcel(new ReportFilter(), state, "Operatore Prova A", config);
             using var workbook = new XLWorkbook(new MemoryStream(bytes));
             var foglio = workbook.Worksheet("Matrice configurabile");
 

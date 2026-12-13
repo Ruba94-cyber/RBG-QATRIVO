@@ -1504,6 +1504,37 @@ public partial class ImpostazioniViewModel : ViewModelBase, IDisposable
         OnPropertyChanged(nameof(FileConProblemi));
     }
 
+    [ObservableProperty] private bool rigenerazioneIndiceAllegatiInCorso;
+
+    /// <summary>Rigenera allegati/test/_INDICE_ALLEGATI.csv su richiesta (feedback 2026-11-30, sezione C): mai a ogni
+    /// salvataggio, per non far riscrivere lo stesso file condiviso da tutti i PC. Usa la fotografia in memoria dei
+    /// Test (indice locale) e gira fuori dal thread UI; gli errori sono mostrati e registrati, mai propagati.</summary>
+    [RelayCommand]
+    private async Task RigeneraIndiceAllegati()
+    {
+        if (RigenerazioneIndiceAllegatiInCorso) return;
+        if (!_state.CartellaValida)
+        {
+            MessaggioErrore = LocalizationService.Instance.Traduci("ImpApriCartellaDatiValidaMsg");
+            return;
+        }
+        RigenerazioneIndiceAllegatiInCorso = true;
+        try
+        {
+            var paths = _state.Paths;
+            var tests = _state.TestCases.GetAll(true);
+            var esito = await Task.Run(() => IndiceAllegatiTestService.Rigenera(paths, tests));
+            if (esito.Riuscito)
+            {
+                MessaggioErrore = null;
+                Messaggio = string.Format(LocalizationService.Instance.Traduci("IndiceAllegatiRigeneratoFmt"), esito.Righe, esito.EtichetteScritte, esito.EtichetteNonScritte);
+            }
+            else
+                MessaggioErrore = string.Format(LocalizationService.Instance.Traduci("IndiceAllegatiErroreFmt"), esito.Errore);
+        }
+        finally { RigenerazioneIndiceAllegatiInCorso = false; }
+    }
+
     /// <summary>Prova a marcare tutti gli allegati come "solo online" per liberare spazio locale su OneDrive/
     /// SharePoint Files On-Demand (Addendum: grill-me 2026-08-18, quarta follow-up): utile ripeterlo dopo che
     /// OneDrive ha ri-scaricato tutto in locale (nuovo PC, resync, ecc.).</summary>

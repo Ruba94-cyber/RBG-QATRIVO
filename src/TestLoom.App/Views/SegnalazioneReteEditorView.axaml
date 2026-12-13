@@ -1,4 +1,4 @@
-<UserControl xmlns="https://github.com/avaloniaui" xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+<UserControl xmlns="https://github.com/avaloniaui" xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml" xmlns:controls="using:TestLoom.App.Views.Controls"
              xmlns:vm="using:TestLoom.App.ViewModels" xmlns:local="using:TestLoom.App"
              xmlns:models="using:TestLoom.App.Models"
              xmlns:conv="using:Avalonia.Data.Converters"
@@ -141,8 +141,8 @@
       </StackPanel></Border>
 
       <Border Classes="Card" IsEnabled="{Binding PuoModificare}"><StackPanel Spacing="10"><TextBlock Text="{Binding Source={x:Static services:LocalizationService.Instance}, Path=Lingua, Converter={x:Static services:TraduciConverter.Instance}, ConverterParameter=SegEdSezStrumentoRete}" Classes="SectionTitle"/>
-        <ComboBox ItemsSource="{Binding StrumentiDisponibili}" SelectedItem="{Binding StrumentoSelezionato}" AutomationProperties.AutomationId="Segnalazione_Strumento_Combo" PlaceholderText="{Binding Source={x:Static services:LocalizationService.Instance}, Path=Lingua, Converter={x:Static services:TraduciConverter.Instance}, ConverterParameter=SegEdStrumentoPlaceholder}"/>
-        <ItemsControl ItemsSource="{Binding CampiStrumento}"><ItemsControl.ItemTemplate><DataTemplate x:DataType="vm:CampoSegnalazioneReteRiga"><StackPanel Spacing="3" Margin="0,0,0,6"><TextBlock Text="{Binding Nome}" FontWeight="SemiBold"/><TextBox Text="{Binding Valore}" IsVisible="{Binding ETesto}"/><ComboBox ItemsSource="{Binding Opzioni}" SelectedItem="{Binding Valore}" IsVisible="{Binding ELista}"/><CheckBox Content="{Binding Source={x:Static services:LocalizationService.Instance}, Path=Lingua, Converter={x:Static services:TraduciConverter.Instance}, ConverterParameter=SelezionatoCheck}" IsChecked="{Binding ValoreCheckbox}" IsVisible="{Binding ECheckbox}"/></StackPanel></DataTemplate></ItemsControl.ItemTemplate></ItemsControl>
+        <ComboBox controls:ElencoConRicerca.Attivo="True" ItemsSource="{Binding StrumentiDisponibili}" SelectedItem="{Binding StrumentoSelezionato}" AutomationProperties.AutomationId="Segnalazione_Strumento_Combo" PlaceholderText="{Binding Source={x:Static services:LocalizationService.Instance}, Path=Lingua, Converter={x:Static services:TraduciConverter.Instance}, ConverterParameter=SegEdStrumentoPlaceholder}"/>
+        <ItemsControl ItemsSource="{Binding CampiStrumento}"><ItemsControl.ItemTemplate><DataTemplate x:DataType="vm:CampoSegnalazioneReteRiga"><StackPanel Spacing="3" Margin="0,0,0,6"><TextBlock Text="{Binding Nome}" FontWeight="SemiBold"/><TextBox Text="{Binding Valore}" IsVisible="{Binding ETesto}"/><ComboBox controls:ElencoConRicerca.Attivo="True" ItemsSource="{Binding Opzioni}" SelectedItem="{Binding Valore}" IsVisible="{Binding ELista}"/><CheckBox Content="{Binding Source={x:Static services:LocalizationService.Instance}, Path=Lingua, Converter={x:Static services:TraduciConverter.Instance}, ConverterParameter=SelezionatoCheck}" IsChecked="{Binding ValoreCheckbox}" IsVisible="{Binding ECheckbox}"/></StackPanel></DataTemplate></ItemsControl.ItemTemplate></ItemsControl>
       </StackPanel></Border>
 
       <!-- Operazioni della segnalazione (feedback utente 2026-09-18: "i campi... dovrebbero essere per
@@ -164,13 +164,13 @@
                   <Grid ColumnDefinitions="*,*,Auto">
                     <StackPanel Grid.Column="0" Spacing="2" Margin="0,0,8,0">
                       <TextBlock Text="{Binding Source={x:Static services:LocalizationService.Instance}, Path=Lingua, Converter={x:Static services:TraduciConverter.Instance}, ConverterParameter=EcuTitolo}" Classes="Muted" FontSize="12"/>
-                      <ComboBox HorizontalAlignment="Stretch" SelectedItem="{Binding Componente, Mode=OneWay}"
+                      <ComboBox controls:ElencoConRicerca.Attivo="True" HorizontalAlignment="Stretch" SelectedItem="{Binding Componente, Mode=OneWay}"
                                 ItemsSource="{Binding #Root.((vm:SegnalazioneReteEditorViewModel)DataContext).Componente}"
                                 SelectionChanged="OnEcuOperazioneModificata"/>
                     </StackPanel>
                     <StackPanel Grid.Column="1" Spacing="2" Margin="0,0,8,0">
                       <TextBlock Text="{Binding Source={x:Static services:LocalizationService.Instance}, Path=Lingua, Converter={x:Static services:TraduciConverter.Instance}, ConverterParameter=FiltroFunzionalita}" Classes="Muted" FontSize="12"/>
-                      <ComboBox HorizontalAlignment="Stretch" SelectedItem="{Binding Funzionalita, Mode=OneWay}"
+                      <ComboBox controls:ElencoConRicerca.Attivo="True" HorizontalAlignment="Stretch" SelectedItem="{Binding Funzionalita, Mode=OneWay}"
                                 ItemsSource="{Binding #Root.((vm:SegnalazioneReteEditorViewModel)DataContext).Funzionalita}"
                                 SelectionChanged="OnFunzionalitaOperazioneModificata"/>
                     </StackPanel>
@@ -191,7 +191,7 @@
                             <TextBox Grid.Column="0" Text="{Binding Valore}"/>
                             <TextBlock Grid.Column="1" Text="{Binding UnitaMisura}" IsVisible="{Binding HaUnitaMisura}" VerticalAlignment="Center" Margin="6,0,0,0" Classes="Muted"/>
                           </Grid>
-                          <ComboBox HorizontalAlignment="Stretch" ItemsSource="{Binding OpzioniVisualizzate}" SelectedItem="{Binding Valore}" IsVisible="{Binding Tipo, Converter={x:Static local:TipoCampoEqualsConverter.Instance}, ConverterParameter=Lista}"/>
+                          <ComboBox controls:ElencoConRicerca.Attivo="True" HorizontalAlignment="Stretch" ItemsSource="{Binding OpzioniVisualizzate}" SelectedItem="{Binding Valore}" IsVisible="{Binding Tipo, Converter={x:Static local:TipoCampoEqualsConverter.Instance}, ConverterParameter=Lista}"/>
                           <ToggleSwitch IsChecked="{Binding ValoreCheckbox}" OnContent="{Binding Source={x:Static services:LocalizationService.Instance}, Path=Lingua, Converter={x:Static services:TraduciConverter.Instance}, ConverterParameter=OrigineSi}" OffContent="{Binding Source={x:Static services:LocalizationService.Instance}, Path=Lingua, Converter={x:Static services:TraduciConverter.Instance}, ConverterParameter=OrigineNo}" IsVisible="{Binding Tipo, Converter={x:Static local:TipoCampoEqualsConverter.Instance}, ConverterParameter=Checkbox}"/>
                           <CalendarDatePicker HorizontalAlignment="Stretch" SelectedDateFormat="Custom" CustomDateFormatString="dd/MM/yyyy" PlaceholderText="{Binding Source={x:Static services:LocalizationService.Instance}, Path=Lingua, Converter={x:Static services:TraduciConverter.Instance}, ConverterParameter=DataPlaceholder}"
                                               SelectedDate="{Binding Valore, Converter={x:Static local:DataTestoConverter.Instance}}"
@@ -216,7 +216,7 @@
                                     <TextBox Grid.Column="0" Text="{Binding Valore}"/>
                                     <TextBlock Grid.Column="1" Text="{Binding UnitaMisura}" IsVisible="{Binding HaUnitaMisura}" VerticalAlignment="Center" Margin="6,0,0,0" Classes="Muted"/>
                                   </Grid>
-                                  <ComboBox HorizontalAlignment="Stretch" ItemsSource="{Binding OpzioniVisualizzate}" SelectedItem="{Binding Valore}" IsVisible="{Binding Tipo, Converter={x:Static local:TipoCampoEqualsConverter.Instance}, ConverterParameter=Lista}"/>
+                                  <ComboBox controls:ElencoConRicerca.Attivo="True" HorizontalAlignment="Stretch" ItemsSource="{Binding OpzioniVisualizzate}" SelectedItem="{Binding Valore}" IsVisible="{Binding Tipo, Converter={x:Static local:TipoCampoEqualsConverter.Instance}, ConverterParameter=Lista}"/>
                                   <ToggleSwitch IsChecked="{Binding ValoreCheckbox}" OnContent="{Binding Source={x:Static services:LocalizationService.Instance}, Path=Lingua, Converter={x:Static services:TraduciConverter.Instance}, ConverterParameter=OrigineSi}" OffContent="{Binding Source={x:Static services:LocalizationService.Instance}, Path=Lingua, Converter={x:Static services:TraduciConverter.Instance}, ConverterParameter=OrigineNo}" IsVisible="{Binding Tipo, Converter={x:Static local:TipoCampoEqualsConverter.Instance}, ConverterParameter=Checkbox}"/>
                                   <CalendarDatePicker HorizontalAlignment="Stretch" SelectedDateFormat="Custom" CustomDateFormatString="dd/MM/yyyy" PlaceholderText="{Binding Source={x:Static services:LocalizationService.Instance}, Path=Lingua, Converter={x:Static services:TraduciConverter.Instance}, ConverterParameter=DataPlaceholder}"
                                                       SelectedDate="{Binding Valore, Converter={x:Static local:DataTestoConverter.Instance}}"

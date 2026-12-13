@@ -89,7 +89,8 @@ internal static class OracoloSorgentiHome
         ) THEN NULL ELSE r.outcome END AS outcome,
         r.data_ticks, r.revision_index, 0 AS attempt_index
         FROM test_revision r JOIN dichiarate d ON d.uid = r.test_uid
-        WHERE NOT EXISTS (
+        WHERE r.revision_index = (SELECT MAX(x.revision_index) FROM test_revision x WHERE x.test_uid = r.test_uid)
+        AND NOT EXISTS (
         SELECT 1 FROM test_operation_attempt a
         WHERE a.test_uid = r.test_uid AND a.revision_index = r.revision_index AND a.is_effective = 1
         AND NOT EXISTS (

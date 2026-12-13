@@ -590,6 +590,16 @@ public partial class SegnalazioneReteEditorViewModel : ViewModelBase
         ModificheNonSalvate = true;
     }
 
+    /// <summary>7.5.1: dopo le voci della Pacchetto separata, toglie il valore legacy del campo unico rimasto nello stesso
+    /// dizionario (stessa regola del Test, vedi TestCaseEditorViewModel.VociWorkingUnitUdt): il valore importato non resta oscurato.</summary>
+    private static void AggiungiRimozioneLegacyWorkingUnit(List<VoceImportUdt> voci, int primaVoceWorkingUnit)
+    {
+        var voceNome = voci.Skip(primaVoceWorkingUnit).FirstOrDefault(v => v.Campo == RisolutoreCampiUdt.WorkingUnit.Canonico);
+        if (voceNome?.Scrittura?.Destinazione is not { } destinazione) return;
+        if (RevisioneUdtService.ScritturaRimozioneLegacy(destinazione) is { } rimozione)
+            voci.Add(new VoceImportUdt(rimozione.Campo, rimozione, Accessoria: true));
+    }
+
     /// <summary>Stesso schema di ChangeRequestEditorViewModel.AggiungiTicket/ApriTicket/RimuoviTicket, sul
     /// modello CollegamentoPolarion (non TicketRif: è quello già usato da NonConformita).</summary>
     [RelayCommand]

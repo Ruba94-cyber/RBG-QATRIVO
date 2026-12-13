@@ -48,13 +48,13 @@ public sealed class TestCaseCompleteExportServiceTests
     }
 
     [Fact]
-    public void Workbook_ContieneTuttiIFogliELeOperazioniDiOgniRevisione()
+    public void Workbook_ContieneTuttiIFogliESoloLUltimaRevisione()
     {
         var tc = CreaTest("TEST-101");
         tc.Esecuzioni.Add(new Esecuzione
         {
             Iterazione = 2, Data = new DateTime(2026, 11, 7), Esito = Esito.Conforme,
-            Condizioni = { new Condizione { Esito = Esito.Conforme, Nota = "Riprova conforme" } }
+            Condizioni = { new Condizione { Esito = Esito.Conforme, Nota = "Riprova conforme", Guasto = "P0100" } }
         });
         using var wb = TestCaseCompleteExportService.CreaWorkbook([tc]);
         Assert.Contains("Guida", wb.Worksheets.Select(x => x.Name));
@@ -64,8 +64,8 @@ public sealed class TestCaseCompleteExportServiceTests
         Assert.Contains("Campi", wb.Worksheets.Select(x => x.Name));
         Assert.Contains("Campi strumenti", wb.Worksheets.Select(x => x.Name));
         Assert.Equal(2, wb.Worksheet("Test").RowsUsed().Count());
-        Assert.Equal(3, wb.Worksheet("Revisioni").RowsUsed().Count());
-        Assert.Equal(3, wb.Worksheet("Operazioni").RowsUsed().Count());
+        Assert.Equal(2, wb.Worksheet("Revisioni").RowsUsed().Count());
+        Assert.Equal(2, wb.Worksheet("Operazioni").RowsUsed().Count());
         Assert.Contains(wb.Worksheet("Test").RowsUsed().Skip(1), r => r.Cell(1).GetString() == "TEST-101");
         Assert.Contains(wb.Worksheet("Operazioni").RowsUsed().Skip(1), r => r.Cell(9).GetString() == "P0100");
     }

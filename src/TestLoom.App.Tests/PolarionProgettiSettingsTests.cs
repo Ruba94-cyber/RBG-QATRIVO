@@ -54,7 +54,7 @@ public sealed class PolarionProgettiSettingsTests : IDisposable
     public void EstaNonDuplicato_EPuoAvereUnNomeLeggibile()
     {
         var s = Carica();
-        s.Progetti = new() { new() { Id = "esta_tickets", Nome = "Ticket TICKET" }, new() { Id = "REQ_X", Nome = "X" } };
+        s.Progetti = new() { new() { Id = "ticket_tickets", Nome = "Ticket TICKET" }, new() { Id = "REQ_X", Nome = "X" } };
         PolarionApiSettingsService.Save(_paths, s, true);
         var effettivi = Carica().ProgettiEffettivi();
         Assert.Equal(new[] { "TICKET_Tickets", "REQ_X" }, effettivi.Select(p => p.Id).ToArray());

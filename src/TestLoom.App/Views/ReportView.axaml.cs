@@ -37,8 +37,6 @@ public partial class ReportView : UserControl
     internal static void SegnalaErroreExportReport(ReportViewModel vm, Exception errore) =>
         vm.MessaggioErrore = string.Format(LocalizationService.Instance.Traduci("GenerazioneReportNonRiuscitaFmt"), errore.Message);
 
-    private AutoCompleteRicercaCollegamento? _ricercaEcu;
-    private AutoCompleteRicercaCollegamento? _ricercaVeicolo;
     private StatoRidimensionamentoMatrice? _ridimensionamentoMatrice;
 
     private enum AsseRidimensionamentoMatrice { Colonne, Righe, Viewport }
@@ -52,31 +50,7 @@ public partial class ReportView : UserControl
         MatriceViewport.AddHandler(InputElement.PointerMovedEvent, OnMatriceResizePointerMoved, RoutingStrategies.Tunnel, handledEventsToo: true);
         MatriceViewport.AddHandler(InputElement.PointerReleasedEvent, OnMatriceResizePointerReleased, RoutingStrategies.Tunnel, handledEventsToo: true);
         MatriceViewport.AddHandler(InputElement.PointerCaptureLostEvent, OnMatriceResizePointerCaptureLost, RoutingStrategies.Direct, handledEventsToo: true);
-        AttachedToVisualTree += OnCollegaRicercheSelettori;
-        DetachedFromVisualTree += OnScollegaRicercheSelettori;
     }
-
-    /// <summary>componente e veicoli possono superare le migliaia di voci: il menu usa il motore di ricerca dei selettori
-    /// invece del filtro sincrono di AutoCompleteBox. Il collegamento vive mentre la vista e' nell'albero visuale.</summary>
-    private void OnCollegaRicercheSelettori(object? sender, VisualTreeAttachmentEventArgs e)
-    {
-        _ricercaEcu ??= new AutoCompleteRicercaCollegamento(EcuAutoCompleteBox, () => SorgenteEcu());
-        _ricercaVeicolo ??= new AutoCompleteRicercaCollegamento(VeicoliAutoCompleteBox, () => SorgenteVeicoli());
-    }
-
-    private void OnScollegaRicercheSelettori(object? sender, VisualTreeAttachmentEventArgs e)
-    {
-        _ricercaEcu?.Dispose();
-        _ricercaEcu = null;
-        _ricercaVeicolo?.Dispose();
-        _ricercaVeicolo = null;
-    }
-
-    private IReadOnlyList<string> SorgenteEcu() =>
-        (IReadOnlyList<string>?)(DataContext as ReportViewModel)?.EcuDisponibili ?? Array.Empty<string>();
-
-    private IReadOnlyList<string> SorgenteVeicoli() =>
-        (IReadOnlyList<string>?)(DataContext as ReportViewModel)?.VeicoliDisponibili ?? Array.Empty<string>();
 
     private void OnApriFiltroMultiSelect(object? sender, RoutedEventArgs e)
     {
@@ -84,10 +58,21 @@ public partial class ReportView : UserControl
         FiltroMultiSelectFlyoutHelper.Apri(button, filtro);
     }
 
-    private void OnMatriceViewportSizeChanged(object? sender, SizeChangedEventArgs e)
+    private void OnMatriceViewportSizeChanged(object? sender, SizeChangedEventArgs e) => AggiornaMisureMatrice();
+
+    /// <summary>Le intestazioni, i totali e la barra di scorrimento hanno altezze reali che dipendono da
+    /// livelli, stato e tema: la finestra di righe usa queste misure, non costanti stimate.</summary>
+    private void OnMatriceAreaSizeChanged(object? sender, SizeChangedEventArgs e) => AggiornaMisureMatrice();
+
+    private void AggiornaMisureMatrice()
     {
-        if (DataContext is ReportViewModel vm && sender is Control viewport)
-            vm.AggiornaDimensioniViewportMatrice(viewport.Bounds.Width, viewport.Bounds.Height);
+        if (DataContext is not ReportViewModel vm || this.FindControl<Grid>("MatriceViewport") is not { } viewport
+            || this.FindControl<ScrollViewer>("MatriceContenuto") is not { } area
+            || this.FindControl<StackPanel>("MatriceIntestazioniColonne") is not { } intestazioni
+            || this.FindControl<StackPanel>("MatriceTotaliColonne") is not { } totali) return;
+        // L'area dati e' il ScrollViewer: la sua altezza esclude la barra orizzontale e la maniglia di ridimensionamento.
+        vm.AggiornaDimensioniViewportMatrice(viewport.Bounds.Width, viewport.Bounds.Height,
+            area.Bounds.Height, intestazioni.Bounds.Height + totali.Bounds.Height);
     }
 
     private void OnMatriceResizePointerPressed(object? sender, PointerPressedEventArgs e)
@@ -260,6 +245,7 @@ public partial class ReportView : UserControl
     {
         if (DataContext is not ReportViewModel vm || sender is not Control { DataContext: CellaMatriceReport cella }) return;
         if (TopLevel.GetTopLevel(this) is not Window owner) return;
+        var posizione = CatturaPosizionePagina();
         try
         {
             var titolo = $"{ReportMatriceService.EtichettaPercorso(cella.Riga)} × {ReportMatriceService.EtichettaPercorso(cella.Colonna)}";
@@ -267,17 +253,33 @@ public partial class ReportView : UserControl
             await finestra.ShowDialog<bool?>(owner);
         }
         catch (Exception ex) { CrashLogService.Registra("Correzione stato matrice report", ex); }
+        finally { RipristinaPosizionePagina(posizione); }
+    }
+
+    /// <summary>La rigenerazione della matrice (salvataggio/rimozione di un valore manuale) ricostruisce il contenuto e
+    /// riporta lo ScrollViewer di pagina in cima: l'offset va catturato prima e ripristinato dopo il layout.</summary>
+    private Avalonia.Vector CatturaPosizionePagina() => this.FindControl<ScrollViewer>("PaginaScroll")?.Offset ?? default;
+
+    private void RipristinaPosizionePagina(Avalonia.Vector posizione)
+    {
+        if (this.FindControl<ScrollViewer>("PaginaScroll") is not { } scroll || posizione == default) return;
+        void Applica() => scroll.Offset = posizione;
+        Applica();
+        Avalonia.Threading.Dispatcher.UIThread.Post(Applica, Avalonia.Threading.DispatcherPriority.Loaded);
+        Avalonia.Threading.Dispatcher.UIThread.Post(Applica, Avalonia.Threading.DispatcherPriority.Background);
     }
 
     /// <summary>Rimuove gli inserimenti manuali della cella: tornano a valere i Test (solo Master).</summary>
     private void OnRimuoviInserimentoManuale(object? sender, RoutedEventArgs e)
     {
         if (DataContext is not ReportViewModel vm || sender is not Control { DataContext: CellaMatriceReport cella }) return;
+        var posizione = CatturaPosizionePagina();
         try
         {
             vm.RimuoviInserimentoManuale(vm.RigheCorrezioneCella(cella).Where(r => r.ManualeVincente || r.ManualeSuperato).ToList(), out _);
         }
         catch (Exception ex) { CrashLogService.Registra("Rimozione inserimento manuale matrice report", ex); }
+        finally { RipristinaPosizionePagina(posizione); }
     }
 
     private async void OnOrdinaCampo(object? sender, RoutedEventArgs e)

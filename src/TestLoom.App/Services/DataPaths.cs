@@ -26,6 +26,9 @@ public class DataPaths
     public string ValutazioniRequisitoEcuVeicoloFile => Path.Combine(Root, "audit-valutazioni-requisito-componente-veicolo.json");
     public string StatiFunzionalitaEcuVeicoloFile => Path.Combine(Root, "report-stato-funzionalita-componente-veicolo.json");
 
+    /// <summary>Memoria delle associazioni dell'import UDTOperations: un file per PC (non autorevole, solo suggerimenti).</summary>
+    public string UdtImportMemoriaDir => Path.Combine(Root, "unitlogger-import-memoria");
+
     public string TestCasesDir => Path.Combine(Root, "testcases");
     public string TestCaseDir(string componente) => Path.Combine(TestCasesDir, SanitizeFolderName(componente));
     public string TestCaseFile(string componente, string id) => Path.Combine(TestCaseDir(componente), $"testcase_{id}.json");
@@ -68,6 +71,10 @@ public class DataPaths
     public string AllegatiNonConformitaRootDir => Path.Combine(AllegatiRootDir, "nc");
 
     public string AllegatiDir(TestCase tc) => Path.Combine(AllegatiTestRootDir, tc.Uid.ToString("N"));
+
+    /// <summary>Indice leggibile (CSV) delle cartelle allegati dei Test: allegati/test/_INDICE_ALLEGATI.csv. Non è
+    /// autorevole: viene rigenerato su comando da <see cref="IndiceAllegatiTestService"/>.</summary>
+    public string IndiceAllegatiTestFile => Path.Combine(AllegatiTestRootDir, "_INDICE_ALLEGATI.csv");
     public string AllegatiDirChangeRequest(ChangeRequest cr) => Path.Combine(AllegatiChangeRequestRootDir, cr.Uid.ToString("N"));
     public string AllegatiDirNonConformita(NonConformita nc) => Path.Combine(AllegatiNonConformitaRootDir, nc.Uid.ToString("N"));
 
@@ -138,6 +145,8 @@ public class DataPaths
     public void EnsureStructure()
     {
         Directory.CreateDirectory(Root);
+        // Da qui la radice è "stabilita": se sparisce a metà operazione nessuna scrittura la ricrea in silenzio (WorkspaceRootGuard).
+        WorkspaceRootGuard.Register(Root);
         Directory.CreateDirectory(TestCasesDir);
         Directory.CreateDirectory(AllegatiRootDir);
         Directory.CreateDirectory(AllegatiTestRootDir);
@@ -153,6 +162,17 @@ public class DataPaths
         // in ogni workspace condiviso non avrebbe più alcuno scopo.
         Directory.CreateDirectory(RecoveryBinDir);
         Directory.CreateDirectory(ReportDir);
+    }
+
+    /// <summary>Nome file leggibile: stessa sanificazione delle cartelle, spazi compattati, accorciato a
+    /// <paramref name="lunghezzaMassima"/> caratteri e senza punti/spazi finali (non ammessi da Windows/SharePoint).</summary>
+    public static string NomeFileSanificato(string? nome, int lunghezzaMassima)
+    {
+        var pulito = SanitizeFolderName(nome);
+        pulito = string.Join(' ', pulito.Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries));
+        if (pulito.Length > lunghezzaMassima) pulito = pulito[..lunghezzaMassima];
+        pulito = pulito.TrimEnd(' ', '.');
+        return string.IsNullOrEmpty(pulito) ? "_" : pulito;
     }
 
     private static string SanitizeFolderName(string? name)

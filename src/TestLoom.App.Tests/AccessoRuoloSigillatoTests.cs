@@ -145,6 +145,7 @@ public sealed class AccessoRuoloSigillatoTests : IDisposable
         vm.Cartella = _dir;
         vm.NuovoOperatoreNome = "Primo Operatore";
         vm.NuovoOperatorePin = "1234";
+        vm.ConfermaPrimoMaster = true;   // contratto aggiornato (punto 11): il primo Master richiede la conferma esplicita
 
         vm.AggiungiOperatoreCommand.Execute(null);
 

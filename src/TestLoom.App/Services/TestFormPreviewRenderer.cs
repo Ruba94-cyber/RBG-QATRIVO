@@ -124,7 +124,7 @@ public static class TestFormPreviewRenderer
         Control controllo = campo.Tipo switch
         {
             TipoCampoStrumento.Numero => CreaCampoNumero(campo.UnitaMisura),
-            TipoCampoStrumento.Lista => new ComboBox { ItemsSource = campo.OpzioniLista, HorizontalAlignment = HorizontalAlignment.Stretch, PlaceholderText = campo.OpzioniLista.Count == 0 ? LocalizationService.Instance.Traduci("AnteprimaListaVuota") : null },
+            TipoCampoStrumento.Lista => new ComboBox { [Views.Controls.ElencoConRicerca.AttivoProperty] = true, ItemsSource = campo.OpzioniLista, HorizontalAlignment = HorizontalAlignment.Stretch, PlaceholderText = campo.OpzioniLista.Count == 0 ? LocalizationService.Instance.Traduci("AnteprimaListaVuota") : null },
             TipoCampoStrumento.Checkbox => new ToggleSwitch(),
             TipoCampoStrumento.Data => new CalendarDatePicker { HorizontalAlignment = HorizontalAlignment.Stretch, PlaceholderText = "gg/mm/aaaa" },
             TipoCampoStrumento.File => new TextBlock { Text = LocalizationService.Instance.Traduci("NessunFileCollegato"), Classes = { "Muted" } },

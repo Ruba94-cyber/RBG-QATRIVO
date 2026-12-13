@@ -12,6 +12,9 @@ public sealed class WorkspaceDiagnosticsPage
     {
         _window = window;
         ElementFinders.WaitById(window, "Integrity_Title_Text");
+        // Dal 7.9.3 il report completo sta in un pannello chiuso di default (la schermata mostra prima una sintesi in parole semplici).
+        var report = ElementFinders.WaitById(window, "Integrity_Report_Expander");
+        report.Patterns.ExpandCollapse.PatternOrDefault?.Expand();
         ElementFinders.WaitById(window, "Integrity_Details_TextBox");
     }
 

@@ -82,7 +82,7 @@ public class ReportTempoHeadlessTests
             AttendiTesto(vista, finestra, CellaDiagnosticaBcm, "30 min · 2/2");
             Assert.True(PerId(vista, "Report_BaseTempo_ComboBox").Single().IsVisible);
 
-            vm.IndiceBaseTempo = 1; // Ultimo stato: solo la revisione piu' recente (10 minuti)
+            vm.IndiceBaseTempo = 1; // Ultimo stato: solo l'ultima ripetizione (10 minuti)
             AttendiTesto(vista, finestra, CellaDiagnosticaBcm, "10 min · 1/1");
 
             vm.IndiceModalitaMatrice = 4; // Tempo medio sulla stessa base
@@ -171,18 +171,19 @@ public class ReportTempoHeadlessTests
         state.Master.Funzionalita.Save(new List<Funzionalita> { new() { Nome = "Lettura guasto", Categorie = ["Diagnostica"] } });
 
         var tc = new TestCase { Id = "T-TEMPO", Componente = new EcuSelection(["BCM"]), Veicoli = ["Dalia A"], Funzionalita = ["Lettura guasto"] };
-        tc.Esecuzioni.Add(RevisioneTempo(new DateTime(2026, 1, 10), 20));
-        tc.Esecuzioni.Add(RevisioneTempo(new DateTime(2026, 1, 11), 10));
+        // La revisione superata (99 minuti) non entra nei report; le due ripetizioni dell'ultima si'.
+        tc.Esecuzioni.Add(RevisioneTempo(new DateTime(2026, 1, 10), 99));
+        tc.Esecuzioni.Add(RevisioneTempo(new DateTime(2026, 1, 11), 20, 10));
         state.TestCases.Save(tc, isNew: true);
         return new StatoTempoReport(state, dir);
     }
 
-    private static Esecuzione RevisioneTempo(DateTime data, int minuti) => new()
+    private static Esecuzione RevisioneTempo(DateTime data, params int[] minuti) => new()
     {
         Data = data,
         Operatore = "Op",
         Esito = Esito.Conforme,
-        Condizioni = [new Condizione { Funzionalita = "Lettura guasto", Esito = Esito.Conforme, Componente = new EcuSelection(["BCM"]), DurataMinuti = minuti }],
+        Condizioni = minuti.Select(m => new Condizione { Funzionalita = "Lettura guasto", Esito = Esito.Conforme, Componente = new EcuSelection(["BCM"]), DurataMinuti = m }).ToList(),
     };
 
     private sealed class StatoTempoReport(AppState state, string dir) : IDisposable

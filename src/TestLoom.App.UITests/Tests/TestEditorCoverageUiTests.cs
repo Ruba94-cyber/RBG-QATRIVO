@@ -200,8 +200,10 @@ public sealed class TestEditorCoverageUiTests : UiTestBase
         catch (Exception ex) { CaptureFailureAndRethrow(nameof(CtrlF_DallaListaPortaIlFuocoAlCampoDiRicerca), ex); }
     }
 
+    /// <summary>Regola voluta (feedback 2026-12): il componente non e' richiesta se il Test non ha funzionalita' di ambito componente,
+    /// anche quando il template la marca obbligatoria. Il Test si salva senza componente e senza popup di campi mancanti.</summary>
     [Fact]
-    public void Salva_SenzaEcu_MostraCampiMancantiEVieteLaScrittura()
+    public void Salva_SenzaEcuNonRichiesta_SalvaIlTestSenzaEcu()
     {
         try
         {
@@ -209,15 +211,12 @@ public sealed class TestEditorCoverageUiTests : UiTestBase
             editor.GoToTab(CreateTestCaseFlow.TabRiferimenti);
             editor.Save();
 
-            var popup = App.WaitForWindowByContent("MissingFields_Close_Button");
-            ElementFinders.WaitButtonById(popup, "MissingFields_Close_Button").SafeInvoke();
-            Wait.ForCondition(() => App.IsWindowClosedByContent("MissingFields_Close_Button"), "chiusura popup 'Campi obbligatori mancanti'");
-
-            Assert.True(editor.HasValidationErrors, "Il banner di validazione resta visibile dopo la chiusura del popup.");
-            Assert.True(editor.CanSave, "Senza componente il Test non viene salvato: l'editor resta aperto.");
-            Assert.Empty(TestCoverageSeed.FileTestCase(Workspace));
+            Wait.ForCondition(() => TestCoverageSeed.FileTestCase(Workspace).Count == 1, "Test salvato senza componente");
+            var json = File.ReadAllText(UnicoFileTestCase());
+            Assert.Contains("QA validazione - senza componente", json);
+            Assert.DoesNotContain(TestWorkspace.DefaultEcuName, json);
         }
-        catch (Exception ex) { CaptureFailureAndRethrow(nameof(Salva_SenzaEcu_MostraCampiMancantiEVieteLaScrittura), ex); }
+        catch (Exception ex) { CaptureFailureAndRethrow(nameof(Salva_SenzaEcuNonRichiesta_SalvaIlTestSenzaEcu), ex); }
     }
 
     [Fact]

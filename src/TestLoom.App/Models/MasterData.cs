@@ -28,8 +28,10 @@ public class Requisito : MasterEntity
 {
     public string Id { get; set; } = "";
     public string Testo { get; set; } = "";
-    public bool ApplicabileBanco { get; set; }
-    public bool ApplicabileVeicolo { get; set; }
+    // 7.5.0: i flag storici "ApplicabileBanco"/"ApplicabileVeicolo" sono stati rimossi dal prodotto (UI, Excel, report,
+    // copertura, ricerca). NON sono cancellati da requisiti.json: un JSON che li contiene li fa confluire in
+    // MasterEntity.ExtensionData e vengono riscritti invariati al salvataggio, cosi' i client TestLoom piu vecchi su altri PC
+    // continuano a leggere i valori originali (nessuna perdita di dati condivisi). Nessun codice li legge piu.
     public bool Archiviata { get; set; }
 
     /// <summary>Associazioni informative Extra tra un veicolo e le sue componente, indipendenti dai guasti.</summary>
@@ -123,28 +125,73 @@ public class Requisito : MasterEntity
         set => _polarionWorkItemId = string.IsNullOrWhiteSpace(value) ? null : value.Trim();
     }
 
-    /// <summary>Vista testuale "PROGETTO/ID" del collegamento per import/export Excel (colonna opzionale F). Mai serializzata.
-    /// In lettura un testo non interpretabile non viene perso in silenzio: finisce in <see cref="PolarionTestoNonValido"/> e
-    /// l'import lo segnala come errore.</summary>
+    private List<RequisitoPolarionRiferimento>? _polarionCollegamentiAggiuntivi;
+
+    /// <summary>Collegamenti Ticketing OLTRE al primo (7.5.0: un requisito puo avere piu work item collegati). Il primo
+    /// collegamento resta nei campi scalari <see cref="PolarionProgetto"/>/<see cref="PolarionWorkItemId"/>, cosi un client
+    /// piu vecchio continua a leggerlo e modificarlo; questa lista e additiva: null/vuota non viene scritta nel JSON
+    /// (requisiti a collegamento singolo byte-identici) e un client che non la conosce la conserva in ExtensionData.
+    /// Leggere tutti i collegamenti SOLO tramite <see cref="RequisitoPolarionRegole.Tutti"/>; scrivere con
+    /// <see cref="RequisitoPolarionRegole.ImpostaTutti"/> (normalizza, deduplica e tiene il primo negli scalari).</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public List<RequisitoPolarionRiferimento>? PolarionCollegamentiAggiuntivi
+    {
+        get => _polarionCollegamentiAggiuntivi;
+        set => _polarionCollegamentiAggiuntivi = value is { Count: > 0 } ? value : null;
+    }
+
+    /// <summary>Vista testuale di TUTTI i collegamenti per import/export Excel (colonna Ticketing): "PROGETTO/ID; PROGETTO/ID".
+    /// Mai serializzata. In lettura i segmenti non interpretabili non vengono persi in silenzio: finiscono in
+    /// <see cref="PolarionTestoNonValido"/> e l'import li segnala come errore; quelli validi sostituiscono i collegamenti
+    /// della riga (la riga importata e sempre nuova: l'unione con un requisito esistente e in ProvaUnisciRigaImport).</summary>
     [JsonIgnore]
     public string PolarionTesto
     {
-        get => RequisitoPolarionRegole.Di(this)?.ToString() ?? "";
+        get => RequisitoPolarionRegole.FormattaElenco(RequisitoPolarionRegole.Tutti(this));
         set
         {
             PolarionTestoNonValido = null;
-            if (!RequisitoPolarionRegole.TryParse(value, null, out var link, out _))
+            if (!RequisitoPolarionRegole.TryParseElenco(value, null, out var links, out var nonValidi))
             {
-                PolarionTestoNonValido = (value ?? "").Trim();
-                return;
+                PolarionTestoNonValido = string.Join("; ", nonValidi);
+                if (links.Count == 0) return;
             }
-            RequisitoPolarionRegole.Imposta(this, link);
+            RequisitoPolarionRegole.ImpostaTutti(this, links);
         }
     }
 
     /// <summary>Testo della colonna Ticketing non interpretabile nell'ultima lettura testuale (solo memoria, mai salvato).</summary>
     [JsonIgnore]
     public string? PolarionTestoNonValido { get; set; }
+
+    /// <summary>Separatori della colonna Excel "Sottoveicoli Extra" (punto e virgola o a capo, come la colonna delle coppie):
+    /// la virgola NON separa, perche puo comparire nel nome di un veicolo.</summary>
+    internal static readonly char[] SeparatoriSottoveicoliD4D = { ';', '\n', '\r' };
+
+    /// <summary>Vista testuale dei sottoveicoli Extra (<see cref="RequisitoApplicabilita.SottoveicoliDi"/>) per import/export
+    /// Excel (colonna D "Sottoveicoli Extra"): nomi separati da "; ". Mai serializzata: scrive i sottoveicoli nel solito campo
+    /// (ExtensionData "SottoveicoliD4D"). La validazione contro l'anagrafica veicoli e nell'import (RequisitiViewModel).</summary>
+    [JsonIgnore]
+    public string SottoveicoliD4DTesto
+    {
+        get => string.Join("; ", RequisitoApplicabilita.SottoveicoliDi(this));
+        set
+        {
+            var nomi = (value ?? "").Split(SeparatoriSottoveicoliD4D, StringSplitOptions.TrimEntries | StringSplitOptions.RemoveEmptyEntries);
+            if (nomi.Length == 0 && RequisitoApplicabilita.SottoveicoliDi(this).Count == 0) return;
+            RequisitoApplicabilita.ImpostaSottoveicoli(this, nomi);
+        }
+    }
+}
+
+/// <summary>Un collegamento Ticketing aggiuntivo di un requisito (forma persistita di <see cref="RequisitoPolarionLink"/>).</summary>
+public class RequisitoPolarionRiferimento
+{
+    public string Progetto { get; set; } = "";
+    public string WorkItemId { get; set; } = "";
+
+    /// <summary>"PROGETTO/ID": usato anche dalla ricerca generica dell'editor.</summary>
+    public override string ToString() => Progetto + RequisitoPolarionRegole.Separatore + WorkItemId;
 }
 
 /// <summary>Una coppia veicolo–componente associata esplicitamente a un requisito Extra.</summary>

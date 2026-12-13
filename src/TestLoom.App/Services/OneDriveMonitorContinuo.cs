@@ -18,9 +18,15 @@ public sealed class OneDriveMonitorOptions
     public TimeSpan SogliaClientAssente { get; init; } = TimeSpan.FromSeconds(60);
     /// <summary>Quanto può restare un file in attesa di caricamento prima di considerare la sincronizzazione ferma.</summary>
     public TimeSpan SogliaCaricamentoFermo { get; init; } = TimeSpan.FromMinutes(10);
+    /// <summary>Oltre questo tempo una coda di caricamento ferma genera un AVVISO (mai un blocco).</summary>
+    public TimeSpan SogliaAvvisoCaricamento { get; init; } = TimeSpan.FromMinutes(30);
 }
 
-public sealed record RisultatoMonitorOneDrive(EsitoMonitorOneDrive Esito, int FileFermi)
+/// <param name="OfflineInformativo">Sonda Internet fallita da oltre la soglia ma client attivo e radice scrivibile: stato degradato solo informativo.</param>
+/// <param name="FileInCoda">File in attesa di caricamento (qualunque eta'): "N modifiche in coda di caricamento", solo diagnostico.</param>
+/// <param name="FileFermiOltreAvviso">File in coda da oltre <see cref="OneDriveMonitorOptions.SogliaAvvisoCaricamento"/>: solo avviso.</param>
+public sealed record RisultatoMonitorOneDrive(EsitoMonitorOneDrive Esito, int FileFermi, bool OfflineInformativo = false,
+    int FileInCoda = 0, int FileFermiOltreAvviso = 0)
 {
     public bool Sicuro => Esito == EsitoMonitorOneDrive.Ok;
 }
@@ -63,14 +69,21 @@ public sealed class OneDriveMonitorContinuo
             }
             _clientAssenteDal = null;
 
+            // La sonda di rete (TCP/HTTP) da sola NON e' una prova di "offline": con proxy/VPN/firewall da' falsi negativi.
+            // Blocca (Offline) solo se, oltre alla sonda, anche la radice non e' raggiungibile/scrivibile; con client attivo e
+            // radice scrivibile resta uno stato degradato informativo e il controllo prosegue (coda di caricamento inclusa).
+            var offlineInformativo = false;
             if (!_accesso.InternetOnline())
             {
                 _offlineDal ??= ora;
                 if (ora - _offlineDal.Value >= _opzioni.SogliaClientAssente)
-                    return new RisultatoMonitorOneDrive(EsitoMonitorOneDrive.Offline, 0);
-                return new RisultatoMonitorOneDrive(EsitoMonitorOneDrive.Ok, 0);
+                {
+                    if (!_accesso.RadiceRaggiungibileScrivibile(radice))
+                        return new RisultatoMonitorOneDrive(EsitoMonitorOneDrive.Offline, 0);
+                    offlineInformativo = true;
+                }
             }
-            _offlineDal = null;
+            else _offlineDal = null;
 
             var scansione = _accesso.Scansiona(radice, Array.Empty<string>(), ct);
             var inAttesa = scansione.DaAllineare
@@ -82,9 +95,10 @@ public sealed class OneDriveMonitorContinuo
             foreach (var percorso in inAttesa) _inAttesaDal.TryAdd(percorso, ora);
 
             var fermi = _inAttesaDal.Count(kv => ora - kv.Value >= _opzioni.SogliaCaricamentoFermo);
+            var oltreAvviso = _inAttesaDal.Count(kv => ora - kv.Value >= _opzioni.SogliaAvvisoCaricamento);
             return fermi > 0
-                ? new RisultatoMonitorOneDrive(EsitoMonitorOneDrive.CaricamentoFermo, fermi)
-                : new RisultatoMonitorOneDrive(EsitoMonitorOneDrive.Ok, 0);
+                ? new RisultatoMonitorOneDrive(EsitoMonitorOneDrive.CaricamentoFermo, fermi, offlineInformativo, _inAttesaDal.Count, oltreAvviso)
+                : new RisultatoMonitorOneDrive(EsitoMonitorOneDrive.Ok, 0, offlineInformativo, _inAttesaDal.Count, 0);
         }
         catch (OperationCanceledException) { throw; }
         catch (Exception ex)

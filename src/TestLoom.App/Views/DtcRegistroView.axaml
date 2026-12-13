@@ -1,5 +1,5 @@
 <UserControl xmlns="https://github.com/avaloniaui"
-             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml" xmlns:controls="using:TestLoom.App.Views.Controls"
              xmlns:vm="using:TestLoom.App.ViewModels"
              xmlns:services="using:TestLoom.App.Services"
              xmlns:conv="using:Avalonia.Data.Converters"
@@ -19,7 +19,7 @@
             <TextBox Classes="Field" Width="250" Text="{Binding FiltroTesto}"
                      PlaceholderText="{Binding Source={x:Static services:LocalizationService.Instance}, Path=Lingua, Converter={x:Static services:TraduciConverter.Instance}, ConverterParameter=DtcRegistroCercaPlaceholder}"
                      AutomationProperties.AutomationId="DtcRegistro_FiltroTesto_Input" />
-            <ComboBox Classes="Field" Width="210" ItemsSource="{Binding VeicoliFiltro}" SelectedItem="{Binding VeicoloSelezionato}"
+            <ComboBox controls:ElencoConRicerca.Attivo="True" Classes="Field" Width="210" ItemsSource="{Binding VeicoliFiltro}" SelectedItem="{Binding VeicoloSelezionato}"
                       AutomationProperties.AutomationId="DtcRegistro_FiltroVeicolo_Combo">
                 <ComboBox.ItemTemplate><DataTemplate x:DataType="vm:DtcRegistroVeicoloFiltro"><TextBlock Text="{Binding Etichetta}" /></DataTemplate></ComboBox.ItemTemplate>
             </ComboBox>

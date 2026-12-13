@@ -17,7 +17,17 @@ public static class DimensioniMatrice
     public const string Esito = "esito";
     public const string Assegnatario = "assegnatario";
     public const string Requisito = "requisito";
+    /// <summary>Pacchetto e revisione dello strumento UnitLogger (feedback 2026-11-30): valori PER OPERAZIONE (Condizione.ValoriStrumenti,
+    /// con la precedenza di RevisioneUdtService.NomeERevisione), legati alla funzionalita' della stessa operazione.</summary>
+    public const string WorkingUnit = "working-unit";
+    public const string RevisioneWorkingUnit = "rev-wu";
     public const string CampoCustomPrefix = "custom:";
+
+    /// <summary>Dimensioni con un valore per operazione (non per Test): nella modalita' a stato corrente entrano nell'identita' della
+    /// combinazione, cosi' ogni Pacchetto ha il proprio stato e i propri totali.</summary>
+    public static bool DiOperazione(string dimensione) =>
+        dimensione.Equals(WorkingUnit, StringComparison.OrdinalIgnoreCase)
+        || dimensione.Equals(RevisioneWorkingUnit, StringComparison.OrdinalIgnoreCase);
 }
 /// <summary>Modo della cella della matrice (decisione utente 6.6.1). Percentuale (etichetta UI "Stato %", default) mostra
 /// la distribuzione dello stato corrente per funzionalità×componente×veicolo; Stato mostra testo/colore; TestPercentuale distribuisce
@@ -36,8 +46,7 @@ public sealed class ConfigurazioneMatriceReport
     /// <summary>Requisiti ristretti ad alcune componente (id requisito -> componente ammesse, solo Extra con coppie veicolo-componente): le celle verso le
     /// altre componente sono N.A. e i componenti senza alcun requisito applicabile escono dalla matrice. Derivato dai dati, mai persistito.</summary>
     public Dictionary<string, HashSet<string>> EcuRistrettePerRequisito { get; set; } = new(StringComparer.OrdinalIgnoreCase);
-    /// <summary>Decisione utente 6.6.1: fino a tre campi per asse, annidati (il primo è il livello esterno).</summary>
-    public const int MassimoCampiPerAsse = 3;
+    // Feedback 2026-11-30: nessun limite di campi per asse (prima tre); i campi restano annidati, il primo e' il livello esterno.
 
     /// <summary>Campi dell'asse X (colonne) e Y (righe). Lista vuota = asse a colonna/riga unica (etichetta del modo scelto).
     /// Almeno uno dei due assi deve avere un campo (verificato dal ViewModel).</summary>
@@ -57,6 +66,13 @@ public sealed class ConfigurazioneMatriceReport
     }
 
     public ModalitaCellaMatrice ModalitaCella { get; set; } = ModalitaCellaMatrice.Percentuale;
+
+    /// <summary>Riassunto % per riga / per colonna (feedback 2026-11-30, spenti di default): governano solo la PRESENTAZIONE dei totali
+    /// (UI, Excel, PDF); i totali restano calcolati e disponibili agli altri usi (es. Home). Il totale generale e' mostrato se almeno
+    /// uno dei due e' acceso.</summary>
+    public bool PercentualeRighe { get; set; }
+    public bool PercentualeColonne { get; set; }
+    public bool MostraTotaleGenerale => PercentualeRighe || PercentualeColonne;
 
     /// <summary>Base dei tempi (TIME, 6.6.1): usata solo dalle modalità Tempo totale e Tempo medio.</summary>
     public BaseTempoMatrice BaseTempo { get; set; } = BaseTempoMatrice.TutteLeEsecuzioni;
@@ -504,7 +520,7 @@ public static partial class ReportMatriceService
     /// sue foglie. Aggregata = i conteggi sono per combinazione distinta (gruppo compresso, o asse senza campi).</summary>
     internal sealed record VoceAsseMatrice(string Chiave, int Profondita, bool Aggregata, bool Compressa, int Inizio, int Fine);
 
-    /// <summary>Struttura ordinata di un asse della matrice (0..3 campi annidati). Con 0 o 1 campo non ci sono nodi: le foglie
+    /// <summary>Struttura ordinata di un asse della matrice (0..N campi annidati). Con 0 o 1 campo non ci sono nodi: le foglie
     /// sono la lista piatta. Con più campi le foglie sono ordinate per livello (ordine personale per dimensione, poi
     /// alfabetico) e raggruppate in nodi, così ogni gruppo è un intervallo contiguo di foglie.</summary>
     internal sealed class StrutturaAsse
@@ -690,6 +706,10 @@ public static partial class ReportMatriceService
 
         /// <summary>Uid della Condizione: identita' del tentativo per la deduplica dei tempi (un tentativo = una Condizione).</summary>
         public Guid CondizioneUid { get; init; }
+
+        /// <summary>Operazione da cui nasce il candidato (null per le combinazioni dichiarate dal Test senza Condizioni): fonte dei
+        /// valori per operazione (Pacchetto e revisione, feedback 2026-11-30).</summary>
+        public Condizione? Condizione { get; init; }
 
         /// <summary>TIME "Ultimo stato": vero se il tentativo e' nell'ultima revisione in cui compare il suo Uid (copia superata = falso).
         /// Non cambia i candidati degli altri usi: il valore di default e' vero e lo passa solo il calcolo temporale.</summary>
@@ -1822,20 +1842,21 @@ public static partial class ReportMatriceService
     /// <summary>Come <see cref="EseguiteNonFiltrate"/>, ma il passaggio sui Test si fa solo se serve: <see cref="PropagabileNonTestato"/>
     /// consulta l'insieme solo per un componente con piu' veicoli distinti (con un solo veicolo non trova mai altro veicolo da confrontare).
     /// Senza nessuna componente del genere l'insieme vuoto dà lo stesso risultato, e il passaggio sui Test (un candidato per Test) si salta.</summary>
-    private static HashSet<string> EseguiteSePropagabili(IEnumerable<TestCase> testCases, IReadOnlyList<Componente> ecuCatalogo) =>
+    private static HashSet<string> EseguiteSePropagabili(IEnumerable<TestCase> testCases, IReadOnlyList<Componente> ecuCatalogo,
+        IReadOnlyDictionary<string, Funzionalita> funzioneDi) =>
         ecuCatalogo.Any(e => e.VeicoliAssociati.Distinct(StringComparer.OrdinalIgnoreCase).Skip(1).Any())
-            ? EseguiteNonFiltrate(testCases)
+            ? EseguiteNonFiltrate(testCases, funzioneDi)
             : new HashSet<string>(StringComparer.OrdinalIgnoreCase);
 
     /// <summary>Combinazioni con almeno un esito eseguito in qualunque Test o valore manuale, filtri di vista esclusi: la
     /// propagabilita' dei "!" non dipende dai filtri (un veicolo nascosto dal filtro resta fonte, come nell'Audit).</summary>
-    private static HashSet<string> EseguiteNonFiltrate(IEnumerable<TestCase> testCases)
+    private static HashSet<string> EseguiteNonFiltrate(IEnumerable<TestCase> testCases, IReadOnlyDictionary<string, Funzionalita> funzioneDi)
     {
         var risultato = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
         foreach (var tc in testCases)
         {
             if (tc.Eliminato) continue;
-            foreach (var c in CreaCandidati(tc))
+            foreach (var c in CreaCandidati(tc, funzioneDi: funzioneDi))
                 if (c.Esito.HasValue && c.Esito.Value.EEseguito()) risultato.Add(ChiaveCore(c.Funzionalita, c.Componente, c.Veicolo));
         }
         return risultato;
@@ -1919,7 +1940,7 @@ public static partial class ReportMatriceService
         var configUniverso = universoAttivo ? ConfigurazioneUniverso(config, filtro) : config; // componente e veicolo del Report restringono l'universo
         // TIME (Stato e Stato %): il filtro sulla durata agisce sulla combinazione vincente (vedi FiltraVincentePerDurata).
         var filtroDurataStato = !ModalitaTempo(config.ModalitaCella) ? config.FiltroTempoOperazione : null;
-        var eseguite = universoAttivo ? EseguiteSePropagabili(testCases, ecuCatalogo!) : null;
+        var eseguite = universoAttivo ? EseguiteSePropagabili(testCases, ecuCatalogo!, funzioneDi) : null;
         var coreTest = combinazioniCore; // pre-proiezione: ProiettaStatoCorrente non la modifica
         var universoAgg = universoAttivo && aggregaUniverso
             ? ConteggiUniversoNonTestato(configUniverso, ecuCatalogo!, eseguite!, veicoli, funzionalita, gammaDi, coreTest)
@@ -1960,12 +1981,16 @@ public static partial class ReportMatriceService
         var perRiga = new Dictionary<string, Dictionary<string, CellaAccumulatore>>(StringComparer.OrdinalIgnoreCase);
         var perRigaTest = new Dictionary<string, Dictionary<string, CellaAccumulatore>>(StringComparer.OrdinalIgnoreCase);
         var celleToccatePerCore = new Dictionary<string, HashSet<string>>(StringComparer.OrdinalIgnoreCase);
+        // Stessa chiave core di CostruisciCombinazioni: con WU/Rev. sugli assi (stato corrente) include i valori per operazione.
+        var dimensioniOperazione = modalitaTestPercentuale ? new List<string>() : DimensioniOperazione(config);
         foreach (var acc in combinazioni.Values)
         {
             var valutata = acc.Eseguita;
             var conforme = ConformeCombinazione(acc);
             var stato = StatoDi(acc);
-            var chiaveCore = ChiaveCore(acc.Funzionalita, acc.Componente, acc.Veicolo);
+            var chiaveCore = dimensioniOperazione.Count == 0
+                ? ChiaveCore(acc.Funzionalita, acc.Componente, acc.Veicolo)
+                : ChiaveCoreAccumulatore(acc, dimensioniOperazione);
             var y = ChiaveAsse(acc, config.CampiY, gammaDi);
             var x = ChiaveAsse(acc, config.CampiX, gammaDi);
             if (!colonneViste.ContainsKey(x)) colonneViste[x] = x;
@@ -2782,14 +2807,37 @@ public static partial class ReportMatriceService
             : null;
         if (manuali != null && config.ModalitaCella != ModalitaCellaMatrice.TestPercentuale && manuali.Count > 0)
             testCases = testCases.Concat(manuali.Select(CreaTestManuale));
+        // Stessa chiave core di CostruisciCombinazioni (con WU/Rev. sugli assi include i valori dell'operazione).
+        var dimensioniOperazione = modalitaStatoCorrente ? DimensioniOperazione(config) : new List<string>();
+        // Valore manuale del Master con WU/Rev. sugli assi: CostruisciCombinazioni lo applica a tutte le WU della combinazione; la riga
+        // d'origine usa la chiave core per WU in cui e' vincente (altrimenti la prima), risolta dopo la costruzione del core.
+        Dictionary<string, string>? corePerManuale = null;
+        var manualiOperazione = dimensioniOperazione.Count > 0 ? new List<CandidatoCombinazione>() : null;
+        bool EManuale(CandidatoCombinazione c) => c.Test.Id.StartsWith(ManualePrefisso, StringComparison.Ordinal);
+        string CoreDi(CandidatoCombinazione c)
+        {
+            if (dimensioniOperazione.Count == 0) return ChiaveCore(c.Funzionalita, c.Componente, c.Veicolo);
+            if (corePerManuale != null && EManuale(c)
+                && corePerManuale.TryGetValue(ChiaveCore(c.Funzionalita, c.Componente, c.Veicolo), out var chiaveManuale))
+                return chiaveManuale;
+            return ChiaveCoreCandidato(c, dimensioniOperazione, gammaDi, funzioneDi, templateDi);
+        }
         var (_, core) = CostruisciCombinazioni(testCases, config, gammaDi, funzioneDi, templateDi, c =>
         {
             if ((totale & 0xFF) == 0) ct.ThrowIfCancellationRequested();
             if (modalitaTestPercentuale && c.Test.Origine == OrigineTest.ImportStatoUdt) return;
+            if (manualiOperazione != null && EManuale(c))
+            {
+                // Conteggiato dopo, quando la sua chiave core per WU e' nota.
+                totale++;
+                if (PassaFiltri(c, filtriAggiuntive, gammaDi, funzioneDi, templateDi)
+                    && (!tempoTutteEsecuzioni || EContributoreTempo(c))) manualiOperazione.Add(c);
+                return;
+            }
             totale++;
             if (contributiTempoPerCore != null && EContributoreTempo(c))
             {
-                var coreKey = ChiaveCore(c.Funzionalita, c.Componente, c.Veicolo);
+                var coreKey = CoreDi(c);
                 if (!contributiTempoPerCore.TryGetValue(coreKey, out var keys))
                     contributiTempoPerCore[coreKey] = keys = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
                 keys.Add(ChiaveCandidato(c));
@@ -2799,11 +2847,28 @@ public static partial class ReportMatriceService
                 if (PassaFiltri(c, filtriAggiuntive, gammaDi, funzioneDi, templateDi)
                     && (!tempoTutteEsecuzioni || EContributoreTempo(c)))
                 {
-                    var chiaveCore = ChiaveCore(c.Funzionalita, c.Componente, c.Veicolo);
+                    var chiaveCore = CoreDi(c);
                     candidatiPerCore[chiaveCore] = candidatiPerCore.GetValueOrDefault(chiaveCore) + 1;
                 }
             }
         }, coreUltimeOccorrenze);
+
+        if (manualiOperazione != null)
+        {
+            corePerManuale = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+            foreach (var (chiave, acc) in core)
+            {
+                if (acc.ValoreManuale == null) continue;
+                var baseCore = ChiaveCore(acc.Funzionalita, acc.Componente, acc.Veicolo);
+                if (acc.ManualeVincente || !corePerManuale.ContainsKey(baseCore)) corePerManuale[baseCore] = chiave;
+            }
+            if (candidatiPerCore != null)
+                foreach (var manuale in manualiOperazione)
+                {
+                    var chiaveCore = CoreDi(manuale);
+                    candidatiPerCore[chiaveCore] = candidatiPerCore.GetValueOrDefault(chiaveCore) + 1;
+                }
+        }
 
         HashSet<string>? coreAmmessi = null;
         if (modalitaStatoCorrente)
@@ -2853,11 +2918,11 @@ public static partial class ReportMatriceService
             // condizioni storiche che CondizioniEffettive elimina. Genera qui solo tali righe aggiuntive;
             // la riduzione di stato continua a usare esclusivamente CreaCandidati.
             var ultimaRevisione = new Dictionary<Guid, int>();
-            for (var r = 0; r < tc.Esecuzioni.Count; r++)
+            for (var r = tc.PrimaRevisioneNeiReport; r < tc.Esecuzioni.Count; r++)
                 foreach (var condizione in tc.Esecuzioni[r].Condizioni) ultimaRevisione[condizione.Uid] = r;
             var veicoli = tc.VeicoliEffettivi.Count > 0 ? (IEnumerable<string>)tc.VeicoliEffettivi : new[] { "" };
-            var indiceCandidato = CreaCandidati(tc).Count();
-            for (var revisioneIndice = 0; revisioneIndice < tc.Esecuzioni.Count; revisioneIndice++)
+            var indiceCandidato = CreaCandidati(tc, funzioneDi: funzioneDi).Count();
+            for (var revisioneIndice = tc.PrimaRevisioneNeiReport; revisioneIndice < tc.Esecuzioni.Count; revisioneIndice++)
             {
                 var revisione = tc.Esecuzioni[revisioneIndice];
                 var effettive = revisione.CondizioniEffettive.Select(c => c.Uid).ToHashSet();
@@ -2876,6 +2941,7 @@ public static partial class ReportMatriceService
                     foreach (var componente in componenti.Count > 0 ? componenti : new[] { "" })
                     foreach (var veicolo in veicoli)
                     {
+                        if (!CoppiaEcuFunzionalitaAmmessa(f, componente, funzioneDi)) continue;
                         var deviazioneAccettata = condizione.Esito == Esito.ConformeConDeviazioni
                             && revisione.EsitoSovrascritto && revisione.Esito == Esito.Conforme;
                         yield return new CandidatoCombinazione(f, componente, veicolo, condizione.Esito, deviazioneAccettata,
@@ -2883,6 +2949,7 @@ public static partial class ReportMatriceService
                         {
                             DurataMinuti = condizione.DurataMinuti,
                             CondizioneUid = condizione.Uid,
+                            Condizione = condizione,
                             UltimaOccorrenza = true,
                             IndiceCandidato = indiceCandidato++
                         };
@@ -2892,7 +2959,8 @@ public static partial class ReportMatriceService
         }
 
         var filtriCandidati = modalitaStatoCorrente
-            ? config.Filtri.Where(f => DimensioneIdentitaCore(f.Key)).ToDictionary(f => f.Key, f => f.Value, StringComparer.OrdinalIgnoreCase)
+            ? config.Filtri.Where(f => DimensioneIdentitaCore(f.Key) || DimensioniMatrice.DiOperazione(f.Key))
+                .ToDictionary(f => f.Key, f => f.Value, StringComparer.OrdinalIgnoreCase)
             : config.Filtri;
         // Completa la prima scansione con le evidenze storiche che il reducer di stato non usa ma che
         // l'aggregatore TIME "Tutte le esecuzioni" somma realmente.
@@ -2906,7 +2974,7 @@ public static partial class ReportMatriceService
                 {
                     if (!PassaFiltri(c, filtriCandidati, gammaDi, funzioneDi, templateDi)
                         || !EContributoreTempo(c)) continue;
-                    var coreKey = ChiaveCore(c.Funzionalita, c.Componente, c.Veicolo);
+                    var coreKey = CoreDi(c);
                     if (coreAmmessi != null && !coreAmmessi.Contains(coreKey)) continue;
                     totale++;
                     if (!contributiTempoPerCore.TryGetValue(coreKey, out var keys))
@@ -2961,7 +3029,7 @@ public static partial class ReportMatriceService
                 if (config.FiltroTempoTotaleTest is { } filtroTotaleTest && !filtroTotaleTest.Corrisponde(TotaleMinutiTest(tc))) continue;
                 if (config.ModalitaCella == ModalitaCellaMatrice.TestPercentuale && config.FiltroTempoOperazione is { } filtroOperazioneTest
                     && !HaOperazioneConDurata(tc, filtroOperazioneTest)) continue;
-                var candidati = CreaCandidati(tc, marcaUltimaOccorrenza: tempoTutteEsecuzioni).ToList();
+                var candidati = CreaCandidati(tc, marcaUltimaOccorrenza: tempoTutteEsecuzioni, funzioneDi: funzioneDi).ToList();
                 var indiceCandidato = 0;
                 foreach (var candidato in candidati)
                 {
@@ -2972,7 +3040,7 @@ public static partial class ReportMatriceService
                         : candidato with { IndiceCandidato = indiceCandidato++ };
                     if (!EContributoreTempo(c)) continue;
                     if (!PassaFiltri(c, filtriCandidati, gammaDi, funzioneDi, templateDi)) continue;
-                    if (coreAmmessi != null && !coreAmmessi.Contains(ChiaveCore(c.Funzionalita, c.Componente, c.Veicolo))) continue;
+                    if (coreAmmessi != null && !coreAmmessi.Contains(CoreDi(c))) continue;
                     var determinante = tuttiDeterminanti || chiaviDeterminanti.Contains(ChiaveCandidato(c));
                     if (!determinante && !PassaFiltri(c, filtriAggiuntive, gammaDi, funzioneDi, templateDi)) continue;
                     if (!determinante && aggiuntiveIncluse++ >= limiteAggiuntiveEffettivo) continue;
@@ -2982,7 +3050,7 @@ public static partial class ReportMatriceService
                 {
                     ct.ThrowIfCancellationRequested();
                     if (!PassaFiltri(c, filtriCandidati, gammaDi, funzioneDi, templateDi)) continue;
-                    var coreKey = ChiaveCore(c.Funzionalita, c.Componente, c.Veicolo);
+                    var coreKey = CoreDi(c);
                     if (coreAmmessi != null && !coreAmmessi.Contains(coreKey)) continue;
                     var accTempo = new CombinazioneAccumulatore(c, ValoriEstraVuoti);
                     if (esitiCorrenti != null && !PassaFiltroEsitoCorrente(accTempo, esitiCorrenti)) continue;
@@ -3029,7 +3097,7 @@ public static partial class ReportMatriceService
             foreach (var c in SelezionatiStreaming())
             {
                 ct.ThrowIfCancellationRequested();
-                var acc = core[ChiaveCore(c.Funzionalita, c.Componente, c.Veicolo)];
+                var acc = core[CoreDi(c)];
                 var revisione = c.RevisioneIndice >= 0 && c.RevisioneIndice < c.Test.Esecuzioni.Count ? c.Test.Esecuzioni[c.RevisioneIndice] : null;
                 var note = revisione?.Note ?? "";
                 if (revisione != null)
@@ -3192,7 +3260,7 @@ public static partial class ReportMatriceService
         var templateDi = templates.ToDictionary(t => t.Uid);
         // Elenco dei valori POSSIBILI per la tendina filtro: sui candidati grezzi, non sulle combinazioni
         // ridotte a stato (che dipendono dagli assi scelti e dai filtri già attivi — vedi Prepara).
-        return testCases.SelectMany(tc => CreaCandidati(tc)).SelectMany(c => ValoriCandidato(c, dimensione, gammaDi, funzioneDi, templateDi))
+        return testCases.Where(tc => !tc.Eliminato).SelectMany(tc => CreaCandidati(tc, funzioneDi: funzioneDi)).SelectMany(c => ValoriCandidato(c, dimensione, gammaDi, funzioneDi, templateDi))
             .Where(v => !string.IsNullOrWhiteSpace(v)).Distinct(StringComparer.OrdinalIgnoreCase).OrderBy(v => v, StringComparer.OrdinalIgnoreCase).ToList();
     }
 
@@ -3217,10 +3285,13 @@ public static partial class ReportMatriceService
     {
         var estra = DimensioniAggiuntive(config);
         var modalitaStatoCorrente = config.ModalitaCella != ModalitaCellaMatrice.TestPercentuale;
+        // Pacchetto/Rev. (feedback 2026-11-30) sono valori dell'operazione: il loro filtro agisce sul tentativo PRIMA della riduzione
+        // (lo stato e' quello delle sole operazioni di quella WU), e sugli assi entrano nell'identita' core (vedi ChiaveCoreCandidato).
         var filtriCandidato = modalitaStatoCorrente
-            ? config.Filtri.Where(f => DimensioneIdentitaCore(f.Key))
+            ? config.Filtri.Where(f => DimensioneIdentitaCore(f.Key) || DimensioniMatrice.DiOperazione(f.Key))
                 .ToDictionary(f => f.Key, f => f.Value, StringComparer.OrdinalIgnoreCase)
             : config.Filtri;
+        var dimensioniOperazione = modalitaStatoCorrente ? DimensioniOperazione(config) : new List<string>();
         var combinazioni = new Dictionary<string, CombinazioneAccumulatore>(StringComparer.OrdinalIgnoreCase);
         // Addendum 6.4.0 (totali di intestazione): stesso passaggio sui candidati già filtrati, nessuna
         // scansione aggiuntiva dei Test. L'accumulatore "core" (funzionalità×componente×veicolo, SENZA gli assi
@@ -3229,6 +3300,10 @@ public static partial class ReportMatriceService
         // celle distinte (combinazioni ESTESE, invariato) ma resta LA STESSA combinazione core, quindi va
         // contata una sola volta nel totale di colonna/riga/generale — vedi MatricePreparata.CalcolaTotali.
         var combinazioniCore = new Dictionary<string, CombinazioneAccumulatore>(StringComparer.OrdinalIgnoreCase);
+        // WU/Rev. sugli assi: chiavi core per WU di ogni funzionalita' x componente x veicolo, e valori manuali da distribuire su di esse.
+        var chiaviPerBaseCore = dimensioniOperazione.Count > 0
+            ? new Dictionary<string, HashSet<string>>(StringComparer.OrdinalIgnoreCase) : null;
+        var manualiDaDistribuire = dimensioniOperazione.Count > 0 ? new List<CandidatoCombinazione>() : null;
         foreach (var tc in testCases)
         {
             if (tc.Eliminato) continue;
@@ -3238,7 +3313,7 @@ public static partial class ReportMatriceService
             if (config.ModalitaCella == ModalitaCellaMatrice.TestPercentuale && config.FiltroTempoOperazione is { } filtroOperazioneTest
                 && !HaOperazioneConDurata(tc, filtroOperazioneTest)) continue;
             var indiceCandidato = 0;
-            foreach (var candidato in CreaCandidati(tc, coreUltimeOccorrenze != null))
+            foreach (var candidato in CreaCandidati(tc, coreUltimeOccorrenze != null, funzioneDi))
             {
                 var c = config.ModalitaCella == ModalitaCellaMatrice.TestPercentuale
                     ? candidato with { Esito = tc.StatoCorrente, IndiceCandidato = indiceCandidato++ }
@@ -3246,7 +3321,23 @@ public static partial class ReportMatriceService
                 if (!PassaFiltri(c, filtriCandidato, gammaDi, funzioneDi, templateDi)) continue;
                 perCandidato?.Invoke(c);
 
-                var chiaveCore = ChiaveCore(c.Funzionalita, c.Componente, c.Veicolo);
+                // Valore manuale del Master con WU/Rev. sugli assi: vale per funzionalita' x componente x veicolo, quindi per TUTTE le Pacchetto
+                // di quella combinazione. Applicato dopo il passaggio sui Test (vedi sotto), quando le chiavi core per WU sono note.
+                if (manualiDaDistribuire != null && c.Test.Id.StartsWith(ManualePrefisso, StringComparison.Ordinal))
+                {
+                    manualiDaDistribuire.Add(c);
+                    continue;
+                }
+                var chiaveCore = dimensioniOperazione.Count == 0
+                    ? ChiaveCore(c.Funzionalita, c.Componente, c.Veicolo)
+                    : ChiaveCoreCandidato(c, dimensioniOperazione, gammaDi, funzioneDi, templateDi);
+                if (dimensioniOperazione.Count > 0)
+                {
+                    var baseCore = ChiaveCore(c.Funzionalita, c.Componente, c.Veicolo);
+                    if (!chiaviPerBaseCore!.TryGetValue(baseCore, out var chiavi))
+                        chiaviPerBaseCore[baseCore] = chiavi = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+                    chiavi.Add(chiaveCore);
+                }
                 if (!combinazioniCore.TryGetValue(chiaveCore, out var accCore)) combinazioniCore[chiaveCore] = new CombinazioneAccumulatore(c, ValoriEstraVuoti);
                 else accCore.Aggiorna(c);
 
@@ -3284,6 +3375,29 @@ public static partial class ReportMatriceService
                         var chiave = ChiaveCombinazione(c, valoriEstra);
                         if (!combinazioni.TryGetValue(chiave, out var acc)) combinazioni[chiave] = new CombinazioneAccumulatore(c, valoriEstra);
                         else acc.Aggiorna(c);
+                    }
+                }
+            }
+        }
+        // Valori manuali del Master con WU/Rev. sugli assi (review M1): il valore riguarda funzionalita' x componente x veicolo, quindi si applica
+        // a ogni chiave core per WU gia' vista per quella combinazione, con la stessa precedenza per data degli esiti (Aggiorna). Senza
+        // Test per quella combinazione resta nel bucket senza WU, come prima.
+        if (manualiDaDistribuire != null)
+        {
+            foreach (var manuale in manualiDaDistribuire)
+            {
+                var baseCore = ChiaveCore(manuale.Funzionalita, manuale.Componente, manuale.Veicolo);
+                IEnumerable<string> chiavi = chiaviPerBaseCore!.TryGetValue(baseCore, out var perWu) && perWu.Count > 0
+                    ? perWu
+                    : [ChiaveCoreCandidato(manuale, dimensioniOperazione, gammaDi, funzioneDi, templateDi)];
+                foreach (var chiaveCore in chiavi)
+                {
+                    if (!combinazioniCore.TryGetValue(chiaveCore, out var accCore)) combinazioniCore[chiaveCore] = new CombinazioneAccumulatore(manuale, ValoriEstraVuoti);
+                    else accCore.Aggiorna(manuale);
+                    if (coreUltimeOccorrenze != null && manuale.UltimaOccorrenza)
+                    {
+                        if (!coreUltimeOccorrenze.TryGetValue(chiaveCore, out var accUltimo)) coreUltimeOccorrenze[chiaveCore] = new CombinazioneAccumulatore(manuale, ValoriEstraVuoti);
+                        else accUltimo.Aggiorna(manuale);
                     }
                 }
             }
@@ -3368,6 +3482,8 @@ public static partial class ReportMatriceService
         bool hasEsito = insiemi.TryGetValue(DimensioniMatrice.Esito, out var setEsito);
         bool hasAssegnatario = insiemi.TryGetValue(DimensioniMatrice.Assegnatario, out var setAssegnatario);
         bool hasRequisito = insiemi.TryGetValue(DimensioniMatrice.Requisito, out var setRequisito);
+        bool hasWu = insiemi.TryGetValue(DimensioniMatrice.WorkingUnit, out var setWu);
+        bool hasRevWu = insiemi.TryGetValue(DimensioniMatrice.RevisioneWorkingUnit, out var setRevWu);
 
         var proiezioneEsito = hasEsito && configurazioneMatrice != null;
         var modalitaTest = configurazioneMatrice?.ModalitaCella == ModalitaCellaMatrice.TestPercentuale;
@@ -3394,6 +3510,8 @@ public static partial class ReportMatriceService
 
         foreach (var tc in testCases)
         {
+            // Un Test archiviato non contribuisce ai valori delle tendine filtro (ne' a nessun asse del Report).
+            if (tc.Eliminato) continue;
             if (hasEsito && modalitaTest && !tc.Eliminato && tc.Origine != OrigineTest.ImportStatoUdt)
                 setEsito!.Add(EtichettaStatoDisponibile(StatoTestCase(tc)));
 
@@ -3429,6 +3547,19 @@ public static partial class ReportMatriceService
                     if (!string.IsNullOrWhiteSpace(r)) setRequisito!.Add(r);
             }
 
+            if (hasWu || hasRevWu)
+            {
+                // Stesse operazioni di CreaCandidati (effettive, non guasto), senza espandere funzionalita'/componente/veicoli.
+                foreach (var revisione in tc.RevisioniNeiReport())
+                foreach (var condizione in revisione.CondizioniEffettive)
+                {
+                    if (condizione.RiguardaDtc) continue;
+                    var (nome, versione) = WorkingUnitOperazione(tc, revisione, condizione);
+                    if (hasWu && nome != null) setWu!.Add(nome);
+                    if (hasRevWu && versione != null) setRevWu!.Add(versione);
+                }
+            }
+
             if (customFields.Count > 0 && tc.CampiCustom.Count > 0)
             {
                 foreach (var (key, target) in customFields)
@@ -3447,7 +3578,7 @@ public static partial class ReportMatriceService
                 if (tc.Esecuzioni.Count == 0)
                 {
                     if (statiPerCombinazione != null && !tc.Eliminato)
-                        foreach (var candidato in CreaCandidati(tc)) AccumulaStato(candidato);
+                        foreach (var candidato in CreaCandidati(tc, funzioneDi: funzioneDi)) AccumulaStato(candidato);
 
                     if (hasFunz || hasCat)
                     {
@@ -3470,7 +3601,7 @@ public static partial class ReportMatriceService
                 // Le stesse Condizioni prodotte da CreaCandidati (una per candidato funzionalità/componente/veicolo)
                 // bastano qui: per popolare le tendine filtro serve solo l'insieme dei valori possibili, non
                 // la riduzione a "ultimo esito per combinazione" fatta da CostruisciCombinazioni.
-                foreach (var c in CreaCandidati(tc))
+                foreach (var c in CreaCandidati(tc, funzioneDi: funzioneDi))
                 {
                     if (statiPerCombinazione != null && !tc.Eliminato) AccumulaStato(c);
 
@@ -3496,7 +3627,7 @@ public static partial class ReportMatriceService
             if (manuali is { Count: > 0 })
             {
                 foreach (var manuale in manuali)
-                foreach (var candidato in CreaCandidati(CreaTestManuale(manuale)))
+                foreach (var candidato in CreaCandidati(CreaTestManuale(manuale), funzioneDi: funzioneDi))
                     AccumulaStato(candidato);
             }
 
@@ -3558,7 +3689,23 @@ public static partial class ReportMatriceService
     /// Un Test senza Esecuzioni, o con una revisione senza Condizioni effettive, genera comunque un candidato
     /// "non eseguito" (Esito null) per ogni funzionalità×componente-dichiarata×veicolo dichiarati dal Test: la
     /// combinazione esiste e conta nei Totali anche se non è mai stata provata.</summary>
-    private static IEnumerable<CandidatoCombinazione> CreaCandidati(TestCase tc, bool marcaUltimaOccorrenza = false)
+    private static IEnumerable<CandidatoCombinazione> CreaCandidati(TestCase tc, bool marcaUltimaOccorrenza = false,
+        IReadOnlyDictionary<string, Funzionalita>? funzioneDi = null)
+    {
+        // Le righe manuali del Master sono gia' coppie valide per costruzione: restano invariate.
+        if (funzioneDi == null || tc.Id.StartsWith(ManualePrefisso, StringComparison.Ordinal))
+            return CreaCandidatiGrezzi(tc, marcaUltimaOccorrenza);
+        return CreaCandidatiGrezzi(tc, marcaUltimaOccorrenza).Where(c => CoppiaEcuFunzionalitaAmmessa(c.Funzionalita, c.Componente, funzioneDi));
+    }
+
+    /// <summary>Una funzionalita' di ambito componente conta solo sui componenti a cui e' associata (o su tutte): la coppia componente x funzionalita'
+    /// non valida, anche se residua in un Test o in una revisione precedente, non genera ne' celle ne' conteggi. Voci non
+    /// in catalogo, ambito Veicolo/UnitLogger, componente o funzionalita' assenti restano ammesse (nessun dato perso per catalogo incompleto).</summary>
+    internal static bool CoppiaEcuFunzionalitaAmmessa(string? funzionalita, string? componente, IReadOnlyDictionary<string, Funzionalita> funzioneDi) =>
+        string.IsNullOrWhiteSpace(funzionalita) || string.IsNullOrWhiteSpace(componente)
+        || !funzioneDi.TryGetValue(funzionalita, out var f) || f.Ambito != AmbitoFunzionalita.Componente || f.ValeSuEcu(componente);
+
+    private static IEnumerable<CandidatoCombinazione> CreaCandidatiGrezzi(TestCase tc, bool marcaUltimaOccorrenza)
     {
         var veicoli = tc.VeicoliEffettivi.Count > 0 ? (IEnumerable<string>)tc.VeicoliEffettivi : new[] { "" };
         // TIME "Ultimo stato": con marcaUltimaOccorrenza ogni candidato porta il flag UltimaOccorrenza (una copia salvata con lo
@@ -3572,7 +3719,7 @@ public static partial class ReportMatriceService
             yield break;
         }
 
-        for (var revisioneIndice = 0; revisioneIndice < tc.Esecuzioni.Count; revisioneIndice++)
+        for (var revisioneIndice = tc.PrimaRevisioneNeiReport; revisioneIndice < tc.Esecuzioni.Count; revisioneIndice++)
         {
             var revisione = tc.Esecuzioni[revisioneIndice];
             var effettive = revisione.CondizioniEffettive;
@@ -3600,7 +3747,7 @@ public static partial class ReportMatriceService
                 foreach (var v in veicoli)
                     yield return new CandidatoCombinazione(f, componente, v, condizione.Esito, deviazioneAccettata,
                         tc, revisione.Data, revisioneIndice, tentativoIndice)
-                    { DurataMinuti = condizione.DurataMinuti, CondizioneUid = condizione.Uid, UltimaOccorrenza = ultimaOccorrenza };
+                    { DurataMinuti = condizione.DurataMinuti, CondizioneUid = condizione.Uid, UltimaOccorrenza = ultimaOccorrenza, Condizione = condizione };
             }
             // REV di sole operazioni guasto: la combinazione dichiarata dal Test non sparisce, resta "non valutata"
             // (le operazioni guasto non entrano mai nella matrice per Funzionalita).
@@ -3656,9 +3803,64 @@ public static partial class ReportMatriceService
         if (dimensione == DimensioniMatrice.Esito) return c.Esito.HasValue && c.Esito.Value.EEseguito() ? new[] { c.Esito.Value.Label() } : new[] { "Non testato" };
         if (dimensione == DimensioniMatrice.Assegnatario) return string.IsNullOrWhiteSpace(c.Test.Assegnatario) ? Array.Empty<string>() : new[] { c.Test.Assegnatario! };
         if (dimensione == DimensioniMatrice.Requisito) return c.Test.RequisitoId;
+        if (dimensione == DimensioniMatrice.WorkingUnit) return ValoreWorkingUnit(c, versione: false);
+        if (dimensione == DimensioniMatrice.RevisioneWorkingUnit) return ValoreWorkingUnit(c, versione: true);
         if (dimensione.StartsWith(DimensioniMatrice.CampoCustomPrefix, StringComparison.OrdinalIgnoreCase))
             return c.Test.CampiCustom.TryGetValue(dimensione[DimensioniMatrice.CampoCustomPrefix.Length..], out var valore) && !string.IsNullOrWhiteSpace(valore) ? new[] { valore } : Array.Empty<string>();
         return Array.Empty<string>();
+    }
+
+    /// <summary>Pacchetto (o la sua revisione) dell'operazione del candidato, con la stessa lettura compatibile della colonna del
+    /// report (RevisioneUdtService.NomeERevisione: campi separati, poi legacy "Pacchetto + rev."; livelli operazione, revisione,
+    /// Test). Un candidato senza operazione (Test senza Condizioni) non ha valore: finisce sotto l'etichetta dei valori vuoti.</summary>
+    private static string[] ValoreWorkingUnit(CandidatoCombinazione c, bool versione)
+    {
+        if (c.Condizione is not { } condizione) return Array.Empty<string>();
+        var revisione = c.RevisioneIndice >= 0 && c.RevisioneIndice < c.Test.Esecuzioni.Count ? c.Test.Esecuzioni[c.RevisioneIndice] : null;
+        var (nome, ver) = WorkingUnitOperazione(c.Test, revisione, condizione);
+        var valore = versione ? ver : nome;
+        return string.IsNullOrWhiteSpace(valore) ? Array.Empty<string>() : new[] { valore };
+    }
+
+    /// <summary>Nome e revisione della Pacchetto di un'operazione (valori gia' rifilati, null se assenti): primo livello con un nome
+    /// fra operazione, revisione e Test.</summary>
+    private static (string? Nome, string? Versione) WorkingUnitOperazione(TestCase tc, Esecuzione? revisione, Condizione condizione)
+    {
+        foreach (var valori in new[] { condizione.ValoriStrumenti, revisione?.ValoriStrumenti, tc.ValoriStrumentiTest })
+        {
+            if (valori == null || valori.Count == 0) continue;
+            var (nome, ver) = RevisioneUdtService.NomeERevisione(valori);
+            if (string.IsNullOrWhiteSpace(nome)) continue;
+            return (nome.Trim(), string.IsNullOrWhiteSpace(ver) ? null : ver.Trim());
+        }
+        return (null, null);
+    }
+
+    /// <summary>Dimensioni per operazione presenti sugli assi (DimensioniMatrice.DiOperazione): lista vuota nel caso comune.</summary>
+    private static List<string> DimensioniOperazione(ConfigurazioneMatriceReport config) =>
+        config.CampiX.Concat(config.CampiY).Where(DimensioniMatrice.DiOperazione)
+            .Distinct(StringComparer.OrdinalIgnoreCase).ToList();
+
+    /// <summary>Chiave core di un candidato: funzionalita' x componente x veicolo piu', solo se sugli assi, i valori per operazione (WU/Rev.),
+    /// cosi' ogni Pacchetto di una funzionalita' ha stato e totali propri. Senza dimensioni per operazione coincide con ChiaveCore.</summary>
+    private static string ChiaveCoreCandidato(CandidatoCombinazione c, List<string> dimensioniOperazione,
+        IReadOnlyDictionary<string, string> gammaDi, IReadOnlyDictionary<string, Funzionalita> funzioneDi,
+        IReadOnlyDictionary<Guid, TestTemplate> templateDi)
+    {
+        var chiave = ChiaveCore(c.Funzionalita, c.Componente, c.Veicolo);
+        foreach (var dimensione in dimensioniOperazione)
+            chiave = string.Concat(chiave, "\u0001", dimensione, "=",
+                ValoriCandidato(c, dimensione, gammaDi, funzioneDi, templateDi).FirstOrDefault() ?? "");
+        return chiave;
+    }
+
+    /// <summary>Chiave core di una combinazione estesa: stessa forma di ChiaveCoreCandidato, letta dai valori extra della combinazione.</summary>
+    private static string ChiaveCoreAccumulatore(CombinazioneAccumulatore acc, List<string> dimensioniOperazione)
+    {
+        var chiave = ChiaveCore(acc.Funzionalita, acc.Componente, acc.Veicolo);
+        foreach (var dimensione in dimensioniOperazione)
+            chiave = string.Concat(chiave, "\u0001", dimensione, "=", acc.ValoriEstra.TryGetValue(dimensione, out var v) ? v : "");
+        return chiave;
     }
 
 }

@@ -161,6 +161,10 @@ public static class DraftAttachmentCleanupService
         }
 
         TryDeleteDirectoryIfEmpty(recoveryDir);
+        // L'etichetta leggibile del Test (TEST <ID> - <titolo>.txt) non è un allegato: se è l'unica cosa rimasta nel
+        // bucket la si rimuove, così una bozza scartata non lascia una cartella con il solo file descrittivo.
+        // Riconoscimento per nome + contenuto + UID: un allegato utente "TEST ..." blocca la rimozione.
+        EtichettaAllegatiTestService.RimuoviSeUnicoContenuto(workingBucket);
         TryDeleteDirectoryIfEmpty(workingBucket);
     }
 

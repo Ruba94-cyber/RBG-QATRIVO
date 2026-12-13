@@ -71,16 +71,12 @@ public sealed class TestSaveBeginRaceTests : IDisposable
 
         await vm.SalvaSicuroCommand.ExecuteAsync(null);
 
-        Assert.True(vm.InModifica);
-        Assert.True(vm.ModificheNonSalvate);
-        Assert.NotEmpty(vm.ErroriValidazione);
-        Assert.Contains(vm.ErroriValidazione, e => e.Contains("commit", StringComparison.OrdinalIgnoreCase)
-            || e.Contains("transazione", StringComparison.OrdinalIgnoreCase));
+        // Contratto aggiornato (P0 salvataggio degradato): con un marker straniero bloccante la scrittura condivisa NON avviene
+        // (il Test autorevole resta intatto byte per byte) ma la modifica non viene persa né dichiarata "salvata e riconciliata":
+        // finisce nella coda locale persistente ed è segnalata come "salvato localmente, in attesa di sincronizzazione".
         Assert.Equal(before, File.ReadAllBytes(authoritativePath));
-
-        var draftAfter = state.BozzaAutosave.CaricaModifica(operatore.Nome, vm.TestCase.Uid);
-        Assert.NotNull(draftAfter);
-        Assert.Equal("modifica locale non committata", draftAfter!.TestCase.Descrizione);
+        Assert.Equal(TestCaseEditorViewModel.EsitoSalvataggioTest.SalvatoLocalmente, vm.EsitoSalvataggio);
+        Assert.Equal(1, state.PendingChanges!.PendingCount);
         Assert.Null(WorkflowTransactionService.ActiveId);
 
         File.Delete(markerPath);

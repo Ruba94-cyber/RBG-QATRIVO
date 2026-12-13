@@ -22,12 +22,38 @@ public static class FailedSaveDraftInspector
         bool IsReadable,
         string ContentSha256)
     {
+        private static string Sc(string it, string en, string fr) => LocalizationService.Instance.Scegli(it, en, fr);
+
+        /// <summary>Nome comprensibile dell'elemento (non il nome tecnico interno).</summary>
+        public string DomainLabel => Domain switch
+        {
+            "nonconformita" => Sc("Non conformità", "Nonconformity", "Non-conformité"),
+            "change-request" => Sc("Change request", "Change request", "Change request"),
+            "segnalazione" => Sc("Segnalazione", "Report", "Signalement"),
+            _ => Domain,
+        };
+
+        /// <summary>Prima frase del motivo, accorciata: basta per riconoscere di quale elemento si tratta (es. «NC-0652 è stato modificato…»).</summary>
+        private string MotivoBreve()
+        {
+            var e = (Error ?? "").Trim();
+            var punto = e.IndexOf(". ", StringComparison.Ordinal);
+            if (punto > 0) e = e[..punto];
+            return e.Length > 70 ? e[..67] + "…" : e;
+        }
+
         public string Label => IsReadable
-            ? $"{CapturedUtc.ToLocalTime():yyyy-MM-dd HH:mm:ss}  ·  {Domain}  ·  {EntityUid:N}"
-            : $"{FileName}  ·  NON LEGGIBILE";
+            ? $"{CapturedUtc.ToLocalTime():g}  ·  {DomainLabel}" + (MotivoBreve().Length > 0 ? "  ·  " + MotivoBreve() : "")
+            : Sc($"{FileName}  ·  NON LEGGIBILE", $"{FileName}  ·  UNREADABLE", $"{FileName}  ·  ILLISIBLE");
+
         public string Details => IsReadable
-            ? $"Dominio: {Domain}    UID: {EntityUid:N}\nRevisione attesa: {ExpectedRevision}    Operatore: {Operator}\nAcquisita: {CapturedUtc.ToLocalTime():yyyy-MM-dd HH:mm:ss}\nMotivo salvataggio fallito: {Error}"
-            : $"File non leggibile o danneggiato: {FileName}. Il documento originale non è stato toccato.";
+            ? Sc(
+                $"{DomainLabel} — {CapturedUtc.ToLocalTime():g}, operatore {Operator}.\nPerché non è stato salvato: {Error}\nLa tua modifica è al sicuro su questo PC e non ha sovrascritto nulla. Premi «Confronta con la versione attuale» per vedere le differenze.",
+                $"{DomainLabel} — {CapturedUtc.ToLocalTime():g}, operator {Operator}.\nWhy it was not saved: {Error}\nYour change is safe on this PC and overwrote nothing. Press “Compare with the current version” to see the differences.",
+                $"{DomainLabel} — {CapturedUtc.ToLocalTime():g}, opérateur {Operator}.\nPourquoi ce n'est pas enregistré : {Error}\nVotre modification est en sécurité sur ce poste et n'a rien écrasé. Appuyez sur « Comparer avec la version actuelle » pour voir les différences.")
+            : Sc($"File non leggibile o danneggiato: {FileName}. Il documento originale non è stato toccato.",
+                 $"Unreadable or damaged file: {FileName}. The original document was not touched.",
+                 $"Fichier illisible ou endommagé : {FileName}. Le document d'origine n'a pas été touché.");
     }
 
     private const long MaxInspectBytes = 8 * 1024 * 1024;

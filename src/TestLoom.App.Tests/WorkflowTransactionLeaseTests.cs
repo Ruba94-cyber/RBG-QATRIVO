@@ -160,6 +160,8 @@ public sealed class WorkflowTransactionLeaseTests : IDisposable
         var scope = WorkflowTransactionService.Begin(paths, "lease-battito");
         try
         {
+            // Il marker si pubblica alla prima mutazione (non più a Begin): ne provoco una.
+            JsonIo.WriteAtomic(paths.NonConformitaFile("NC-LEASE-1"), new TestLoom.App.Models.NonConformita { Uid = Guid.NewGuid(), Id = "NC-LEASE-1" });
             var marker = JsonSerializer.Deserialize<WorkflowTransactionMarker>(
                 File.ReadAllBytes(Path.Combine(paths.Root, "_ditm", "transactions", $"{scope.Id:N}.pending.json")), JsonIo.Options)!;
             Assert.Equal((int)WorkflowTransactionService.MarkerLease.TotalSeconds, marker.LeaseSeconds);

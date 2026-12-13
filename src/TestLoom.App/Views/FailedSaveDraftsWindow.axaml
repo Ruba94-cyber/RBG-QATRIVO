@@ -12,6 +12,10 @@
                        TextWrapping="Wrap" />
             <TextBlock Text="{Binding Source={x:Static services:LocalizationService.Instance}, Path=Lingua, Converter={x:Static services:TraduciConverter.Instance}, ConverterParameter=BozzeAvvisoConfronto}"
                        FontSize="12" TextWrapping="Wrap" />
+            <Border Classes="Banner" Padding="10">
+                <TextBlock Text="{Binding Source={x:Static services:LocalizationService.Instance}, Path=Lingua, Converter={x:Static services:TraduciConverter.Instance}, ConverterParameter=BozzeCosaFareTesto}" TextWrapping="Wrap" FontWeight="SemiBold"
+                           AutomationProperties.AutomationId="DraftInspector_CosaFare_Text" />
+            </Border>
         </StackPanel>
         <Grid Grid.Row="1" ColumnDefinitions="310,*" ColumnSpacing="12">
             <Grid Grid.Column="0" RowDefinitions="Auto,*,Auto" RowSpacing="6">
@@ -27,27 +31,30 @@
                             AutomationProperties.AutomationId="DraftInspector_Refresh_Button" />
                 </StackPanel>
             </Grid>
-            <Grid Grid.Column="1" RowDefinitions="Auto,Auto,*,Auto,Auto" RowSpacing="8">
+            <Grid Grid.Column="1" RowDefinitions="Auto,Auto,Auto,Auto,*" RowSpacing="8">
                 <TextBlock x:Name="StatusText" Grid.Row="0" Text="{Binding Source={x:Static services:LocalizationService.Instance}, Path=Lingua, Converter={x:Static services:TraduciConverter.Instance}, ConverterParameter=BozzeLetturaInCorso}"
                            TextWrapping="Wrap" AutomationProperties.AutomationId="DraftInspector_Status_Text" />
                 <TextBlock x:Name="DetailText" Grid.Row="1" Text="{Binding Source={x:Static services:LocalizationService.Instance}, Path=Lingua, Converter={x:Static services:TraduciConverter.Instance}, ConverterParameter=BozzeSelezionaDallElenco}"
                            TextWrapping="Wrap" MaxHeight="135" AutomationProperties.AutomationId="DraftInspector_Details_Text" />
-                <Grid Grid.Row="2" ColumnDefinitions="*,*" ColumnSpacing="8">
+                <Expander Grid.Row="2" x:Name="TecnicoExpander" Header="{Binding Source={x:Static services:LocalizationService.Instance}, Path=Lingua, Converter={x:Static services:TraduciConverter.Instance}, ConverterParameter=BozzeContenutoTecnico}"
+                          AutomationProperties.AutomationId="DraftInspector_Tecnico_Expander">
+                <Grid ColumnDefinitions="*,*" ColumnSpacing="8" Height="190">
                     <Grid Grid.Column="0" RowDefinitions="Auto,*" RowSpacing="4">
                         <TextBlock Text="{Binding Source={x:Static services:LocalizationService.Instance}, Path=Lingua, Converter={x:Static services:TraduciConverter.Instance}, ConverterParameter=BozzaLocaleNonAutorevole}" FontWeight="SemiBold" />
                         <TextBox x:Name="PreviewText" Grid.Row="1" IsReadOnly="True" AcceptsReturn="True"
-                                 TextWrapping="Wrap" Text="{Binding Source={x:Static services:LocalizationService.Instance}, Path=Lingua, Converter={x:Static services:TraduciConverter.Instance}, ConverterParameter=BozzeNessunaAnteprima}"
+                                 TextWrapping="Wrap" Text="{Binding Mode=OneWay, Source={x:Static services:LocalizationService.Instance}, Path=Lingua, Converter={x:Static services:TraduciConverter.Instance}, ConverterParameter=BozzeNessunaAnteprima}"
                                  ScrollViewer.VerticalScrollBarVisibility="Auto"
                                  AutomationProperties.AutomationId="DraftInspector_Preview_TextBox" />
                     </Grid>
                     <Grid Grid.Column="1" RowDefinitions="Auto,*" RowSpacing="4">
                         <TextBlock Text="{Binding Source={x:Static services:LocalizationService.Instance}, Path=Lingua, Converter={x:Static services:TraduciConverter.Instance}, ConverterParameter=BozzeDocumentoCanonico}" FontWeight="SemiBold" />
                         <TextBox x:Name="CurrentText" Grid.Row="1" IsReadOnly="True" AcceptsReturn="True"
-                                 TextWrapping="Wrap" Text="{Binding Source={x:Static services:LocalizationService.Instance}, Path=Lingua, Converter={x:Static services:TraduciConverter.Instance}, ConverterParameter=BozzeConfrontoNonEffettuato}"
+                                 TextWrapping="Wrap" Text="{Binding Mode=OneWay, Source={x:Static services:LocalizationService.Instance}, Path=Lingua, Converter={x:Static services:TraduciConverter.Instance}, ConverterParameter=BozzeConfrontoNonEffettuato}"
                                  ScrollViewer.VerticalScrollBarVisibility="Auto"
                                  AutomationProperties.AutomationId="DraftInspector_CompareLocal_TextBox" />
                     </Grid>
                 </Grid>
+                </Expander>
                 <WrapPanel Grid.Row="3">
                     <Button x:Name="PreviewButton" Content="{Binding Source={x:Static services:LocalizationService.Instance}, Path=Lingua, Converter={x:Static services:TraduciConverter.Instance}, ConverterParameter=BozzeMostraAnteprimaJson}"
                             Margin="0,0,8,4"
@@ -80,7 +87,7 @@
                     <TextBlock x:Name="PreparedText" Text="{Binding Source={x:Static services:LocalizationService.Instance}, Path=Lingua, Converter={x:Static services:TraduciConverter.Instance}, ConverterParameter=BozzeNessunaCopiaPreparata}"
                                TextWrapping="Wrap" MaxHeight="70"
                                AutomationProperties.AutomationId="DraftInspector_Prepared_Text" />
-                    <TextBox x:Name="DifferencesText" Text="{Binding Source={x:Static services:LocalizationService.Instance}, Path=Lingua, Converter={x:Static services:TraduciConverter.Instance}, ConverterParameter=BozzeDifferenzeNonCalcolate}"
+                    <TextBox x:Name="DifferencesText" Text="{Binding Mode=OneWay, Source={x:Static services:LocalizationService.Instance}, Path=Lingua, Converter={x:Static services:TraduciConverter.Instance}, ConverterParameter=BozzeDifferenzeNonCalcolate}"
                              IsReadOnly="True" AcceptsReturn="True" TextWrapping="Wrap" Height="94"
                              ScrollViewer.VerticalScrollBarVisibility="Auto"
                              AutomationProperties.AutomationId="DraftInspector_Differences_TextBox" />

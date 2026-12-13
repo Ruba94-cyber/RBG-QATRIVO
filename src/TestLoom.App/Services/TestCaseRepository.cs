@@ -803,11 +803,15 @@ public class TestCaseRepository
             if (!oldPath.Equals(newPath, StringComparison.OrdinalIgnoreCase))
             {
                 WorkflowTransactionService.Execute(_paths, $"move-test:{tc.Id}", () => SaveCore(tc, isNew, revisioneAttesa, lockTimeoutCommit, ramiGiaRisolti));
+                EtichettaAllegatiTestService.AggiornaSilenzioso(_paths, tc);
                 return;
             }
         }
 
         SaveCore(tc, isNew, revisioneAttesa, lockTimeoutCommit, ramiGiaRisolti);
+        // Fuori dal lock del repository e dopo il commit del JSON: l'etichetta della cartella allegati (se la cartella
+        // esiste) segue ID/titolo/componente. Best-effort: non può far fallire un salvataggio già riuscito.
+        EtichettaAllegatiTestService.AggiornaSilenzioso(_paths, tc);
     }
 
     private void SaveCore(TestCase tc, bool isNew, long? revisioneAttesa, TimeSpan? lockTimeoutCommit = null, IReadOnlySet<string>? ramiGiaRisolti = null)

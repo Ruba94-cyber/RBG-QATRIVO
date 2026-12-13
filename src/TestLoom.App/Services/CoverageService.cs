@@ -33,7 +33,7 @@ public class CoverageService
         return piuRecente?.Esito;
     }
 
-    public static CoverageBucket PerRequisito(IReadOnlyList<Requisito> requisiti, IReadOnlyList<TestCase> testCases, bool soloBanco, bool soloVeicolo)
+    public static CoverageBucket PerRequisito(IReadOnlyList<Requisito> requisiti, IReadOnlyList<TestCase> testCases)
     {
         var testPerRequisito = new Dictionary<string, List<TestCase>>(StringComparer.OrdinalIgnoreCase);
         foreach (var tc in testCases)
@@ -46,9 +46,6 @@ public class CoverageService
         var bucket = new CoverageBucket();
         foreach (var req in requisiti.Where(r => !r.Archiviata))
         {
-            if (soloBanco && !req.ApplicabileBanco) continue;
-            if (soloVeicolo && !req.ApplicabileVeicolo) continue;
-
             var testDelRequisito = testPerRequisito.GetValueOrDefault(req.Id) ?? (IReadOnlyList<TestCase>)Array.Empty<TestCase>();
             if (!RequisitoApplicabilita.ED4D(req))
             {
@@ -192,7 +189,7 @@ public class CoverageService
         foreach (var tc in testCases)
         {
             if (!RequisitoIdConfronto.Contiene(tc.RequisitoId, requisitoId)) continue;
-            foreach (var e in tc.Esecuzioni)
+            foreach (var e in tc.RevisioniNeiReport())
             {
                 foreach (var p in e.PunteggiRequisiti)
                 {

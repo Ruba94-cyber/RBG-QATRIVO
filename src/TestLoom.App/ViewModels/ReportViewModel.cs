@@ -359,6 +359,24 @@ public partial class ReportViewModel : ViewModelBase, IPaginaAggiornabile, IDisp
     [ObservableProperty] private List<TotaleMatriceReport> totaliColonnaMatrice = new();
     [ObservableProperty] private List<TotaleColonnaMatrice> totaliColonnaConChiaveMatrice = new();
     [ObservableProperty] private TotaleMatriceReport totaleGeneraleMatrice = new();
+
+    /// <summary>Riassunto % per riga / per colonna (feedback 2026-11-30): spenti di default, solo presentazione (UI, Excel, PDF).
+    /// Persistiti nell'ultima selezione e nelle viste salvate. Il totale generale e' visibile se almeno uno dei due e' acceso.</summary>
+    [ObservableProperty] private bool percentualeRighe;
+    [ObservableProperty] private bool percentualeColonne;
+    public bool MostraTotaleGeneraleMatrice => PercentualeRighe || PercentualeColonne;
+
+    partial void OnPercentualeRigheChanged(bool value)
+    {
+        OnPropertyChanged(nameof(MostraTotaleGeneraleMatrice));
+        if (!_inizializzazioneMatrice) ViewStateService.Scrivi(_state, ChiaveVistaPercentualeRighe, value ? "1" : "0");
+    }
+
+    partial void OnPercentualeColonneChanged(bool value)
+    {
+        OnPropertyChanged(nameof(MostraTotaleGeneraleMatrice));
+        if (!_inizializzazioneMatrice) ViewStateService.Scrivi(_state, ChiaveVistaPercentualeColonne, value ? "1" : "0");
+    }
     public bool MatriceVuota => RigheMatrice.Count == 0 || ColonneMatrice.Count == 0;
     private const int MassimoRighePerFinestraMatrice = 50;
     private const int MassimoColonnePerFinestraMatrice = 12;
@@ -366,6 +384,8 @@ public partial class ReportViewModel : ViewModelBase, IPaginaAggiornabile, IDisp
     private int _colonnePerFinestraMatrice = 6;
     private double _larghezzaViewportMatrice;
     private double _altezzaViewportMatrice;
+    private double _altezzaAreaMisurataMatrice;
+    private double _altezzaIntestazioniMisurataMatrice;
     private bool _aggiornamentoOffsetMatriceInterno;
     private ReportMatriceService.MatricePreparata? _matricePreparata;
     public bool AvvisoNonTestatoNonCalcolabile => _matricePreparata != null
@@ -390,11 +410,15 @@ public partial class ReportViewModel : ViewModelBase, IPaginaAggiornabile, IDisp
 
     /// <summary>Adatta la finestra materializzata allo spazio del controllo. La dimensione massima resta limitata
     /// a 50×12 celle; le barre rappresentano tutto l'asse e spostano la finestra di una riga/colonna alla volta.</summary>
-    public void AggiornaDimensioniViewportMatrice(double larghezza, double altezza)
+    /// <param name="altezzaArea">Altezza reale dell'area dati (senza barra orizzontale e maniglia); 0 se non misurata.</param>
+    /// <param name="altezzaIntestazioni">Altezza reale di intestazioni di colonna e totali; 0 se non misurata.</param>
+    public void AggiornaDimensioniViewportMatrice(double larghezza, double altezza, double altezzaArea = 0, double altezzaIntestazioni = 0)
     {
         if (!double.IsFinite(larghezza) || !double.IsFinite(altezza) || larghezza <= 0 || altezza <= 0) return;
         _larghezzaViewportMatrice = larghezza;
         _altezzaViewportMatrice = altezza;
+        _altezzaAreaMisurataMatrice = double.IsFinite(altezzaArea) && altezzaArea > 0 ? altezzaArea : 0;
+        _altezzaIntestazioniMisurataMatrice = double.IsFinite(altezzaIntestazioni) && altezzaIntestazioni > 0 ? altezzaIntestazioni : 0;
         if (AggiornaDimensioniFinestraMatrice(aggiornaCoda: true) && _matricePreparata != null)
             ApplicaMatrice(dimensioniAggiornate: true);
     }
@@ -545,9 +569,12 @@ public partial class ReportViewModel : ViewModelBase, IPaginaAggiornabile, IDisp
         if (_larghezzaViewportMatrice <= 0 || _altezzaViewportMatrice <= 0) return false;
 
         const double spazioBarra = 18;
-        var altezzaIntestazioni = Math.Max(1, CampiXMatrice.Count) * AltezzaLivelloColonnaMatrice + 48;
-        var altezzaDati = Math.Max(_altezzaRigaMatrice,
-            _altezzaViewportMatrice - spazioBarra - altezzaIntestazioni);
+        // Con misure reali dalla vista si usa l'area dati meno le intestazioni misurate; la stima e' solo il fallback
+        // per chi non ha una vista collegata (test, inizializzazione).
+        var altezzaDati = _altezzaAreaMisurataMatrice > 0 && _altezzaIntestazioniMisurataMatrice > 0
+            ? Math.Max(_altezzaRigaMatrice, _altezzaAreaMisurataMatrice - _altezzaIntestazioniMisurataMatrice)
+            : Math.Max(_altezzaRigaMatrice,
+                _altezzaViewportMatrice - spazioBarra - (Math.Max(1, CampiXMatrice.Count) * AltezzaLivelloColonnaMatrice + 48));
         var larghezzaIntestazioniRiga = Math.Max(1, CampiYMatrice.Count) * LarghezzaLivelloRigaMatrice;
         var larghezzaDati = Math.Max(_larghezzaCellaMatrice,
             _larghezzaViewportMatrice - spazioBarra - larghezzaIntestazioniRiga - _larghezzaCellaMatrice);
@@ -828,6 +855,27 @@ public partial class ReportViewModel : ViewModelBase, IPaginaAggiornabile, IDisp
     public List<string> EcuDisponibili { get; private set; } = new();
     public List<string> VeicoliDisponibili { get; private set; } = new();
 
+    // Oltre la soglia delle liste (ListaOltreSogliaConverter) componente e veicolo si scelgono dal dialog di ricerca, come in
+    // Test/Audit/CR, invece di una casella di testo con suggerimenti.
+    private static VoceSelezionabile VoceStringa(string s) => new() { Valore = s, TestoPrincipale = s, TestoRicerca = s };
+
+    [RelayCommand]
+    private async Task ScegliEcuFiltro()
+    {
+        var voce = await SelezionaDialogService.Scegli(LocalizationService.Instance.Traduci("ScegliEcuTitolo"), EcuDisponibili.Select(VoceStringa).ToList());
+        if (voce != null) FiltroEcu = (string)voce.Valore;
+    }
+
+    [RelayCommand]
+    private async Task ScegliVeicoloFiltro()
+    {
+        var voce = await SelezionaDialogService.Scegli(LocalizationService.Instance.Traduci("ScegliVeicoloTitolo"), VeicoliDisponibili.Select(VoceStringa).ToList());
+        if (voce != null) FiltroVeicolo = (string)voce.Valore;
+    }
+
+    [RelayCommand] private void AzzeraEcuFiltro() => FiltroEcu = null;
+    [RelayCommand] private void AzzeraVeicoloFiltro() => FiltroVeicolo = null;
+
     // BulkObservableCollection (feedback utente 2026-09-17, volumi 100k): senza filtri attivi l'anteprima
     // conteneva di default TUTTI i Test — stesso problema già risolto per Test/NC/Home, Clear()+Add() ripetuto
     // costringeva la DataGrid a ricalcolare la tabella una volta per riga invece che una sola per l'intero refresh.
@@ -937,10 +985,9 @@ public partial class ReportViewModel : ViewModelBase, IPaginaAggiornabile, IDisp
         var y = LeggiCampiPersistiti(ChiaveVistaCampiY, ChiaveVistaAsseY) ?? new List<string> { DimensioniMatrice.CategoriaFunzionalita };
         CampiXMatrice.Clear();
         CampiYMatrice.Clear();
-        foreach (var id in x.Distinct(StringComparer.OrdinalIgnoreCase).Take(ConfigurazioneMatriceReport.MassimoCampiPerAsse))
+        foreach (var id in x.Distinct(StringComparer.OrdinalIgnoreCase))
             if (OpzioniDimensioniMatrice.FirstOrDefault(d => d.Id == id) is { } opzione) AggiungiCampoMatriceInterno(false, opzione);
-        foreach (var id in y.Distinct(StringComparer.OrdinalIgnoreCase).Where(id => !CampiXMatrice.Any(c => c.Dimensione.Id == id))
-                     .Take(ConfigurazioneMatriceReport.MassimoCampiPerAsse))
+        foreach (var id in y.Distinct(StringComparer.OrdinalIgnoreCase).Where(id => !CampiXMatrice.Any(c => c.Dimensione.Id == id)))
             if (OpzioniDimensioniMatrice.FirstOrDefault(d => d.Id == id) is { } opzione) AggiungiCampoMatriceInterno(true, opzione);
         if (CampiXMatrice.Count + CampiYMatrice.Count == 0)
             AggiungiCampoMatriceInterno(false, OpzioniDimensioniMatrice.First(d => d.Id == DimensioniMatrice.Componente));
@@ -958,6 +1005,8 @@ public partial class ReportViewModel : ViewModelBase, IPaginaAggiornabile, IDisp
         OperatoreFiltroTempoOperazione = LeggiOperatoreTempo(ChiaveVistaOperatoreFiltroTempoOperazione);
         TestoFiltroTempoTotaleTest = ViewStateService.Leggi(_state, ChiaveVistaTestoFiltroTempoTotaleTest) ?? "";
         OperatoreFiltroTempoTotaleTest = LeggiOperatoreTempo(ChiaveVistaOperatoreFiltroTempoTotaleTest);
+        PercentualeRighe = ViewStateService.Leggi(_state, ChiaveVistaPercentualeRighe) == "1";
+        PercentualeColonne = ViewStateService.Leggi(_state, ChiaveVistaPercentualeColonne) == "1";
         GruppiCompressiMatrice = LeggiGruppiCompressi();
     }
 
@@ -967,6 +1016,9 @@ public partial class ReportViewModel : ViewModelBase, IPaginaAggiornabile, IDisp
     private void CompletaCostruzione()
     {
         _inizializzazioneMatrice = false;
+        // Viste salvate (feedback 2026-11-27): elenco personali + team e vista predefinita dell'operatore, applicata nello stesso
+        // giro di chiusura. Senza predefinita (o se eliminata) resta l'ultima selezione automatica appena ripristinata.
+        ApplicaVistaReportPredefinitaAllApertura();
         RichiediGiro(immediato: true);
     }
 
@@ -983,6 +1035,8 @@ public partial class ReportViewModel : ViewModelBase, IPaginaAggiornabile, IDisp
         DimensioniMatrice.Esito => "MatriceDimEsito",
         DimensioniMatrice.Assegnatario => "MatriceDimAssegnatario",
         DimensioniMatrice.Requisito => "MatriceDimRequisito",
+        DimensioniMatrice.WorkingUnit => "MatriceDimWorkingUnit",
+        DimensioniMatrice.RevisioneWorkingUnit => "MatriceDimRevisioneWorkingUnit",
         _ => null
     };
 
@@ -1019,6 +1073,8 @@ public partial class ReportViewModel : ViewModelBase, IPaginaAggiornabile, IDisp
         Aggiungi(DimensioniMatrice.Esito, "MatriceDimEsito");
         Aggiungi(DimensioniMatrice.Assegnatario, "MatriceDimAssegnatario");
         Aggiungi(DimensioniMatrice.Requisito, "MatriceDimRequisito");
+        Aggiungi(DimensioniMatrice.WorkingUnit, "MatriceDimWorkingUnit");
+        Aggiungi(DimensioniMatrice.RevisioneWorkingUnit, "MatriceDimRevisioneWorkingUnit");
 
         foreach (var dimensione in OpzioniDimensioniMatrice)
         {
@@ -1208,6 +1264,8 @@ public partial class ReportViewModel : ViewModelBase, IPaginaAggiornabile, IDisp
     private const string ChiaveVistaOperatoreFiltroTempoOperazione = "Report.FiltroTempoOperazione.Operatore";
     private const string ChiaveVistaTestoFiltroTempoTotaleTest = "Report.FiltroTempoTotaleTest.Minuti";
     private const string ChiaveVistaOperatoreFiltroTempoTotaleTest = "Report.FiltroTempoTotaleTest.Operatore";
+    private const string ChiaveVistaPercentualeRighe = "Report.PercentualeRighe";
+    private const string ChiaveVistaPercentualeColonne = "Report.PercentualeColonne";
 
     private int LeggiOperatoreTempo(string chiave) =>
         int.TryParse(ViewStateService.Leggi(_state, chiave), System.Globalization.NumberStyles.None,
@@ -1328,14 +1386,25 @@ public partial class ReportViewModel : ViewModelBase, IPaginaAggiornabile, IDisp
         OnPropertyChanged(nameof(SenzaCampiYMatrice));
         OnPropertyChanged(nameof(EtichettaColonnaMatrice));
         OnPropertyChanged(nameof(EtichettaRigaMatrice));
+        OnPropertyChanged(nameof(PuoAggiungereCampoMatrice));
+        AggiungiCampoXCommand.NotifyCanExecuteChanged();
+        AggiungiCampoYCommand.NotifyCanExecuteChanged();
     }
 
-    /// <summary>Aggiunge un campo all'asse (fino a tre), con la prima dimensione non ancora usata nella matrice.</summary>
+    /// <summary>Prima dimensione non ancora usata in nessuno dei due assi (null se sono tutte in uso).</summary>
+    private DimensioneMatriceOpzione? PrimaDimensioneLibera()
+    {
+        var usati = new HashSet<string>(CampiXMatrice.Concat(CampiYMatrice).Select(c => c.Dimensione.Id), StringComparer.OrdinalIgnoreCase);
+        return OpzioniDimensioniMatrice.FirstOrDefault(d => !usati.Contains(d.Id));
+    }
+
+    /// <summary>Feedback 2026-11-30: nessun limite di campi per asse; si puo' aggiungere finche' resta una dimensione libera.</summary>
+    public bool PuoAggiungereCampoMatrice => PrimaDimensioneLibera() != null;
+
+    /// <summary>Aggiunge un campo all'asse (senza limite di numero), con la prima dimensione non ancora usata nella matrice.</summary>
     public void AggiungiCampoMatrice(bool righe)
     {
-        if (CampiDi(righe).Count >= ConfigurazioneMatriceReport.MassimoCampiPerAsse) return;
-        var usati = new HashSet<string>(CampiXMatrice.Concat(CampiYMatrice).Select(c => c.Dimensione.Id), StringComparer.OrdinalIgnoreCase);
-        var libera = OpzioniDimensioniMatrice.FirstOrDefault(d => !usati.Contains(d.Id));
+        var libera = PrimaDimensioneLibera();
         if (libera == null) return;
         AggiungiCampoMatriceInterno(righe, libera);
         SalvaCampiMatrice();
@@ -1427,6 +1496,8 @@ public partial class ReportViewModel : ViewModelBase, IPaginaAggiornabile, IDisp
             CampiX = campiX,
             CampiY = campiY,
             ModalitaCella = ModalitaMatrice,
+            PercentualeRighe = PercentualeRighe,
+            PercentualeColonne = PercentualeColonne,
             BaseTempo = BaseTempo,
             FiltroTempoOperazione = FiltroTempoOperazioneAttivo,
             FiltroTempoTotaleTest = FiltroTempoTotaleTestAttivo,
@@ -1613,8 +1684,8 @@ public partial class ReportViewModel : ViewModelBase, IPaginaAggiornabile, IDisp
     private static int IndiceOffsetMatrice(double offset) =>
         double.IsFinite(offset) ? (int)Math.Clamp(Math.Floor(offset), 0, int.MaxValue) : 0;
 
-    [RelayCommand] private void AggiungiCampoX() => AggiungiCampoMatrice(righe: false);
-    [RelayCommand] private void AggiungiCampoY() => AggiungiCampoMatrice(righe: true);
+    [RelayCommand(CanExecute = nameof(PuoAggiungereCampoMatrice))] private void AggiungiCampoX() => AggiungiCampoMatrice(righe: false);
+    [RelayCommand(CanExecute = nameof(PuoAggiungereCampoMatrice))] private void AggiungiCampoY() => AggiungiCampoMatrice(righe: true);
     [RelayCommand] private void RimuoviCampo(CampoAsseMatrice? campo) { if (campo != null) RimuoviCampoMatrice(campo); }
     [RelayCommand] private void SpostaCampoSu(CampoAsseMatrice? campo) { if (campo != null) SpostaCampoMatrice(campo, -1); }
     [RelayCommand] private void SpostaCampoGiu(CampoAsseMatrice? campo) { if (campo != null) SpostaCampoMatrice(campo, 1); }

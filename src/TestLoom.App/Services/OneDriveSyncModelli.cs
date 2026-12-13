@@ -30,6 +30,9 @@ public interface IOneDriveAccesso
     /// <summary>Vero se il processo del client OneDrive è in esecuzione per l'utente corrente.</summary>
     bool ClientInEsecuzione();
 
+    /// <summary>Vero se il file esiste ancora sul disco (un file sparito non ha nulla da caricare).</summary>
+    bool FileEsiste(string percorso) => true;
+
     /// <summary>Tenta di avviare il client OneDrive dell'utente (nessun permesso di amministratore). Non attende. Best-effort.</summary>
     bool AvviaClient();
 
@@ -51,6 +54,12 @@ public interface IOneDriveAccesso
 
     /// <summary>Vero se la connessione a Internet (servizi Microsoft) risponde. Predefinito: vero (fake dei test).</summary>
     bool InternetOnline() => true;
+
+    /// <summary>
+    /// Segnale locale indipendente dalla rete: la radice esiste, e' raggiungibile e non e' marcata in sola lettura / non disponibile.
+    /// Non scrive nulla. Serve a non trattare come "offline bloccante" una sonda TCP/HTTP fallita per proxy o VPN. Predefinito: vero (fake dei test).
+    /// </summary>
+    bool RadiceRaggiungibileScrivibile(string radice) => true;
 }
 
 /// <summary>Persistenza LOCALE (fuori dalla cartella condivisa) dei file rimasti da caricare alla chiusura.</summary>
@@ -92,12 +101,18 @@ public enum EsitoSyncOneDrive
     Annullata,
     /// <summary>Errore imprevisto durante la verifica: non blocca mai l'app, ma l'avvio resta prudente.</summary>
     Errore,
+    /// <summary>
+    /// Solo all'avvio: i file di CONTROLLO (manifest, journal, transazioni, cataloghi di configurazione) sono idratati e i dati
+    /// letti sono utilizzabili; il resto dei file solo online si scarica in background. NON e' un blocco: stato "sincronizzazione in corso".
+    /// </summary>
+    SincronizzazioneInCorso,
 }
 
 public sealed record RisultatoSyncOneDrive(EsitoSyncOneDrive Esito, int DaScaricare, int DaCaricare, string? Dettaglio = null)
 {
     /// <summary>Vero se è sicuro scrivere sui dati: allineati oppure non gestiti da OneDrive.</summary>
-    public bool Sicuro => Esito is EsitoSyncOneDrive.Completata or EsitoSyncOneDrive.NonApplicabile or EsitoSyncOneDrive.CaricamentoInCorso;
+    public bool Sicuro => Esito is EsitoSyncOneDrive.Completata or EsitoSyncOneDrive.NonApplicabile or EsitoSyncOneDrive.CaricamentoInCorso
+        or EsitoSyncOneDrive.SincronizzazioneInCorso;
 }
 
 public enum FaseSyncOneDrive { Verifica, AvvioClient, Scaricamento, AttesaCaricamento }
@@ -115,4 +130,10 @@ public sealed class OneDriveSyncOptions
     public TimeSpan AttesaAvvioClient { get; init; } = TimeSpan.FromSeconds(10);
     public int ParallelismoDownload { get; init; } = 4;
     public int MassimoPercorsiPersistiti { get; init; } = 200;
+    /// <summary>Parallelismo dell'idratazione in background dei file NON di controllo (volutamente basso: non deve saturare disco/rete).</summary>
+    public int ParallelismoBulk { get; init; } = 2;
+    /// <summary>Pausa tra due giri di idratazione in background per i file che non si sono scaricati.</summary>
+    public TimeSpan PausaGiroBulk { get; init; } = TimeSpan.FromSeconds(30);
+    /// <summary>Giri massimi dell'idratazione in background (oltre, i file restano online e si scaricano alla prima lettura).</summary>
+    public int MassimoGiriBulk { get; init; } = 5;
 }

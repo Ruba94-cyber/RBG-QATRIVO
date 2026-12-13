@@ -141,6 +141,7 @@ public partial class EcuView : UserControl
                     ItemsSource = altreEcu, DisplayMemberBinding = new Avalonia.Data.Binding(nameof(Componente.Nome)),
                     PlaceholderText = segnaposto, HorizontalAlignment = Avalonia.Layout.HorizontalAlignment.Stretch
                 };
+                Controls.ElencoConRicerca.SetAttivo(comboSorgente, true);
                 comboSorgente.SelectionChanged += (_, _) =>
                 {
                     sorgenteScelta = comboSorgente.SelectedItem as Componente;

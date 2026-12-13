@@ -190,13 +190,13 @@ public sealed class TempoFiltroSemanticaTests
     }
 
     [Fact]
-    public void TempoTotaleTest_RipetizioneInRevisioneSuccessiva_ContaEntrambeLeProve()
+    public void TempoTotaleTest_RipetizioneInRevisioneSuccessiva_ContaSoloLUltimaRevisione()
     {
         var primo = Op("F1", "BCM", Esito.Conforme, 20);
         var ripetizione = Op("F1", "BCM", Esito.Conforme, 10, origine: primo.Uid);
         var t = Test("T-PIU-REVISIONI", ["F1"], Rev(Giorno, primo), Rev(Giorno.AddDays(1), ripetizione));
 
-        Assert.Equal(30, ReportMatriceService.TotaleMinutiTest(t));
+        Assert.Equal(10, ReportMatriceService.TotaleMinutiTest(t));
     }
 
     [Fact]

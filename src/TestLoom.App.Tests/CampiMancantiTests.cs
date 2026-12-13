@@ -36,7 +36,11 @@ public sealed class CampiMancantiTests : IDisposable
         var vm = new TestCaseEditorViewModel(state, testCaseId: null, tornaAllaLista: () => { }, navigaATest: _ => { });
         vm.SceglieTemplateCommand.Execute(vm.TemplatesDisponibili[0]);
 
-        // Componente è seminato come obbligatorio di default in tutti i template automotive standard.
+        // Componente è seminato come obbligatorio di default nei template automotive, ma si richiede espressamente solo con una
+        // funzionalità di ambito componente (senza funzionalità il componente non è richiesta).
+        Assert.False(vm.EcuObbligatorio);
+        vm.NuovaFunzionalita = "Funz componente";
+        vm.AggiungiFunzionalitaCommand.Execute(null);
         Assert.True(vm.EcuObbligatorio);
         Assert.True(vm.CampoObbligatorio(CampiSistema.Componente));
     }
@@ -55,7 +59,9 @@ public sealed class CampiMancantiTests : IDisposable
         var state = CreateState();
         var vm = new TestCaseEditorViewModel(state, testCaseId: null, tornaAllaLista: () => { }, navigaATest: _ => { });
         vm.SceglieTemplateCommand.Execute(vm.TemplatesDisponibili[0]);
-        // Componente non impostata di proposito.
+        // Componente non impostata di proposito; il componente e' richiesta espressamente solo con una funzionalita' di ambito componente.
+        vm.NuovaFunzionalita = "Funz componente";
+        vm.AggiungiFunzionalitaCommand.Execute(null);
 
         await vm.SalvaCommand.ExecuteAsync(null);
 

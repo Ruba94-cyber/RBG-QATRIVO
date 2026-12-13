@@ -374,7 +374,7 @@ public sealed class LocalHomeDashboardQueryService
                                    ) rn
                             FROM test_requirement rq
                             CROSS JOIN test_summary s ON s.uid = rq.test_uid {filterOn}
-                            CROSS JOIN test_revision r ON r.test_uid = s.uid
+                            CROSS JOIN test_revision r ON r.test_uid = s.uid AND r.revision_index = (SELECT MAX(x.revision_index) FROM test_revision x WHERE x.test_uid = s.uid)
                         )
                         SELECT requisito, outcome FROM ranked WHERE rn = 1;
                         """;
@@ -400,7 +400,7 @@ public sealed class LocalHomeDashboardQueryService
                             FROM test_requirement rq
                             CROSS JOIN test_summary s ON s.uid = rq.test_uid {filterOn}
                             CROSS JOIN test_vehicle v ON v.test_uid = s.uid
-                            CROSS JOIN test_revision r ON r.test_uid = s.uid
+                            CROSS JOIN test_revision r ON r.test_uid = s.uid AND r.revision_index = (SELECT MAX(x.revision_index) FROM test_revision x WHERE x.test_uid = s.uid)
                         )
                         SELECT requisito, veicolo, outcome FROM ranked WHERE rn = 1;
                         """;

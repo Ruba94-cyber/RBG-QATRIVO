@@ -82,6 +82,8 @@ public sealed class EsportaOpzioniDialogo
         AutomationProperties.SetAutomationId(_nome, "EsportaOpzioni_Nome");
         _nome.Text = iniziale.Nome;
         AggiornaElenco(iniziale.Nome);
+        foreach (var combo in new[] { _elenco, _veicoloRapido, _pivotFonte, _pivotRighe, _pivotColonne, _pivotCampoValore })
+            Controls.ElencoConRicerca.SetAttivo(combo, true);
         _elenco.SelectionChanged += (_, _) =>
         {
             if (_aggiornandoElenco || _elenco.SelectedItem is not string nome) return;
@@ -314,6 +316,7 @@ public sealed class EsportaOpzioniDialogo
         var tutti = new Scelta("", T("ExpDlgTutti"));
         var voci = new[] { tutti }.Concat(s.Valori.Select(v => new Scelta(v, s.EtichettaValore?.Invoke(v) ?? v))).ToList();
         var combo = new ComboBox { ItemsSource = voci, HorizontalAlignment = HorizontalAlignment.Stretch };
+        Controls.ElencoConRicerca.SetAttivo(combo, true);
         var iniziale = s.Leggi();
         Scelta Iniziale() => string.IsNullOrEmpty(iniziale) ? tutti : voci.FirstOrDefault(v => v.Id == iniziale) ?? new Scelta(iniziale, iniziale);
         combo.SelectedItem = Iniziale();

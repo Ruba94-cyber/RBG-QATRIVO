@@ -6,7 +6,10 @@ namespace TestLoom.App.Models;
 
 public class TestCase
 {
-    /// <summary>v11: TestTemplate.CampiOperazioneNascosti (campi strumento per operazione nascosti per tipo di test). Additivo, ma un client
+    /// <summary>v12 (7.6.0, feedback 2026-11-27): TicketRif.OperazioniUid (ticket del test collegati alle operazioni). Additivo, ma
+    /// TicketRif non ha ExtensionData: un client 7.5.x (schema 11) che ri-salvasse il test perderebbe in silenzio i collegamenti;
+    /// il bump lo porta in sola lettura sul workspace (CompatibilitaVersioneService).
+    /// v11: TestTemplate.CampiOperazioneNascosti (campi strumento per operazione nascosti per tipo di test). Additivo, ma un client
     /// precedente che ri-salvasse il template perderebbe in silenzio l'elenco: il bump lo porta in sola lettura (gate globale del manifest).
     /// v10 (6.5.2): identità immutabile TestUid in NC/prove/segnalazioni; il gate globale
     /// impedisce ai vecchi client di interpretare per codice i collegamenti del nuovo schema.
@@ -23,7 +26,7 @@ public class TestCase
     /// client 6.3.x non conosce questo nome e fallirebbe la deserializzazione: il gate di compatibilità
     /// (CompatibilitaVersioneService, deploy/version-manifest.json.schemaDatiMassimo) lo porta in sola
     /// lettura prima che possa scrivere/incontrare il nuovo valore.</summary>
-    public const int CurrentSchemaVersion = 11;
+    public const int CurrentSchemaVersion = 12;
 
     /// <summary>Ultima SchemaVersion per cui vale ancora la migrazione "operazioni Pianificate mai eseguite"
     /// (6.4.0): disaccoppiata da CurrentSchemaVersion cosi il bump a 7 (Esecuzione.Origine) non la riattiva sui
@@ -127,9 +130,10 @@ public class TestCase
     public StatoLavoroTest StatoLavoro { get; set; } = StatoLavoroTest.Pianificato;
 
     /// <summary>Origine esplicita (decisione utente 6.4.0, "Test importati: solo stato finale, non contati come
-    /// test eseguiti"): default TestLoom per ogni Test creato/salvato da TestLoom. NON va valorizzato a ImportStatoUdt
-    /// da codice applicativo — solo l'harness di correzione della cartella dati (via API) lo fa, sui Test con
-    /// voce di Changelog IMPORT-STATUS-UnitLogger-2026-09-22 (vedi TestCaseOrigine.EImportStatoUdt più sotto e
+    /// test eseguiti"): default TestLoom per ogni Test creato/salvato da TestLoom. ImportStatoUdt lo
+    /// valorizzano solo l'harness di correzione della cartella dati (via API), sui Test con voce di Changelog
+    /// IMPORT-STATUS-UnitLogger-2026-09-22, e l'import interattivo "Importa da UnitLogger Operations" (UdtTestBuilder, marker
+    /// IMPORT-OPERAZIONI-UnitLogger-XLSX: operazioni gia' eseguite sul server di lavoro, non esecuzioni in TestLoom) (vedi TestCaseOrigine.EImportStatoUdt più sotto e
     /// TestCaseLegacyMigrations per il perché la migrazione in lettura non è il punto giusto per questo campo:
     /// qui non c'è nulla da "correggere" in lettura, il valore persistito è già quello definitivo).</summary>
     public OrigineTest Origine { get; set; } = OrigineTest.TestLoom;
@@ -222,6 +226,14 @@ public class TestCase
     public bool FuoriCategoria { get; set; }
 
     public List<Esecuzione> Esecuzioni { get; set; } = new();
+
+    /// <summary>Regola utente 2026-12: report, export, stato WU, copertura e Audit leggono SOLO l'ultima revisione; le
+    /// precedenti sono storico (consultabile dall'editor). Eccezione voluta: il conteggio per operatore
+    /// (OperationalSemantics.EnumerateOperatorWork), che aggiunge +1 per ogni esecuzione riconosciuta.</summary>
+    [JsonIgnore] public int PrimaRevisioneNeiReport => Math.Max(0, Esecuzioni.Count - 1);
+
+    /// <summary>Le revisioni che contano nei report: l'ultima, o nessuna se il Test non ne ha (vedi <see cref="PrimaRevisioneNeiReport"/>).</summary>
+    public IEnumerable<Esecuzione> RevisioniNeiReport() => Esecuzioni.Skip(PrimaRevisioneNeiReport);
 
     public Esito? StatoCorrente => Esecuzioni.Count == 0 ? null : Esecuzioni[^1].Esito;
 
@@ -1209,6 +1221,12 @@ public class CampoStrumentoValore : INotifyPropertyChanged, IEvidenziabile
         }
     }
 
+    /// <summary>7.5.1: vero per i campi separati "Pacchetto"/"Versione Pacchetto" di uno strumento UnitLogger gia' migrato (senza campo
+    /// unico): una modifica del valore toglie dal dizionario l'eventuale valore legacy "Pacchetto + rev." (vedi
+    /// CampoStrumentoValoreLayout).</summary>
+    [JsonIgnore]
+    public bool RimuoviLegacyWorkingUnitAllaModifica { get; init; }
+
     public string? Valore
     {
         get => _campoOrigineDefault != null
@@ -1221,7 +1239,12 @@ public class CampoStrumentoValore : INotifyPropertyChanged, IEvidenziabile
                 _campoOrigineDefault.Valore = value;
                 return;
             }
+            var precedente = _valori.TryGetValue(_chiave, out var vecchio) ? vecchio : null;
             if (string.IsNullOrEmpty(value)) _valori.Remove(_chiave); else _valori[_chiave] = value;
+            // 7.5.1: l'utente ha riscritto la Pacchetto separata: un valore legacy del campo unico ancora presente (e quindi
+            // prevalente in RevisioneUdtService.ValoreCombinato) non deve oscurarla.
+            if (RimuoviLegacyWorkingUnitAllaModifica && !string.Equals(precedente ?? "", value ?? "", StringComparison.Ordinal))
+                Services.RevisioneUdtService.RimuoviChiaveLegacy(_valori);
             OnPropertyChanged(nameof(Valore));
             OnPropertyChanged(nameof(HaValore));
             OnPropertyChanged(nameof(ValoreCheckbox));
@@ -1353,6 +1376,111 @@ public class TicketRif
     public DateTime CollegatoIl { get; set; }
     public string CollegatoDa { get; set; } = "";
     public string Note { get; set; } = "";
+
+    /// <summary>Operazioni del test a cui il ticket si riferisce (feedback utente 2026-11-27, punto 3b), per identita logica
+    /// (<see cref="TicketOperazioni.Identita"/>: OperazioneOrigineUid ?? Uid), quindi valida per ogni tentativo della stessa
+    /// operazione, anche futuro (Ripeti). Additivo e retro-compatibile: null/assente = nessuna operazione, mai scritto se
+    /// null (i ticket senza operazioni restano byte-identici). Usare <see cref="OperazioniUidEffettive"/> per leggere.</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public List<Guid>? OperazioniUid { get; set; }
+
+    [JsonIgnore]
+    public IReadOnlyList<Guid> OperazioniUidEffettive => (IReadOnlyList<Guid>?)OperazioniUid ?? Array.Empty<Guid>();
+
+    /// <summary>Operazioni collegate risolte per la sola visualizzazione (riferimenti orfani esclusi). Mai persistito.</summary>
+    [JsonIgnore]
+    public IReadOnlyList<OperazioneTicketVoce> OperazioniVisualizzate { get; set; } = Array.Empty<OperazioneTicketVoce>();
+
+    /// <summary>Operazioni del test non ancora collegate al ticket, proposte nel selettore dell'editor. Mai persistito.</summary>
+    [JsonIgnore]
+    public IReadOnlyList<OperazioneTicketVoce> OperazioniCollegabili { get; set; } = Array.Empty<OperazioneTicketVoce>();
+
+    [JsonIgnore]
+    public bool HaOperazioniVisualizzate => OperazioniVisualizzate.Count > 0;
+}
+
+/// <summary>Operazione logica del test vista da un ticket: identita (OperazioneOrigineUid ?? Uid) ed etichetta leggibile
+/// "REV n · operazione" dell'ultimo tentativo. Ticket e' il ticket della riga, per il comando di scollegamento.</summary>
+public sealed class OperazioneTicketVoce
+{
+    public Guid Identita { get; init; }
+    public string Etichetta { get; init; } = "";
+    public TicketRif? Ticket { get; init; }
+    public override string ToString() => Etichetta;
+}
+
+/// <summary>Collegamenti ticket -> operazioni del test (feedback utente 2026-11-27, punto 3b). Un riferimento a
+/// un'operazione non piu' presente in nessuna REV e' orfano: ignorato in visualizzazione ed export, rimosso al salvataggio.</summary>
+public static class TicketOperazioni
+{
+    public static Guid Identita(Condizione operazione) => operazione.OperazioneOrigineUid ?? operazione.Uid;
+
+    /// <summary>Operazioni logiche in ordine di prima comparsa; l'etichetta e' quella dell'ultimo tentativo.</summary>
+    public static IReadOnlyList<OperazioneTicketVoce> OperazioniLogiche(IEnumerable<Esecuzione> esecuzioni)
+    {
+        var ordine = new List<Guid>();
+        var etichette = new Dictionary<Guid, string>();
+        foreach (var esecuzione in esecuzioni)
+            for (var i = 0; i < esecuzione.Condizioni.Count; i++)
+            {
+                var identita = Identita(esecuzione.Condizioni[i]);
+                if (!etichette.ContainsKey(identita)) ordine.Add(identita);
+                etichette[identita] = $"REV {esecuzione.Iterazione} · {EvidenzaOperazione.EtichettaOperazione(esecuzione.Condizioni[i], i)}";
+            }
+        return ordine.Select(u => new OperazioneTicketVoce { Identita = u, Etichetta = etichette[u] }).ToList();
+    }
+
+    /// <summary>Operazioni collegate al ticket ancora esistenti, nell'ordine del test (orfani esclusi).</summary>
+    public static IReadOnlyList<OperazioneTicketVoce> Collegate(TicketRif ticket, IReadOnlyList<OperazioneTicketVoce> operazioni)
+    {
+        if (ticket.OperazioniUidEffettive.Count == 0) return Array.Empty<OperazioneTicketVoce>();
+        var collegate = new HashSet<Guid>(ticket.OperazioniUidEffettive);
+        return operazioni.Where(o => collegate.Contains(o.Identita))
+            .Select(o => new OperazioneTicketVoce { Identita = o.Identita, Etichetta = o.Etichetta, Ticket = ticket }).ToList();
+    }
+
+    /// <summary>Etichette delle operazioni collegate, separate da "; " (per export), orfani esclusi.</summary>
+    public static string EtichetteCollegate(TicketRif ticket, IReadOnlyList<OperazioneTicketVoce> operazioni) =>
+        string.Join("; ", Collegate(ticket, operazioni).Select(o => o.Etichetta));
+
+    /// <summary>"Nuova iterazione" (feedback 2026-11-30, B1): le operazioni della nuova REV sono cloni indipendenti (Uid
+    /// nuovo, nessun OperazioneOrigineUid) di quelle della REV di partenza, nello stesso ordine. Ogni ticket collegato
+    /// all'operazione in posizione i della REV di partenza viene collegato anche alla nuova operazione in posizione i; il
+    /// collegamento storico resta. Ticket senza operazioni invariati (null). Restituisce il numero di collegamenti aggiunti.</summary>
+    public static int SeguiNuovaIterazione(IEnumerable<TicketRif> ticket, IReadOnlyList<Condizione> origine, IReadOnlyList<Condizione> nuove)
+    {
+        var aggiunti = 0;
+        var n = Math.Min(origine.Count, nuove.Count);
+        foreach (var t in ticket)
+        {
+            if (t.OperazioniUid is not { Count: > 0 } collegate) continue;
+            var sorgenti = new HashSet<Guid>(collegate);
+            for (var i = 0; i < n; i++)
+            {
+                var nuova = Identita(nuove[i]);
+                if (!sorgenti.Contains(Identita(origine[i])) || collegate.Contains(nuova)) continue;
+                collegate.Add(nuova);
+                aggiunti++;
+            }
+        }
+        return aggiunti;
+    }
+
+    /// <summary>Rimuove i riferimenti a operazioni non piu' presenti e i duplicati; una lista che resta vuota torna null
+    /// (non scritta). Restituisce il numero di riferimenti rimossi.</summary>
+    public static int PulisciOrfani(TestCase test)
+    {
+        var esistenti = new HashSet<Guid>(test.Esecuzioni.SelectMany(e => e.Condizioni).Select(Identita));
+        var rimossi = 0;
+        foreach (var ticket in test.TicketCollegati)
+        {
+            if (ticket.OperazioniUid == null) continue;
+            var valide = ticket.OperazioniUid.Where(esistenti.Contains).Distinct().ToList();
+            rimossi += ticket.OperazioniUid.Count - valide.Count;
+            ticket.OperazioniUid = valide.Count > 0 ? valide : null;
+        }
+        return rimossi;
+    }
 }
 
 public class ChangelogEntry

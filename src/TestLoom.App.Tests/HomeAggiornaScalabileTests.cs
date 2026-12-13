@@ -128,7 +128,7 @@ public sealed class HomeAggiornaScalabileTests : IDisposable
     }
 
     /// <summary>Addendum prestazioni 2026-09-26: GetRequirementCoverageCore ora cache il bucket per
-    /// (Generazione, PRAGMA data_version, requisiti, soloBanco, soloVeicolo). Una scrittura da una seconda
+    /// (Generazione, PRAGMA data_version, requisiti). Una scrittura da una seconda
     /// postazione che collega un Test conforme a un requisito prima non testato deve cambiare la copertura
     /// mostrata alla rivisita successiva della prima, non restituire il bucket cachato prima della scrittura —
     /// stesso invariante del test componente sopra, ma sul percorso che introduce la cache.</summary>
@@ -140,7 +140,7 @@ public sealed class HomeAggiornaScalabileTests : IDisposable
         // Requisito NUOVO (mai referenziato da alcun Test del seed): a differenza di cercarne uno "libero" nel
         // seed generato casualmente, questo garantisce deterministicamente la transizione NonTestati -> Conforme
         // usata sotto, senza dipendere da quanti requisiti il seed lascia scoperti in questa esecuzione.
-        var nuovoRequisito = new Requisito { Id = "REQ-CACHE-HOME-SECONDA-POSTAZIONE", ApplicabileBanco = true, ApplicabileVeicolo = true };
+        var nuovoRequisito = new Requisito { Id = "REQ-CACHE-HOME-SECONDA-POSTAZIONE" };
         _state.Master.Requisiti.Save(_state.Master.Requisiti.Load().Append(nuovoRequisito).ToList());
 
         var home = new HomeViewModel(_state, _ => { });
@@ -193,7 +193,7 @@ public sealed class HomeAggiornaScalabileTests : IDisposable
             if (tc.Componente.Count == 0) senzaEcu++;
             if (tc.StatoCorrente.HasValue) { testati++; if (tc.StatoCorrente == Esito.Conforme) conformi++; }
         }
-        var coperturaPct = CoverageService.PerRequisito(state.Master.Requisiti.Load(), tutti, soloBanco: false, soloVeicolo: false).PercentualeCompletamento;
+        var coperturaPct = CoverageService.PerRequisito(state.Master.Requisiti.Load(), tutti).PercentualeCompletamento;
         var totaleNcAperte = state.NonConformita.CountByState(StatoNonConformita.Aperta);
         var daClassificare = state.Segnalazioni.CountByState(StatoSegnalazione.DaClassificare);
         return (contati.LongCount(), daRitestare, senzaEcu, daClassificare, totaleNcAperte, coperturaPct);

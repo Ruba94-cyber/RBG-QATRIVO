@@ -232,6 +232,49 @@ public sealed class ReportMatriceRidimensionamentoHeadlessTests
         });
     }
 
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void UltimaRiga_RestaInteramenteVisibileDopoloScorrimentoAlFondo(bool modalitaStato)
+    {
+        LayoutHeadlessSessione.Esegui(() =>
+        {
+            using var stato = CreaStato();
+            stato.State.Config.OperatoreAttivo = "Operatore A";
+            var vm = new ReportViewModel(stato.State);
+            if (modalitaStato) vm.IndiceModalitaMatrice = 1;
+            // Feedback 2026-11-30: i riassunti % sono spenti di default; con le sole 3 righe del dataset e la riga dei totali di
+            // colonna nascosta tutte le righe entrerebbero nel viewport minimo. Qui serve uno scorrimento: riassunto acceso.
+            vm.PercentualeColonne = true;
+            var vista = new ReportView { DataContext = vm };
+            var finestra = new Window { Width = 900, Height = 700, Content = vista };
+            try
+            {
+                LayoutHeadlessSessione.Mostra(finestra);
+                AttendiMatrice(vm, finestra);
+                vm.ImpostaDimensioniMatrice(altezzaViewport: ReportViewModel.AltezzaViewportMatriceMinima);
+                LayoutHeadlessSessione.Assesta(finestra);
+                Assert.True(vm.MassimoOffsetRigheMatrice > 0, "servono piu' righe della finestra per verificare lo scorrimento");
+
+                vm.OffsetRigheMatrice = vm.MassimoOffsetRigheMatrice;
+                LayoutHeadlessSessione.Assesta(finestra);
+                LayoutHeadlessSessione.Assesta(finestra);
+
+                var area = vista.FindControl<ScrollViewer>("MatriceContenuto")
+                    ?? throw new InvalidOperationException("L'area dati della matrice non e' presente.");
+                var ultima = Riga(vista, vm.RigheMatrice[^1].Riga);
+                var inizio = ultima.TranslatePoint(new Point(0, 0), area)
+                    ?? throw new InvalidOperationException("La riga non e' collegata all'area dati.");
+                var fine = ultima.TranslatePoint(new Point(0, ultima.Bounds.Height), area)
+                    ?? throw new InvalidOperationException("La riga non e' collegata all'area dati.");
+                Assert.True(inizio.Y >= -0.5, $"la riga finale inizia sopra l'area visibile: {inizio.Y}");
+                Assert.True(fine.Y <= area.Bounds.Height + 0.5,
+                    $"la riga finale e' tagliata: fondo {fine.Y}, area visibile {area.Bounds.Height}, modalita' stato {modalitaStato}");
+            }
+            finally { finestra.Hide(); }
+        });
+    }
+
     private static IEnumerable<string> Id(Visual radice) => radice.GetVisualDescendants().OfType<Control>()
         .Select(c => AutomationProperties.GetAutomationId(c)).OfType<string>();
 

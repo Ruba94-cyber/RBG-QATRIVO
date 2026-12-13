@@ -52,12 +52,13 @@ public static class WorkflowCommitLedgerService
             // attende il lock statico del ledger. La transaction corrente è esclusa tramite ActiveId.
             WorkspaceWritePolicy.EnsureCanWrite(paths, "Pubblicazione receipt workflow");
 
-            // Verifica strict prima dell'append: un errore di lettura NON equivale a "receipt assente" e non deve far accodare alla cieca.
-            // Il ledger è quello del device che scrive, quindi una coda parziale è una scrittura locale interrotta (vedi riparazione).
-            var verifica = CercaNelDispositivo(paths, receipt.DeviceId, receipt.Id, locale: true);
-            if (!verifica.Certa)
+            // Verifica prima dell'append: un errore di I/O NON equivale a "receipt assente" e non deve far accodare alla cieca.
+            // Un'irregolarità STRUTTURALE (riga illeggibile in mezzo al file) invece non impedisce la pubblicazione: la receipt nuova va
+            // in un file nuovo e il file irregolare viene preservato com'è (vedi IsolaCorrente), mai riscritto né cancellato.
+            var verifica = CercaNelDispositivo(paths, receipt.DeviceId, receipt.Id, locale: true, receipt.StartedUtc);
+            if (!verifica.Certa && !verifica.Irregolare)
             {
-                // Errore di I/O (lettura impossibile) e irregolarità strutturale (riga intermedia non valida) restano distinti.
+                // Errore di I/O (lettura impossibile): resta fail-closed.
                 var messaggio = $"Commit ledger non integralmente leggibile: pubblicazione bloccata senza modificare il ledger. {verifica.Dettaglio}";
                 throw verifica.Errore is IOException or UnauthorizedAccessException
                     ? new IOException(messaggio, verifica.Errore)
@@ -71,8 +72,9 @@ public static class WorkflowCommitLedgerService
                 return;
             }
 
+            // La radice condivisa deve esistere ancora: il ledger non crea mai una radice nuova (vedi WorkspaceRootGuard).
             var dir = DeviceDirectory(paths.Root, receipt.DeviceId);
-            Directory.CreateDirectory(dir);
+            WorkspaceRootGuard.CreateDirectoryUnderRoot(dir);
             var current = Path.Combine(dir, "current.ndjson");
             // Riparazione della coda e append sotto lo stesso mutex cross-processo: un altro processo dello stesso PC non
             // può troncare o accodare mentre scriviamo (stesso contratto di PhaseDMasterJournalService).
@@ -81,12 +83,14 @@ public static class WorkflowCommitLedgerService
             if (nonVuoto && !TryReadNdjsonStrict(current, out _))
             {
                 // Solo un'ultima riga parziale (crash a metà append) è riparabile: viene spostata in current.ndjson.torn-*.
-                // Qualunque altra irregolarità, o una divergenza ancora presente dopo la riparazione, blocca la pubblicazione:
-                // un append sopra una riga intermedia non valida renderebbe ambiguo anche il nuovo evento. La receipt è parte
-                // del commit atomico: meglio fallire e lasciare la decisione al WorkflowTransactionService (esito tri-state).
+                // Qualunque altra irregolarità non blocca più il PC per sempre: il file viene isolato (rinominato in un segmento, byte
+                // identici, ancora letto in modo tollerante) e la receipt va in un current.ndjson nuovo. Nessun dato viene riscritto.
                 var esito = NdjsonCodaRiparazione.RiparaSeCodaParziale(current, RigaReceiptValida, "CommitLedger");
                 if (esito != NdjsonCodaRiparazione.Esito.Riparata || !TryReadNdjsonStrict(current, out _))
-                    throw new InvalidDataException("Commit ledger current.ndjson non integralmente leggibile: pubblicazione bloccata senza modificare il file.");
+                {
+                    IsolaCorrente(dir, current);
+                    nonVuoto = false;
+                }
             }
 
             // Coda valida ma senza newline finale: va chiusa prima di accodare, altrimenti due receipt finiscono sulla stessa riga.
@@ -104,6 +108,21 @@ public static class WorkflowCommitLedgerService
             NdjsonCache.TryRemove(Path.GetFullPath(current), out _);
             TryRotateAndCompact(paths, receipt.DeviceId);
         }
+    }
+
+    /// <summary>
+    /// Isola un current.ndjson con righe illeggibili: lo rinomina in un segmento (stessi byte, mai cancellato né riscritto) così
+    /// che la pubblicazione prosegua in un file nuovo. Le receipt valide che contiene restano leggibili dalla lettura tollerante.
+    /// </summary>
+    private static void IsolaCorrente(string dir, string current)
+    {
+        var segmento = Path.Combine(dir, $"segment-{DateTime.UtcNow:yyyyMMddHHmmssfff}-{Guid.NewGuid():N}.ndjson");
+        File.Move(current, segmento, overwrite: false);
+        NdjsonCache.TryRemove(Path.GetFullPath(current), out _);
+        NdjsonCache.TryRemove(Path.GetFullPath(segmento), out _);
+        CrashLogService.Registra("Commit ledger: current.ndjson con righe illeggibili isolato",
+            new InvalidDataException($"File preservato come evidenza: {segmento}"));
+        DiagnosticTraceService.Registra("Ledger.CorrenteIsolato", $"dir={Path.GetFileName(dir)}; segmento={Path.GetFileName(segmento)}");
     }
 
     public static bool TryGetReceipt(
@@ -172,10 +191,24 @@ public static class WorkflowCommitLedgerService
     /// Il dispositivo locale è l'unico che scrive il proprio ledger: una coda parziale della sua ultima riga è una scrittura
     /// interrotta (commit non completato). Per un dispositivo remoto la stessa coda può essere una sincronizzazione in corso.
     /// </summary>
-    public static EsitoRicevutaCommit VerificaRicevuta(DataPaths paths, string deviceId, Guid transactionId, out string? dettaglio)
+    public static EsitoRicevutaCommit VerificaRicevuta(DataPaths paths, string deviceId, Guid transactionId, out string? dettaglio,
+        DateTime? startedUtc = null) =>
+        VerificaRicevutaDettagliata(paths, deviceId, transactionId, startedUtc, out dettaglio, out _);
+
+    /// <summary>
+    /// Come <see cref="VerificaRicevuta"/>. <paramref name="startedUtc"/> (avvio della transazione) permette di dimostrare che una riga
+    /// illeggibile del ledger NON può essere la ricevuta di questa transazione: la riga precede una ricevuta valida completata prima
+    /// dell'avvio. Senza avvio, o se la riga non è escludibile, l'esito resta Sconosciuto (fail-closed).
+    /// <paramref name="irregolarita"/> è vero solo se TUTTE le fonti non leggibili lo sono per un'irregolarità strutturale permanente
+    /// (righe corrotte), non per un errore di I/O che potrebbe risolversi da solo: solo in quel caso un'altra prova (hash dei file)
+    /// può risolvere l'esito senza attendere il ledger.
+    /// </summary>
+    internal static EsitoRicevutaCommit VerificaRicevutaDettagliata(DataPaths paths, string deviceId, Guid transactionId,
+        DateTime? startedUtc, out string? dettaglio, out bool irregolarita)
     {
         ArgumentNullException.ThrowIfNull(paths);
         dettaglio = null;
+        irregolarita = false;
         if (transactionId == Guid.Empty)
         {
             dettaglio = Motivo("TxLedgerIncoerente");
@@ -184,7 +217,7 @@ public static class WorkflowCommitLedgerService
 
         var dispositivo = string.IsNullOrWhiteSpace(deviceId)
             ? EsitoLettura.Assente
-            : CercaNelDispositivo(paths, deviceId, transactionId, DispositivoLocale(deviceId));
+            : CercaNelDispositivo(paths, deviceId, transactionId, DispositivoLocale(deviceId), startedUtc);
         if (dispositivo.Trovata) return EsitoRicevutaCommit.Committed;
 
         var legacy = CercaRicevutaLegacy(paths, transactionId);
@@ -192,6 +225,7 @@ public static class WorkflowCommitLedgerService
 
         if (dispositivo.Certa && legacy.Certa) return EsitoRicevutaCommit.AssenteCertificata;
 
+        irregolarita = (dispositivo.Certa || dispositivo.Irregolare) && (legacy.Certa || legacy.Irregolare);
         var errore = dispositivo.Errore ?? legacy.Errore;
         dettaglio = errore != null
             ? Motivo("TxLedgerIllegibile")
@@ -211,16 +245,19 @@ public static class WorkflowCommitLedgerService
     }
 
     /// <summary>Esito della lettura di una singola fonte. Trovata è prova positiva; Certa=false significa "non so".</summary>
-    private readonly record struct EsitoLettura(bool Trovata, bool Certa, string? Dettaglio, Exception? Errore)
+    private readonly record struct EsitoLettura(bool Trovata, bool Certa, string? Dettaglio, Exception? Errore, bool Irregolare = false)
     {
         public static EsitoLettura Assente => new(false, true, null, null);
         public static EsitoLettura Presente => new(true, true, null, null);
         public static EsitoLettura Incerta(string dettaglio, Exception? errore = null) => new(false, false, dettaglio, errore);
+
+        /// <summary>Non leggibile per un'irregolarità strutturale permanente (riga/archivio corrotto), non per un errore di I/O.</summary>
+        public static EsitoLettura IncertaIrregolare(string dettaglio, Exception? errore = null) => new(false, false, dettaglio, errore, true);
     }
 
     /// <summary>Ordine di lettura: current (prima della rotazione che lo sposta in un segmento), segmenti, checkpoint per ultimo
     /// (la compattazione scrive il checkpoint prima di eliminare i segmenti). Le fonti incerte non fermano la ricerca.</summary>
-    private static EsitoLettura CercaNelDispositivo(DataPaths paths, string deviceId, Guid transactionId, bool locale)
+    private static EsitoLettura CercaNelDispositivo(DataPaths paths, string deviceId, Guid transactionId, bool locale, DateTime? startedUtc = null)
     {
         string dir;
         try { dir = DeviceDirectory(paths.Root, deviceId); }
@@ -232,17 +269,19 @@ public static class WorkflowCommitLedgerService
         try
         {
             var certa = true;
+            var irregolare = true;
             string? dettaglio = null;
             Exception? errore = null;
             void Registra(EsitoLettura esito)
             {
                 if (esito.Certa) return;
                 certa = false;
+                if (!esito.Irregolare) irregolare = false;
                 dettaglio ??= esito.Dettaglio;
                 errore ??= esito.Errore;
             }
 
-            var corrente = CercaInNdjson(Path.Combine(dir, "current.ndjson"), transactionId, locale);
+            var corrente = CercaInNdjson(Path.Combine(dir, "current.ndjson"), transactionId, locale, startedUtc);
             if (corrente.Trovata) return corrente;
             Registra(corrente);
 
@@ -251,7 +290,7 @@ public static class WorkflowCommitLedgerService
                 .ToList();
             foreach (var segmento in segmenti)
             {
-                var esito = CercaInNdjson(segmento, transactionId, locale);
+                var esito = CercaInNdjson(segmento, transactionId, locale, startedUtc);
                 if (esito.Trovata) return esito;
                 Registra(esito);
             }
@@ -260,7 +299,9 @@ public static class WorkflowCommitLedgerService
             if (checkpoint.Trovata) return checkpoint;
             Registra(checkpoint);
 
-            return certa ? EsitoLettura.Assente : EsitoLettura.Incerta(dettaglio ?? Motivo("TxLedgerIncoerente"), errore);
+            return certa ? EsitoLettura.Assente
+                : irregolare ? EsitoLettura.IncertaIrregolare(dettaglio ?? Motivo("TxLedgerIncoerente"), errore)
+                : EsitoLettura.Incerta(dettaglio ?? Motivo("TxLedgerIncoerente"), errore);
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
         {
@@ -268,7 +309,20 @@ public static class WorkflowCommitLedgerService
         }
     }
 
-    private static EsitoLettura CercaInNdjson(string file, Guid transactionId, bool locale)
+    /// <summary>Margine tra la fine di una ricevuta valida e l'avvio di una transazione per poter escludere una riga illeggibile precedente:
+    /// copre piccole differenze tra l'istante di costruzione della ricevuta e quello dell'append.</summary>
+    private static readonly TimeSpan MargineEsclusioneRiga = TimeSpan.FromMinutes(5);
+
+    private static readonly System.Text.RegularExpressions.Regex IdRicevutaInRiga = new(
+        "\"Id\"\\s*:\\s*\"([0-9a-fA-F-]{32,36})\"", System.Text.RegularExpressions.RegexOptions.Compiled);
+
+    /// <summary>
+    /// Lettura TOLLERANTE: una riga illeggibile non invalida le ricevute valide del file (le trovate restano prova positiva) e viene
+    /// segnalata. Una transazione NON trovata ha esito incerto solo se la riga illeggibile potrebbe essere la sua ricevuta: la riga è
+    /// escludibile se riporta in chiaro l'id di un'altra transazione, oppure se precede una ricevuta valida completata prima
+    /// dell'avvio della transazione (il ledger è append-only). Una riga che nomina la transazione o non è attribuibile resta incerta.
+    /// </summary>
+    private static EsitoLettura CercaInNdjson(string file, Guid transactionId, bool locale, DateTime? startedUtc = null)
     {
         if (!File.Exists(file)) return EsitoLettura.Assente;
 
@@ -283,6 +337,19 @@ public static class WorkflowCommitLedgerService
         var ultimaSenzaNewline = testo.Length > 0 && testo[^1] != '\n';
         var certa = true;
         string? dettaglio = null;
+        var illeggibili = new List<string>();
+        var idN = transactionId.ToString("N");
+        var idD = transactionId.ToString("D");
+
+        bool Escludibile(string riga, DateTime? completataSuccessiva)
+        {
+            if (riga.Contains(idN, StringComparison.OrdinalIgnoreCase) || riga.Contains(idD, StringComparison.OrdinalIgnoreCase))
+                return false;
+            var m = IdRicevutaInRiga.Match(riga);
+            if (m.Success && Guid.TryParse(m.Groups[1].Value, out var altro) && altro != transactionId) return true;
+            return completataSuccessiva is DateTime fine && startedUtc is DateTime avvio && fine + MargineEsclusioneRiga < avvio;
+        }
+
         for (var i = 0; i < righe.Length; i++)
         {
             var riga = righe[i].TrimEnd('\r');
@@ -294,15 +361,32 @@ public static class WorkflowCommitLedgerService
             if (item != null && IsStructurallyValidReceipt(item))
             {
                 if (item.Id == transactionId) return EsitoLettura.Presente;
+                // La ricevuta valida successiva delimita nel tempo le righe illeggibili che la precedono.
+                foreach (var r in illeggibili)
+                {
+                    if (Escludibile(r, item.CompletedUtc)) continue;
+                    certa = false;
+                    dettaglio ??= Motivo("TxLedgerIncoerente");
+                }
+                illeggibili.Clear();
                 continue;
             }
 
             var ultimaParziale = ultimaSenzaNewline && i == righe.Length - 1;
             if (ultimaParziale && locale) continue; // scrittura locale interrotta: il commit non è mai stato completato
+            illeggibili.Add(riga);
+        }
+
+        // Righe illeggibili dopo l'ultima ricevuta valida: nessun limite temporale superiore, vale solo l'esclusione per id.
+        foreach (var r in illeggibili)
+        {
+            if (Escludibile(r, null)) continue;
             certa = false;
             dettaglio ??= Motivo("TxLedgerIncoerente");
         }
-        return certa ? EsitoLettura.Assente : EsitoLettura.Incerta(dettaglio ?? Motivo("TxLedgerIncoerente"));
+        if (illeggibili.Count > 0)
+            DiagnosticTraceService.Registra("Ledger.RigheIlleggibili", $"file={Path.GetFileName(file)}; righe={illeggibili.Count}; tx={idN}; esito={(certa ? "escluse" : "incerto")}");
+        return certa ? EsitoLettura.Assente : EsitoLettura.IncertaIrregolare(dettaglio ?? Motivo("TxLedgerIncoerente"));
     }
 
     private static EsitoLettura CercaNelCheckpoint(string path, Guid transactionId)
@@ -314,12 +398,15 @@ public static class WorkflowCommitLedgerService
             using var gzip = new GZipStream(input, CompressionMode.Decompress);
             var checkpoint = JsonSerializer.Deserialize<WorkflowCommitLedgerCheckpoint>(gzip, CompactJsonOptions);
             if (checkpoint == null || !IsStructurallyValidCheckpoint(checkpoint))
-                return EsitoLettura.Incerta(Motivo("TxLedgerIncoerente"));
+                return EsitoLettura.IncertaIrregolare(Motivo("TxLedgerIncoerente"));
             return checkpoint.Receipts.ContainsKey(transactionId.ToString("N")) ? EsitoLettura.Presente : EsitoLettura.Assente;
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or InvalidDataException or JsonException)
         {
-            return EsitoLettura.Incerta(Motivo("TxLedgerIllegibile"), ex);
+            // Archivio gzip/JSON corrotto = irregolarità permanente; un errore di I/O vero può risolversi da solo.
+            return ex is InvalidDataException or JsonException
+                ? EsitoLettura.IncertaIrregolare(Motivo("TxLedgerIllegibile"), ex)
+                : EsitoLettura.Incerta(Motivo("TxLedgerIllegibile"), ex);
         }
     }
 
@@ -384,14 +471,14 @@ public static class WorkflowCommitLedgerService
                 try { item = JsonSerializer.Deserialize<WorkflowTransactionCommitReceipt>(line, CompactJsonOptions); }
                 catch (JsonException)
                 {
-                    complete = false;
-                    break;
+                    complete = false;   // riga illeggibile: ignorata, le ricevute valide successive restano utilizzabili
+                    continue;
                 }
 
                 if (item == null || !IsStructurallyValidReceipt(item))
                 {
                     complete = false;
-                    break;
+                    continue;
                 }
 
                 if (poisonedIds.Contains(item.Id)) continue;
@@ -519,7 +606,7 @@ public static class WorkflowCommitLedgerService
         try
         {
             var dir = DeviceDirectory(paths.Root, deviceId);
-            Directory.CreateDirectory(dir);
+            WorkspaceRootGuard.CreateDirectoryUnderRoot(dir);
             var current = Path.Combine(dir, "current.ndjson");
             if (File.Exists(current) && new FileInfo(current).Length > 0 &&
                 (force || new FileInfo(current).Length >= RotateAfterBytes))
@@ -534,15 +621,19 @@ public static class WorkflowCommitLedgerService
                 .OrderBy(p => p, StringComparer.OrdinalIgnoreCase).ToList();
             if (segments.Count <= CompletedSegmentsToKeep) return;
 
-            var compactThese = segments.Take(segments.Count - CompletedSegmentsToKeep).ToList();
-            var parsedByFile = new List<(string File, IReadOnlyDictionary<Guid, WorkflowTransactionCommitReceipt> Receipts)>(compactThese.Count);
-            foreach (var file in compactThese)
+            var candidates = segments.Take(segments.Count - CompletedSegmentsToKeep).ToList();
+            var compactThese = new List<string>(candidates.Count);
+            var parsedByFile = new List<(string File, IReadOnlyDictionary<Guid, WorkflowTransactionCommitReceipt> Receipts)>(candidates.Count);
+            foreach (var file in candidates)
             {
                 // La compattazione è distruttiva sui segmenti sorgente: qui la cache metadata non basta e la
-                // lettura prefix-safe del lookup non è sufficiente. Ogni byte deve essere interpretato.
-                if (!TryReadNdjsonStrict(file, out var receipts)) return;
+                // lettura prefix-safe del lookup non è sufficiente. Ogni byte deve essere interpretato. Un segmento con righe
+                // illeggibili (isolato come evidenza) NON viene mai compattato né cancellato, ma non ferma gli altri.
+                if (!TryReadNdjsonStrict(file, out var receipts)) continue;
+                compactThese.Add(file);
                 parsedByFile.Add((file, receipts));
             }
+            if (compactThese.Count == 0) return;
 
             var checkpointPath = Path.Combine(dir, "checkpoint.json.gz");
             var checkpoint = ReadCheckpointCached(checkpointPath, forceRefresh: true);
@@ -603,7 +694,7 @@ public static class WorkflowCommitLedgerService
 
     private static void WriteCheckpointAtomic(string path, WorkflowCommitLedgerCheckpoint checkpoint)
     {
-        Directory.CreateDirectory(Path.GetDirectoryName(path)!);
+        WorkspaceRootGuard.CreateDirectoryUnderRoot(Path.GetDirectoryName(path)!);   // mai ricreare una radice condivisa sparita
         var temp = path + ".tmp-" + Guid.NewGuid().ToString("N")[..8];
         try
         {

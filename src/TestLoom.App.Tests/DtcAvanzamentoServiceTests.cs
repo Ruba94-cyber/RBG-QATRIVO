@@ -264,7 +264,7 @@ public sealed class DtcAvanzamentoServiceTests
     [Fact]
     public void SchemaVersion_Bump9()
     {
-        Assert.Equal(11, TestCase.CurrentSchemaVersion);
+        Assert.Equal(12, TestCase.CurrentSchemaVersion);
     }
 
     // === Import ========================================================================================

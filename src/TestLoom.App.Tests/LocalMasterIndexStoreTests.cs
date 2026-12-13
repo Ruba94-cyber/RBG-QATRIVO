@@ -266,7 +266,7 @@ public sealed class LocalMasterIndexStoreTests : IDisposable
         Assert.Equal(new[] { "R-1" }, Chiavi(ricostruito.Query<Requisito>("requisiti", "uno", false, 0, 20)));
         Assert.Empty(ricostruito.Query<Requisito>("requisiti", "due", false, 0, 20));
         AsseriFtsAllineata(ricostruito);
-        Assert.Equal("3", LeggiMeta(db, "schema_version"));
+        Assert.Equal("4", LeggiMeta(db, "schema_version")); // 7.5.0: bump per il search_text dei requisiti senza Banco/Veicolo
     }
 
     [Fact]

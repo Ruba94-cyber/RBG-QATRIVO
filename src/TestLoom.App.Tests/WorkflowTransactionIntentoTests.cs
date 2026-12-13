@@ -108,9 +108,14 @@ public sealed class WorkflowTransactionIntentoTests : IDisposable
         File.WriteAllBytes(path, estraneo);
         InterrompiRollback(scope, paths, manifest, txId);
 
-        Assert.Throws<InvalidDataException>(() => WorkflowTransactionService.RecoverPending(paths));
+        // CONTRATTO AGGIORNATO (review fix #5): un contenuto estraneo dopo l'intenzione e' un CONFLITTO di ownership (WorkflowRollbackConflictException),
+        // come tutti i casi analoghi. Prima era un IOException semplice: RecoverPending non lo quarantenava e il PC restava in RecoveryRequired
+        // per sempre. Ora la recovery non tocca il file altrui, conserva le before-image in quarantena locale e non blocca piu' le scritture.
+        WorkflowTransactionService.RecoverPending(paths);
         Assert.Equal(estraneo, File.ReadAllBytes(path));
-        Assert.True(Directory.Exists(TransazioneDirectory(paths, txId)));
+        Assert.False(Directory.Exists(TransazioneDirectory(paths, txId)));
+        var quarantena = Path.Combine(WorkflowTransactionService.WorkspaceDirectory(paths.Root), "quarantine");
+        Assert.Single(Directory.GetDirectories(quarantena), d => Path.GetFileName(d).StartsWith($"tx-{txId:N}", StringComparison.OrdinalIgnoreCase));
     }
 
     [Fact]

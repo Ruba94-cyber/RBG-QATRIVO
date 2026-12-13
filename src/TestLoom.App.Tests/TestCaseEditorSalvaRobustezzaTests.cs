@@ -88,9 +88,12 @@ public sealed class TestCaseEditorSalvaRobustezzaTests : IDisposable
         vm.AssegnatarioSelezionato = "Mario Rossi";
         vm.StatoLavoroSelezionato = StatoLavoroTest.Pianificato;
         if (vm.RevisioneCorrente != null) vm.RevisioneCorrente.Matricola = "";
-        Assert.False(vm.MostraNotaPianificazione); // ancora nessuno snapshot
+        Assert.False(vm.MostraNotaPianificazione); // ancora nessuno snapshot (mai salvato)
 
-        typeof(TestCaseEditorViewModel).GetMethod("AssicuraTestSalvato", BindingFlags.Instance | BindingFlags.NonPublic, null, Type.EmptyTypes, null)!.Invoke(vm, null);
+        // Dalla 7.7.0 il salvataggio implicito anticipato (AssicuraTestSalvato) non esiste piu': il test nuovo arriva su disco
+        // e genera lo snapshot solo con il Salva esplicito; da quel momento la nota di pianificazione diventa visibile e richiesta.
+        await vm.SalvaCommand.ExecuteAsync(null);
+        Assert.Empty(vm.ErroriValidazione);
         Assert.True(vm.MostraNotaPianificazione);
 
         vm.AssegnatarioSelezionato = "Luigi Bianchi";

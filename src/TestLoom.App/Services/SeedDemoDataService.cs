@@ -956,8 +956,6 @@ public static class SeedDemoDataService
             {
                 Id = $"ST{i:D2}",
                 Testo = $"Requisito fittizio {i}: descrizione di prova per verifica end-to-end dell'applicazione.",
-                ApplicabileBanco = i % 3 != 0,
-                ApplicabileVeicolo = i % 4 != 0,
                 Archiviata = i == 20, // un requisito archiviato ma ancora referenziato da un test vecchio
                 UltimaModifica = DateTime.Now.AddDays(-i),
                 ModificatoDa = "Setup"

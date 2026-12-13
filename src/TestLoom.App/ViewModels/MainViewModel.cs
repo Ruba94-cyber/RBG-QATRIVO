@@ -226,9 +226,15 @@ public partial class MainViewModel : ViewModelBase, IDisposable
             MostraPrimoAvvio = true;
             if (_state.CartellaValida && !string.IsNullOrWhiteSpace(_state.Config.OperatoreAttivo))
             {
-                FirstRun.MessaggioErrore = LocalizationService.Instance.Traduci("OperatoreMemorizzatoNonDisponibile");
-                DiagnosticTraceService.Registra("Operatore.SessioneNonValida",
-                    "L'account memorizzato localmente non corrisponde a un operatore attivo nella cartella condivisa.");
+                // Catalogo non leggibile (NonVerificabile) != operatore rimosso: messaggio dedicato, nessun "account non piu' valido".
+                if (_state.UltimoEsitoOperatore == EsitoRiallineamentoOperatore.NonVerificabile)
+                    FirstRun.MessaggioErrore = LocalizationService.Instance.Traduci(_state.AccessoOnlineRichiesto ? "SessioneScadutaServeOnline" : "ElencoOperatoriNonDisponibile");
+                else
+                {
+                    FirstRun.MessaggioErrore = LocalizationService.Instance.Traduci("OperatoreMemorizzatoNonDisponibile");
+                    DiagnosticTraceService.Registra("Operatore.SessioneNonValida",
+                        "L'account memorizzato localmente non corrisponde a un operatore attivo nella cartella condivisa.");
+                }
             }
         }
         else
@@ -259,6 +265,7 @@ public partial class MainViewModel : ViewModelBase, IDisposable
         _sondaRadiceTimer = new System.Timers.Timer(MonitorRaggiungibilitaRadice.IntervalloSonda) { AutoReset = true };
         _sondaRadiceTimer.Elapsed += (_, _) => Avalonia.Threading.Dispatcher.UIThread.Post(() => _ = SondaRadiceInBackground());
         _sondaRadiceTimer.Start();
+        AvviaSaluteStorage();
 
         // Refresh guidato dagli eventi del watcher (C4, diagnosi_sync/diagnosi.md): prima di questa aggiunta
         // TestCaseChangeTracker/AppState accumulavano soltanto i path "sporchi", consumati al giro successivo
@@ -1094,14 +1101,21 @@ public partial class MainViewModel : ViewModelBase, IDisposable
             MostraAiuto = false;
             MostraRicercaGlobale = false;
             FirstRun.ResetPerNuovoAccesso();
-            FirstRun.MessaggioErrore = LocalizationService.Instance.Traduci("OperatoreMemorizzatoNonDisponibile");
-            DiagnosticTraceService.Registra("Operatore.SessioneNonValida",
-                "L'account memorizzato localmente non corrisponde più a un operatore attivo nella cartella condivisa.");
+            if (_state.UltimoEsitoOperatore == EsitoRiallineamentoOperatore.NonVerificabile)
+                FirstRun.MessaggioErrore = LocalizationService.Instance.Traduci(_state.AccessoOnlineRichiesto ? "SessioneScadutaServeOnline" : "ElencoOperatoriNonDisponibile");
+            else
+            {
+                FirstRun.MessaggioErrore = LocalizationService.Instance.Traduci("OperatoreMemorizzatoNonDisponibile");
+                DiagnosticTraceService.Registra("Operatore.SessioneNonValida",
+                    "L'account memorizzato localmente non corrisponde più a un operatore attivo nella cartella condivisa.");
+            }
             MostraPrimoAvvio = true;
         }
 
         OperatoreAttivo = _state.Config.OperatoreAttivo;
         RuoloAttivo = _state.OperatoreCorrente?.Ruolo.Label() ?? "";
+        if (_state.SessioneVerificataInLocale && _state.OperatoreCorrente != null)
+            RuoloAttivo += " · " + LocalizationService.Instance.Traduci("SessioneVerificataInLocale");
         RicaricaCentroNotifiche();
         OnPropertyChanged(nameof(TestoMenuAccount));
         Help.AggiornaRuolo();
@@ -1129,6 +1143,7 @@ public partial class MainViewModel : ViewModelBase, IDisposable
             ? string.Format(LocalizationService.Instance.Traduci("SolaLetturaPrefixFmt"), stato.Messaggio)
             : string.Format(LocalizationService.Instance.Traduci("CartellaNonDisponibilePrefixFmt"), stato.Messaggio);
         AggiornaStatoOneDrive();
+        SaluteStorageSuAggiornamento();
     }
 
     /// <summary>
@@ -1146,14 +1161,18 @@ public partial class MainViewModel : ViewModelBase, IDisposable
             // OneDrive deve essere presente e sincronizzare ANCHE durante la sessione: altrimenti sola lettura (come per l'avvio).
             var radiceOneDrive = _state.Config.CartellaCondivisa;
             var statoOneDriveCambiato = await Task.Run(() => OneDriveSync.ControlloContinuo(radiceOneDrive));
+            AggiornaStatoOneDrive();
+            if (statoOneDriveCambiato) AggiornaBannerCondivisione();
             if (statoOneDriveCambiato && !OneDriveSyncGate.Attivo(radiceOneDrive) && !AggiornamentoInCorso)
             {
                 // Tornato a sincronizzare: rilettura dei dati prima di riabilitare le scritture (come dopo "Riprova").
+                _salute?.NotifyConnectivityRestored("onedrive-allineato");
                 await AggiornaOra();
             }
             var passo = await Task.Run(() => _state.SondaRadiceCondivisa(_monitorRadice, forza: false));
             if (passo.Ricalcola && !AggiornamentoInCorso)
             {
+                _salute?.NotifyConnectivityRestored("cartella-raggiungibile");
                 var esclusioni = CalcolaEsclusioniRefresh();
                 AggiornamentoInCorso = true;
                 try
@@ -1373,6 +1392,7 @@ public partial class MainViewModel : ViewModelBase, IDisposable
         _refreshTimer.Dispose();
         _sondaRadiceTimer.Stop();
         _sondaRadiceTimer.Dispose();
+        DisponiSaluteStorage();
         _debounceRefreshWatcher.Stop();
         _debounceRefreshWatcher.Dispose();
         _state.CambiamentiSuDiscoRilevati -= _cambiamentiSuDiscoRilevati;

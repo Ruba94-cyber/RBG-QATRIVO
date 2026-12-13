@@ -35,7 +35,7 @@ public static class TestCaseManualForkResolution
             var branchHash = TestCaseFingerprint.Compute(branch.TestCase);
             if (branchHash.Equals(currentHash, StringComparison.OrdinalIgnoreCase)) continue;
 
-            var merge = TestCaseThreeWayMerge.PreparaFork(working, branch.TestCase);
+            var merge = TestCaseThreeWayMerge.PreparaFork(working, branch.TestCase, unisciRevisioni: true);
             IReadOnlyDictionary<string, SceltaMerge>? scelte = merge.Conflitti.Count == 0
                 ? new Dictionary<string, SceltaMerge>()
                 : await sceltaConflitti(merge.Conflitti);

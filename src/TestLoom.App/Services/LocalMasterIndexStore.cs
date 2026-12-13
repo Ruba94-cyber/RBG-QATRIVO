@@ -28,7 +28,11 @@ public sealed class LocalMasterIndexStore
     // UNINDEXED, join per rid), ed entity_uid come spareggio dopo key_sort. Cosi' i pareggi di rilevanza non
     // dipendono dai rowid FTS, che cambiano a ogni riscrittura di riga. L'indice v2 e' solo una cache: il
     // mismatch di versione o di layout forza l'eliminazione e la ricostruzione automatica dalla fonte autorevole, senza migrazione.
-    private const int CurrentSchemaVersion = 3;
+    //
+    // Bump a 4 (7.5.0): il search_text dei requisiti non contiene piu i flag Banco/Veicolo ("True"/"False"), rimossi dal
+    // prodotto. La riconciliazione per fingerprint salterebbe i cataloghi invariati lasciando il vecchio testo di ricerca:
+    // il bump ricostruisce l'indice (cache usa-e-getta) una sola volta dalla fonte autorevole. Layout invariato.
+    private const int CurrentSchemaVersion = 4;
     private const int BusyTimeoutMs = 750;
     private const string FtsEnabledKey = "fts_enabled";
     private readonly string _connectionString;
@@ -331,13 +335,19 @@ public sealed class LocalMasterIndexStore
         bool includeArchived,
         long offset,
         int limit,
-        TipoRequisito? tipoRequisito = null)
+        TipoRequisito? tipoRequisito = null,
+        string? filtroVeicolo = null,
+        string? filtroEcu = null)
         where T : MasterEntity
     {
         ValidateCatalog(catalog);
         // 6.5.0: filtro lato SQL per Tipo requisito (Standard/Extra) sulla colonna json esistente, SOLO per il
         // catalogo requisiti; nessun cambio di schema dell'indice (nessun bump, nessuna migrazione).
         var tipoSql = tipoRequisito == null || catalog != "requisiti" ? "" : TipoRequisitoPredicato("{0}", tipoRequisito.Value);
+        // 7.5.0: filtri Veicolo/componente dell'elenco requisiti, stessa semantica di RequisitoApplicabilita.CorrispondeFiltro.
+        var veicolo = catalog == "requisiti" && !string.IsNullOrWhiteSpace(filtroVeicolo) ? filtroVeicolo.Trim() : null;
+        var componente = catalog == "requisiti" && !string.IsNullOrWhiteSpace(filtroEcu) ? filtroEcu.Trim() : null;
+        tipoSql += (veicolo == null ? "" : " AND " + VeicoloRequisitoPredicato) + (componente == null ? "" : " AND " + EcuRequisitoPredicato);
         if (offset < 0) throw new ArgumentOutOfRangeException(nameof(offset));
         if (limit is < 1 or > 1000) throw new ArgumentOutOfRangeException(nameof(limit), "La finestra deve contenere da 1 a 1000 righe.");
 
@@ -348,13 +358,15 @@ public sealed class LocalMasterIndexStore
         command.Parameters.AddWithValue("$catalog", catalog);
         command.Parameters.AddWithValue("$offset", offset);
         command.Parameters.AddWithValue("$limit", limit);
+        if (veicolo != null) command.Parameters.AddWithValue("$fveicolo", veicolo);
+        if (componente != null) command.Parameters.AddWithValue("$fecu", componente);
 
         if (string.IsNullOrWhiteSpace(normalizedQuery))
         {
             command.CommandText = $"""
                 SELECT item_key, archived, modified_ticks, json
                 FROM master_item
-                WHERE catalog = $catalog {(includeArchived ? "" : "AND archived = 0")} {string.Format(tipoSql, "json")}
+                WHERE catalog = $catalog {(includeArchived ? "" : "AND archived = 0")} {string.Format(tipoSql, "master_item.json")}
                 ORDER BY key_sort COLLATE NOCASE, entity_uid, item_key COLLATE NOCASE
                 LIMIT $limit OFFSET $offset;
                 """;
@@ -379,7 +391,7 @@ public sealed class LocalMasterIndexStore
             command.CommandText = $"""
                 SELECT item_key, archived, modified_ticks, json
                 FROM master_item
-                WHERE catalog = $catalog {(includeArchived ? "" : "AND archived = 0")} {string.Format(tipoSql, "json")}
+                WHERE catalog = $catalog {(includeArchived ? "" : "AND archived = 0")} {string.Format(tipoSql, "master_item.json")}
                   AND search_text LIKE $like ESCAPE '\'
                 ORDER BY key_sort COLLATE NOCASE, entity_uid, item_key COLLATE NOCASE
                 LIMIT $limit OFFSET $offset;
@@ -415,6 +427,24 @@ public sealed class LocalMasterIndexStore
         const string eD4d = "(json_extract({0},'$.Tipo') = 'Extra' OR json_extract({0},'$.Tipo') = 1)";
         return tipo == TipoRequisito.Extra ? "AND " + eD4d : "AND NOT IFNULL(" + eD4d + ", 0)";
     }
+
+    /// <summary>
+    /// Predicato "il requisito riferisce il veicolo $fveicolo" (RequisitoApplicabilita.RiferisceVeicolo) sulla colonna json
+    /// ("{0}" = master_item.json oppure m.json, SEMPRE qualificato: dentro json_each un "json" nudo risolverebbe alla colonna
+    /// nascosta "json" della table-valued function, non a quella della riga): sottoveicoli Extra (array di stringhe, o la forma legacy stringa "A, B" / "A; B") OPPURE una
+    /// coppia VeicoliEcuD4D con quel veicolo. Confronto senza maiuscole (NOCASE/lower: ASCII, come i nomi dell'anagrafica).
+    /// </summary>
+    private const string VeicoloRequisitoPredicato = """
+        (EXISTS(SELECT 1 FROM json_each({0},'$.SottoveicoliD4D') sv WHERE sv.type = 'text' AND trim(sv.value) = $fveicolo COLLATE NOCASE)
+         OR (json_type({0},'$.SottoveicoliD4D') = 'text' AND instr(
+                ',' || replace(replace(replace(lower(trim(json_extract({0},'$.SottoveicoliD4D'))), ';', ','), ', ', ','), ' ,', ',') || ',',
+                ',' || lower($fveicolo) || ',') > 0)
+         OR EXISTS(SELECT 1 FROM json_each({0},'$.VeicoliEcuD4D') cv WHERE json_extract(cv.value,'$.Veicolo') = $fveicolo COLLATE NOCASE))
+        """;
+
+    /// <summary>Predicato "il requisito riferisce il componente $fecu" (RequisitoApplicabilita.RiferisceEcu): una coppia VeicoliEcuD4D con quell'componente.</summary>
+    private const string EcuRequisitoPredicato =
+        "EXISTS(SELECT 1 FROM json_each({0},'$.VeicoliEcuD4D') ce WHERE json_extract(ce.value,'$.Componente') = $fecu COLLATE NOCASE)";
 
     /// <summary>Solo le chiavi attive del catalogo, senza deserializzare il JSON di ciascuna riga: usata per
     /// popolare liste "tutte le voci del catalogo" (es. il picker "Unisci in..." dei cataloghi ad alta crescita)

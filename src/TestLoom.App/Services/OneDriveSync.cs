@@ -68,7 +68,7 @@ public static class OneDriveSync
         try
         {
             if (string.IsNullOrWhiteSpace(radice) || !Servizio.Applicabile(radice)) return false;
-            RisultatoMonitorOneDrive risultato;
+            var daRiprovare = false;
             lock (_gateMonitor)
             {
                 var completa = Path.GetFullPath(radice);
@@ -78,34 +78,44 @@ public static class OneDriveSync
                     _monitorRadice = completa;
                     _bloccatoDalMonitor = false;
                 }
-                risultato = _monitor.Controlla(radice);
+                var risultato = _monitor.Controlla(radice);
+                AggiornaInformativo(completa, risultato);
+                // Coda di OneDrive vuota: il promemoria dei file registrati all'avvio non deve restare a "Sync in sospeso" fino alla chiusura.
+                if (risultato.FileInCoda == 0 && risultato.Esito == EsitoMonitorOneDrive.Ok && DateTime.UtcNow - _ultimaRiconciliazioneUtc >= TimeSpan.FromMinutes(1))
+                {
+                    _ultimaRiconciliazioneUtc = DateTime.UtcNow;
+                    Servizio.RiconciliaPendenteRegistrato(radice);
+                }
                 var attivo = OneDriveSyncGate.Attivo(radice);
-                if (!risultato.Sicuro)
+                if (attivo && !_bloccatoDalMonitor)
                 {
-                    if (attivo) return false; // gia' bloccato (avvio o monitor): nulla da aggiungere
-                    if (risultato.Esito == EsitoMonitorOneDrive.CaricamentoFermo)
+                    // Blocco dell'AVVIO (Timeout/ClientNonAttivo/Offline): non serve il pulsante "Riprova". Si rivaluta da soli con
+                    // backoff esponenziale e il blocco cade appena le condizioni rientrano.
+                    if (!RiproveDovuta(completa)) return false;
+                    daRiprovare = true;
+                }
+                else
+                {
+                    // Caricamenti lenti/bloccati non rendono i dati letti obsoleti: non sono mai un blocco (al piu' un avviso).
+                    var sicuroOCoda = risultato.Sicuro || risultato.Esito == EsitoMonitorOneDrive.CaricamentoFermo;
+                    if (!sicuroOCoda)
                     {
-                        // Caricamenti lenti/bloccati (file aperti, rete, pausa) non rendono i dati letti obsoleti: l'app resta
-                        // operativa e il problema e' solo tracciato. Il blocco resta per il client assente.
-                        if (!_caricamentoFermoTracciato)
-                            DiagnosticTraceService.Registra("OneDrive.Monitor", $"caricamenti fermi: {risultato.FileFermi} file (nessun blocco)");
-                        _caricamentoFermoTracciato = true;
-                        return false;
+                        if (attivo) return false; // gia' bloccato dal monitor: nulla da aggiungere
+                        OneDriveSyncGate.Blocca(radice, MotivoMonitor(risultato));
+                        _bloccatoDalMonitor = true;
+                        return true;
                     }
-                    OneDriveSyncGate.Blocca(radice, MotivoMonitor(risultato));
-                    _bloccatoDalMonitor = true;
-                    return true;
+                    if (_bloccatoDalMonitor && attivo)
+                    {
+                        OneDriveSyncGate.Sblocca(radice);
+                        _bloccatoDalMonitor = false;
+                        return true;
+                    }
+                    if (!attivo) _bloccatoDalMonitor = false;
+                    return false;
                 }
-                if (_bloccatoDalMonitor && attivo)
-                {
-                    OneDriveSyncGate.Sblocca(radice);
-                    _bloccatoDalMonitor = false;
-                    return true;
-                }
-                _caricamentoFermoTracciato = false;
-                if (!attivo) _bloccatoDalMonitor = false;
-                return false;
             }
+            return daRiprovare && RiprovaAutomatica(radice);
         }
         catch (Exception ex)
         {
@@ -114,10 +124,126 @@ public static class OneDriveSync
         }
     }
 
+    // ------------------------------------------------------------------ rivalutazione automatica del blocco di avvio
+
+    /// <summary>Attese tra i tentativi automatici dopo un blocco di avvio; l'ultima si ripete (tetto).</summary>
+    internal static TimeSpan[] ProgrammaRiprova = { TimeSpan.FromSeconds(15), TimeSpan.FromSeconds(30), TimeSpan.FromSeconds(60), TimeSpan.FromMinutes(2), TimeSpan.FromMinutes(5) };
+    /// <summary>Orologio dei tentativi automatici (sostituibile dai test).</summary>
+    internal static Func<DateTime> OraUtcRiprova = () => DateTime.UtcNow;
+    private static string? _riprovaRadice;
+    private static int _riprovaTentativi;
+    private static DateTime _riprovaProssimo;
+    private static int _verificaInCorso;
+
+    /// <summary>Numero di tentativi automatici falliti dall'ultimo blocco (diagnostica/test).</summary>
+    internal static int TentativiAutomatici => _riprovaTentativi;
+
+    private static bool RiproveDovuta(string completa)
+    {
+        var ora = OraUtcRiprova();
+        if (!string.Equals(_riprovaRadice, completa, StringComparison.OrdinalIgnoreCase))
+        {
+            _riprovaRadice = completa;
+            _riprovaTentativi = 0;
+            _riprovaProssimo = ora + ProgrammaRiprova[0];
+            return false;
+        }
+        return ora >= _riprovaProssimo;
+    }
+
+    private static bool RiprovaAutomatica(string radice)
+    {
+        if (Volatile.Read(ref _verificaInCorso) != 0) return false; // "Riprova" manuale o altro tentativo in corso
+        DiagnosticTraceService.Registra("OneDrive.Avvio", $"riprova automatica #{_riprovaTentativi + 1}");
+        Task.Run(() => VerificaEApplicaAsync(radice, null)).GetAwaiter().GetResult();
+        var sbloccato = !OneDriveSyncGate.Attivo(radice);
+        lock (_gateMonitor)
+        {
+            if (sbloccato) _riprovaRadice = null;
+            else
+            {
+                _riprovaTentativi++;
+                _riprovaProssimo = OraUtcRiprova() + ProgrammaRiprova[Math.Min(_riprovaTentativi, ProgrammaRiprova.Length - 1)];
+            }
+        }
+        if (sbloccato) DiagnosticTraceService.Registra("OneDrive.Avvio", "riprova automatica riuscita: blocco sciolto");
+        return sbloccato;
+    }
+
+    // ------------------------------------------------------------------ stato informativo (mai bloccante)
+
+    private static int _codaCaricamento;
+    private static DateTime _ultimaRiconciliazioneUtc = DateTime.MinValue;
+    private static int _codaOltreAvviso;
+    private static bool _offlineInformativo;
+    private static string? _informativoRadice;
+
+    private static void AggiornaInformativo(string completa, RisultatoMonitorOneDrive r)
+    {
+        _informativoRadice = completa;
+        if (r.OfflineInformativo && !_offlineInformativo)
+            DiagnosticTraceService.Registra("OneDrive.Monitor", "sonda Internet negativa ma client attivo e radice scrivibile: stato degradato informativo (nessun blocco)");
+        _offlineInformativo = r.OfflineInformativo;
+        _codaCaricamento = r.FileInCoda;
+        if (r.FileFermiOltreAvviso > 0 && _codaOltreAvviso == 0)
+            DiagnosticTraceService.Registra("OneDrive.Monitor", $"AVVISO: coda di caricamento ferma da oltre 30 minuti ({r.FileFermiOltreAvviso} file); nessun blocco");
+        _codaOltreAvviso = r.FileFermiOltreAvviso;
+        if (r.FileInCoda > 0 && r.Esito == EsitoMonitorOneDrive.CaricamentoFermo && !_caricamentoFermoTracciato)
+            DiagnosticTraceService.Registra("OneDrive.Monitor", $"caricamenti fermi: {r.FileFermi} file (nessun blocco)");
+        _caricamentoFermoTracciato = r.Esito == EsitoMonitorOneDrive.CaricamentoFermo;
+    }
+
+    /// <summary>Vero se almeno un giro del monitor continuo ha misurato la coda di caricamento: senza, <see cref="ModificheInCoda"/> e' solo 0 per default, non una prova.</summary>
+    public static bool CodaMisurata => _monitor != null;
+
+    /// <summary>Vero se la coda e' stata misurata dal monitor PROPRIO per questa radice: un valore rimasto da un'altra cartella o da un
+    /// monitor sostituito non e' una prova (non deve bloccare il bootstrap).</summary>
+    public static bool CodaMisurataPer(string? radice)
+    {
+        if (string.IsNullOrWhiteSpace(radice) || !CodaMisurata) return false;
+        try { return string.Equals(_informativoRadice, Path.GetFullPath(radice), StringComparison.OrdinalIgnoreCase); }
+        catch (Exception) { return false; }
+    }
+
+    /// <summary>Vero se la sonda Internet e' negativa ma il client e' attivo (rete degradata, solo informativo). Usato come prova negativa di "stato sano".</summary>
+    internal static bool OfflineInformativoAttivo => _offlineInformativo;
+
+    /// <summary>Modifiche locali in coda di caricamento (solo diagnostico: non blocca mai nulla).</summary>
+    public static int ModificheInCoda => _codaCaricamento;
+
+    /// <summary>Vero se la coda di caricamento e' ferma da oltre 30 minuti: avviso, non errore.</summary>
+    public static bool AvvisoCodaFerma => _codaOltreAvviso > 0;
+
+    /// <summary>
+    /// Testo NON bloccante dello stato di sincronizzazione ("sincronizzazione in corso", "N modifiche in coda di caricamento", avviso
+    /// coda ferma, rete degradata). Vuoto se non c'e' nulla da dire. Non influisce su <see cref="OneDriveSyncGate"/> ne' sulla scrittura.
+    /// </summary>
+    public static string TestoStatoInformativo(string? radice)
+    {
+        if (string.IsNullOrWhiteSpace(radice)) return "";
+        var parti = new List<string>();
+        var bulk = Servizio.BulkRimanenti(radice);
+        if (bulk > 0) parti.Add(string.Format(T("OneDriveSincronizzazioneInCorsoFmt"), bulk));
+        if (_codaCaricamento > 0) parti.Add(string.Format(T("OneDriveCodaCaricamentoFmt"), _codaCaricamento));
+        if (AvvisoCodaFerma) parti.Add(T("OneDriveAvvisoCodaFermaTesto"));
+        if (_offlineInformativo) parti.Add(T("OneDriveReteDegradataTesto"));
+        return string.Join(" ", parti);
+    }
+
     public static string MotivoMonitor(RisultatoMonitorOneDrive r) => r.Esito == EsitoMonitorOneDrive.ClientNonAttivo
         ? T("OneDriveSolaLetturaClientTesto")
         : r.Esito == EsitoMonitorOneDrive.Offline ? T("OneDriveSolaLetturaOfflineTesto")
         : string.Format(T("OneDriveSolaLetturaCaricamentoFermoFmt"), r.FileFermi);
+
+    /// <summary>Solo test: imposta una coda "misurata" per la radice indicata.</summary>
+    internal static void ImpostaCodaPerTest(string? radiceMisurata, int fileInCoda)
+    {
+        lock (_gateMonitor)
+        {
+            _informativoRadice = radiceMisurata == null ? null : Path.GetFullPath(radiceMisurata);
+            _codaCaricamento = fileInCoda;
+        }
+    }
 
     /// <summary>Solo test: sostituisce (o azzera) il monitor, per usare orologio e soglie controllati.</summary>
     internal static void ImpostaMonitorPerTest(OneDriveMonitorContinuo? monitor, string? radice)
@@ -127,10 +253,23 @@ public static class OneDriveSync
             _monitor = monitor;
             _monitorRadice = radice == null ? null : Path.GetFullPath(radice);
             _bloccatoDalMonitor = false;
+            _riprovaRadice = null;
+            _riprovaTentativi = 0;
+            _codaCaricamento = 0;
+            _codaOltreAvviso = 0;
+            _offlineInformativo = false;
+            _caricamentoFermoTracciato = false;
         }
     }
 
     public static async Task<RisultatoSyncOneDrive> VerificaEApplicaAsync(string radice, IProgress<AvanzamentoSyncOneDrive>? progress, CancellationToken ct = default)
+    {
+        Interlocked.Increment(ref _verificaInCorso);
+        try { return await VerificaEApplicaCoreAsync(radice, progress, ct).ConfigureAwait(false); }
+        finally { Interlocked.Decrement(ref _verificaInCorso); }
+    }
+
+    private static async Task<RisultatoSyncOneDrive> VerificaEApplicaCoreAsync(string radice, IProgress<AvanzamentoSyncOneDrive>? progress, CancellationToken ct)
     {
         await Task.Run(() => AttivaRegistroScritture(radice), CancellationToken.None).ConfigureAwait(false);
         var pendente = await Task.Run(() => Servizio.PendenteRegistrato(radice), CancellationToken.None).ConfigureAwait(false);
@@ -144,6 +283,7 @@ public static class OneDriveSync
                 break;
             case EsitoSyncOneDrive.Completata:
             case EsitoSyncOneDrive.CaricamentoInCorso:
+            case EsitoSyncOneDrive.SincronizzazioneInCorso:
             case EsitoSyncOneDrive.NonApplicabile:
                 OneDriveSyncGate.Sblocca(radice);
                 break;
@@ -151,6 +291,8 @@ public static class OneDriveSync
                 if (pendente != null) DiagnosticTraceService.Registra("OneDrive.Avvio", $"esito={risultato.Esito}; pendente precedente={pendente.NumeroFile}");
                 break;
         }
+        if (risultato.Esito is EsitoSyncOneDrive.CaricamentoInCorso or EsitoSyncOneDrive.SincronizzazioneInCorso)
+            _codaCaricamento = risultato.DaCaricare;
         // Prova a due vie con le altre postazioni: solo se la cartella e' davvero sotto OneDrive e la verifica e' andata a buon fine.
         if (risultato.Esito == EsitoSyncOneDrive.Completata)
             SyncHandshake.Avvia(radice, Environment.MachineName, () => WorkspaceWritePolicy.CanWrite(new DataPaths(radice)));

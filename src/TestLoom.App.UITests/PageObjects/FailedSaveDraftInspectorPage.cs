@@ -17,6 +17,8 @@ public sealed class FailedSaveDraftInspectorPage
         _window = window;
         ElementFinders.WaitById(window, "DraftInspector_Title_Text");
         ElementFinders.WaitById(window, "DraftInspector_List");
+        // Dal 7.9.3 il contenuto tecnico (anteprima JSON e confronto grezzo) sta in un pannello chiuso di default.
+        ElementFinders.WaitById(window, "DraftInspector_Tecnico_Expander").Patterns.ExpandCollapse.PatternOrDefault?.Expand();
     }
 
     public string Status => ElementFinders.WaitById(_window, "DraftInspector_Status_Text").AsLabel().Text;

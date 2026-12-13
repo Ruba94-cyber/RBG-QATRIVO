@@ -478,7 +478,12 @@ public sealed partial class AssociazioniVeicoloViewModel : ViewModelBase, IDispo
         RinfrescaRiga(riga);
     }
 
-    internal void RinfrescaEspansione(AssociazioneEcuRiga riga) => RinfrescaRiga(riga);
+    /// <summary>Espansione/chiusura: cambia solo l'elenco "aggiungibili". Le funzioni applicabili non dipendono dall'espansione e
+    /// non vanno ricostruite, altrimenti la lista si riallinea e salta di posizione.</summary>
+    internal void RinfrescaEspansione(AssociazioneEcuRiga riga) =>
+        riga.SostituisciAggiungibili(riga.Montata && riga.Espansa && InModifica
+            ? AssociazioniVeicoloService.FunzionalitaAggiungibili(_funzLavoro, riga.Nome)
+            : Array.Empty<Funzionalita>());
 
     internal async Task SceltaFunzioneDaAggiungere(AssociazioneEcuRiga riga)
     {
@@ -1074,8 +1079,21 @@ public sealed class AssociazioneEcuRiga : ViewModelBase
     /// <summary>Sostituisce la lista delle funzioni applicabili (chiamata dal ViewModel su ogni riallineamento).</summary>
     internal void SostituisciFunzioni(IEnumerable<AssociazioneFunzioneRiga> funzioni)
     {
-        Funzioni.Clear();
-        foreach (var funzione in funzioni) Funzioni.Add(funzione);
+        // Le righe esistenti per la stessa funzionalita' restano in vita (stessi contenitori e caselle): si aggiornano
+        // solo lo stato applicata/ristretta e la posizione, cosi' la vista non ricrea gli elementi a ogni riallineamento.
+        var esistenti = new Dictionary<Funzionalita, AssociazioneFunzioneRiga>(ReferenceEqualityComparer.Instance);
+        foreach (var esistente in Funzioni) esistenti.TryAdd(esistente.Funzionalita, esistente);
+        var desiderate = new List<AssociazioneFunzioneRiga>();
+        foreach (var nuova in funzioni)
+        {
+            if (esistenti.TryGetValue(nuova.Funzionalita, out var esistente))
+            {
+                esistente.Riallinea(nuova.ApplicataCorrente, nuova.RistrettaCorrente);
+                desiderate.Add(esistente);
+            }
+            else desiderate.Add(nuova);
+        }
+        SincronizzaElementi(Funzioni, desiderate);
         OnPropertyChanged(nameof(TestoFunzioni));
         OnPropertyChanged(nameof(TestoEspansione));
         OnPropertyChanged(nameof(NessunaFunzione));
@@ -1084,9 +1102,30 @@ public sealed class AssociazioneEcuRiga : ViewModelBase
 
     internal void SostituisciAggiungibili(IEnumerable<Funzionalita> aggiungibili)
     {
-        Aggiungibili.Clear();
-        foreach (var funzione in aggiungibili) Aggiungibili.Add(funzione);
+        SincronizzaElementi(Aggiungibili, aggiungibili.ToList());
         if (FunzioneDaAggiungere != null && !Aggiungibili.Contains(FunzioneDaAggiungere)) FunzioneDaAggiungere = null;
+    }
+
+    /// <summary>Allinea la raccolta all'elenco desiderato per identita' di riferimento: rimuove le voci non piu' presenti, sposta
+    /// quelle gia' presenti e inserisce le nuove nella posizione giusta. Le voci invariate non vengono ricreate.</summary>
+    private static void SincronizzaElementi<T>(ObservableCollection<T> raccolta, IReadOnlyList<T> desiderati) where T : class
+    {
+        var voluti = new HashSet<T>(desiderati, ReferenceEqualityComparer.Instance);
+        for (var i = raccolta.Count - 1; i >= 0; i--)
+            if (!voluti.Contains(raccolta[i])) raccolta.RemoveAt(i);
+        for (var i = 0; i < desiderati.Count; i++)
+        {
+            if (i < raccolta.Count && ReferenceEquals(raccolta[i], desiderati[i])) continue;
+            var attuale = -1;
+            for (var j = i + 1; j < raccolta.Count; j++)
+            {
+                if (!ReferenceEquals(raccolta[j], desiderati[i])) continue;
+                attuale = j;
+                break;
+            }
+            if (attuale >= 0) raccolta.Move(attuale, i);
+            else raccolta.Insert(i, desiderati[i]);
+        }
     }
 
 }
@@ -1132,4 +1171,23 @@ public sealed class AssociazioneFunzioneRiga : ViewModelBase
     }
 
     internal void NotificaApplicata() => OnPropertyChanged(nameof(Applicata));
+
+    internal bool ApplicataCorrente => _applicata;
+
+    internal bool RistrettaCorrente => _ristretta;
+
+    /// <summary>Aggiorna lo stato di una riga gia' visibile senza sostituirla: notifica solo le proprieta' cambiate.</summary>
+    internal void Riallinea(bool applicata, bool ristretta)
+    {
+        if (_ristretta != ristretta)
+        {
+            _ristretta = ristretta;
+            OnPropertyChanged(nameof(Etichetta));
+        }
+        if (_applicata != applicata)
+        {
+            _applicata = applicata;
+            OnPropertyChanged(nameof(Applicata));
+        }
+    }
 }

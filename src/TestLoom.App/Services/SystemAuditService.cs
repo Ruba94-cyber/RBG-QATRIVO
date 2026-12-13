@@ -109,7 +109,7 @@ public sealed class SystemAuditService
 
     private void WriteCheckpointAtomic(List<SystemAuditEvent> events)
     {
-        Directory.CreateDirectory(_deviceDir);
+        WorkspaceRootGuard.CreateDirectoryUnderRoot(_deviceDir);
         var temp = _checkpointPath + "." + Guid.NewGuid().ToString("N") + ".tmp";
         try
         {

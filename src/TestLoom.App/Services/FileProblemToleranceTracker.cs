@@ -89,8 +89,35 @@ public sealed class FileProblemToleranceTracker
         }
     }
 
+    /// <summary>Solo test: sostituisce la lettura degli attributi (un segnaposto cloud reale non e' riproducibile su file di test).</summary>
+    public static Func<string, FileAttributes>? AttributiOverrideForTests;
+
+    private const FileAttributes RecallOnOpen = (FileAttributes)0x00040000;
+    private const FileAttributes RecallOnDataAccess = (FileAttributes)0x00400000;
+
+    /// <summary>
+    /// Vero se il file e' un segnaposto OneDrive/Cloud Files NON ancora scaricato (solo online). Un file del genere che non si
+    /// legge (download in corso, rete assente, bulk hydration all'avvio) NON e' corrotto ne' cancellato: e' "sincronizzazione in
+    /// corso" e non entra nell'elenco "File con problemi" (stesso criterio di tolleranza delle scritture a meta').
+    /// </summary>
+    internal static bool EPlaceholderNonIdratato(string percorso)
+    {
+        try
+        {
+            var attr = AttributiOverrideForTests?.Invoke(percorso) ?? File.GetAttributes(percorso);
+            return (attr & (RecallOnOpen | RecallOnDataAccess | FileAttributes.Offline)) != 0;
+        }
+        catch (Exception) { return false; }
+    }
+
     private void Aggiorna(string percorso, string? errore)
     {
+        if (EPlaceholderNonIdratato(percorso))
+        {
+            if (_stato.Remove(percorso))
+                DiagnosticTraceService.Registra("OneDrive.Avvio", $"file non ancora idratato, non e' un problema: {Path.GetFileName(percorso)}");
+            return;
+        }
         var nowUtc = NowUtc();
         if (!_stato.TryGetValue(percorso, out var stato))
         {

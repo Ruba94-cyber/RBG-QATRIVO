@@ -46,8 +46,6 @@ public static class BancoScaleSeedCore
         {
             Id = $"REQ-SCALE-{i:D5}",
             Testo = $"Requisito fittizio di scala #{i}: descrizione sintetica generata dal seeder di collaudo prestazioni.",
-            ApplicabileBanco = true,
-            ApplicabileVeicolo = true,
         }, output);
         SeedNomeSemplice(state.Master.Funzionalita, "Funzionalita-Scale", targetCatalogo,
             n => new Funzionalita { Nome = n, TutteLeEcu = true }, output);

@@ -362,8 +362,6 @@ public partial class HomeViewModel
                 IncludeSummary = r.Testata,
                 ActiveOperator = r.Operatore,
                 Requisiti = r.Copertura ? requisiti.Value : null,
-                SoloBanco = false,
-                SoloVeicolo = false,
                 CustomFieldKeys = r.Filtri ? chiaviCampi : Array.Empty<string>(),
                 TodoQuery = !r.ListeNelBatch ? null : new LocalTestArchiveQuery
                 {

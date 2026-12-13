@@ -1,5 +1,5 @@
 <UserControl xmlns="https://github.com/avaloniaui"
-             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml" xmlns:controls="using:TestLoom.App.Views.Controls"
              xmlns:vm="using:TestLoom.App.ViewModels"
              xmlns:services="using:TestLoom.App.Services"
              x:Class="TestLoom.App.Views.PolarionLifecycleDashboardView"
@@ -47,7 +47,7 @@
                     </StackPanel>
                     <StackPanel Grid.Column="1" Spacing="4">
                         <TextBlock Text="{Binding Source={x:Static services:LocalizationService.Instance}, Path=Lingua, Converter={x:Static services:TraduciConverter.Instance}, ConverterParameter=EstaRptStatus}" Classes="Muted"/>
-                        <ComboBox Classes="Field" ItemsSource="{Binding PolarionReportStatuses}" SelectedItem="{Binding PolarionReportStatus}"
+                        <ComboBox controls:ElencoConRicerca.Attivo="True" controls:ElencoConRicerca.Etichetta="{x:Static services:PolarionFilterLabelConverter.Instance}" Classes="Field" ItemsSource="{Binding PolarionReportStatuses}" SelectedItem="{Binding PolarionReportStatus}"
                                   AutomationProperties.AutomationId="Report_Ticketing_Status_Filter">
                             <ComboBox.ItemTemplate>
                                 <DataTemplate x:CompileBindings="False">
@@ -58,7 +58,7 @@
                     </StackPanel>
                     <StackPanel Grid.Column="2" Spacing="4">
                         <TextBlock Text="{Binding Source={x:Static services:LocalizationService.Instance}, Path=Lingua, Converter={x:Static services:TraduciConverter.Instance}, ConverterParameter=EstaRptClassification}" Classes="Muted"/>
-                        <ComboBox Classes="Field" ItemsSource="{Binding PolarionReportTypes}" SelectedItem="{Binding PolarionReportType}"
+                        <ComboBox controls:ElencoConRicerca.Attivo="True" controls:ElencoConRicerca.Etichetta="{x:Static services:PolarionFilterLabelConverter.Instance}" Classes="Field" ItemsSource="{Binding PolarionReportTypes}" SelectedItem="{Binding PolarionReportType}"
                                   AutomationProperties.AutomationId="Report_Ticketing_Type_Filter">
                             <ComboBox.ItemTemplate>
                                 <DataTemplate x:CompileBindings="False">
@@ -69,7 +69,7 @@
                     </StackPanel>
                     <StackPanel Grid.Column="3" Spacing="4">
                         <TextBlock Text="{Binding Source={x:Static services:LocalizationService.Instance}, Path=Lingua, Converter={x:Static services:TraduciConverter.Instance}, ConverterParameter=EstaRptPriority}" Classes="Muted"/>
-                        <ComboBox Classes="Field" ItemsSource="{Binding PolarionReportPriorities}" SelectedItem="{Binding PolarionReportPriority}"
+                        <ComboBox controls:ElencoConRicerca.Attivo="True" controls:ElencoConRicerca.Etichetta="{x:Static services:PolarionFilterLabelConverter.Instance}" Classes="Field" ItemsSource="{Binding PolarionReportPriorities}" SelectedItem="{Binding PolarionReportPriority}"
                                   AutomationProperties.AutomationId="Report_Ticketing_Priority_Filter">
                             <ComboBox.ItemTemplate>
                                 <DataTemplate x:CompileBindings="False">
@@ -82,7 +82,7 @@
                 <Grid ColumnDefinitions="*,*,*,*" ColumnSpacing="8">
                     <StackPanel Grid.Column="0" Spacing="4">
                         <TextBlock Text="{Binding Source={x:Static services:LocalizationService.Instance}, Path=Lingua, Converter={x:Static services:TraduciConverter.Instance}, ConverterParameter=EstaRptSeverity}" Classes="Muted"/>
-                        <ComboBox Classes="Field" ItemsSource="{Binding PolarionReportSeverities}" SelectedItem="{Binding PolarionReportSeverity}"
+                        <ComboBox controls:ElencoConRicerca.Attivo="True" controls:ElencoConRicerca.Etichetta="{x:Static services:PolarionFilterLabelConverter.Instance}" Classes="Field" ItemsSource="{Binding PolarionReportSeverities}" SelectedItem="{Binding PolarionReportSeverity}"
                                   AutomationProperties.AutomationId="Report_Ticketing_Severity_Filter">
                             <ComboBox.ItemTemplate>
                                 <DataTemplate x:CompileBindings="False">
@@ -93,7 +93,7 @@
                     </StackPanel>
                     <StackPanel Grid.Column="1" Spacing="4">
                         <TextBlock Text="{Binding Source={x:Static services:LocalizationService.Instance}, Path=Lingua, Converter={x:Static services:TraduciConverter.Instance}, ConverterParameter=EstaRptResolution}" Classes="Muted"/>
-                        <ComboBox Classes="Field" ItemsSource="{Binding PolarionReportResolutions}" SelectedItem="{Binding PolarionReportResolution}"
+                        <ComboBox controls:ElencoConRicerca.Attivo="True" controls:ElencoConRicerca.Etichetta="{x:Static services:PolarionFilterLabelConverter.Instance}" Classes="Field" ItemsSource="{Binding PolarionReportResolutions}" SelectedItem="{Binding PolarionReportResolution}"
                                   AutomationProperties.AutomationId="Report_Ticketing_Resolution_Filter">
                             <ComboBox.ItemTemplate>
                                 <DataTemplate x:CompileBindings="False">
@@ -117,7 +117,7 @@
                 <Grid ColumnDefinitions="*,*,*,*" ColumnSpacing="8">
                     <StackPanel Grid.Column="0" Spacing="4">
                         <TextBlock Text="{Binding Source={x:Static services:LocalizationService.Instance}, Path=Lingua, Converter={x:Static services:TraduciConverter.Instance}, ConverterParameter=EstaRptRange}" Classes="Muted"/>
-                        <ComboBox Classes="Field" ItemsSource="{Binding PolarionReportRanges}" SelectedItem="{Binding PolarionReportRange}"
+                        <ComboBox controls:ElencoConRicerca.Attivo="True" controls:ElencoConRicerca.Etichetta="{x:Static services:PolarionFilterLabelConverter.Instance}" Classes="Field" ItemsSource="{Binding PolarionReportRanges}" SelectedItem="{Binding PolarionReportRange}"
                                   AutomationProperties.AutomationId="Report_Ticketing_Range_Filter">
                             <ComboBox.ItemTemplate>
                                 <DataTemplate x:CompileBindings="False">
@@ -128,7 +128,7 @@
                     </StackPanel>
                     <StackPanel Grid.Column="1" Spacing="4">
                         <TextBlock Text="{Binding Source={x:Static services:LocalizationService.Instance}, Path=Lingua, Converter={x:Static services:TraduciConverter.Instance}, ConverterParameter=EstaRptVehicle}" Classes="Muted"/>
-                        <ComboBox Classes="Field" ItemsSource="{Binding PolarionReportVehicles}" SelectedItem="{Binding PolarionReportVehicle}"
+                        <ComboBox controls:ElencoConRicerca.Attivo="True" controls:ElencoConRicerca.Etichetta="{x:Static services:PolarionFilterLabelConverter.Instance}" Classes="Field" ItemsSource="{Binding PolarionReportVehicles}" SelectedItem="{Binding PolarionReportVehicle}"
                                   AutomationProperties.AutomationId="Report_Ticketing_Vehicle_Filter">
                             <ComboBox.ItemTemplate>
                                 <DataTemplate x:CompileBindings="False">

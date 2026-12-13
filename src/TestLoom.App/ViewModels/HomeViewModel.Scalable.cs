@@ -223,7 +223,7 @@ public partial class HomeViewModel
             {
                 PerfContatori.IncrementaHomeLetturaCopertura();
                 CoperturaRequisitiPercentuale = query.GetRequirementCoverage(
-                    _state.Master.Requisiti.Load(), soloBanco: false, soloVeicolo: false).PercentualeCompletamento;
+                    _state.Master.Requisiti.Load()).PercentualeCompletamento;
             }
             NotificaKpiTestata();
         });

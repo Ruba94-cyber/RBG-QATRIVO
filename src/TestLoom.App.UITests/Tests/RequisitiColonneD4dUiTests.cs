@@ -23,8 +23,8 @@ public sealed class RequisitiColonneD4dUiTests : UiTestBase
     {
         var ws = TestWorkspace.CreateLoggedIn(nameof(RequisitiColonneD4dUiTests));
         using var state = new AppState(new AppConfigService(ws.ConfigPath), runBackgroundMaintenance: false);
-        var std = new Requisito { Id = "REQ-STD-C", Testo = "Requisito standard colonne", ApplicabileBanco = true, ModificatoDa = "UITests" };
-        var extra = new Requisito { Id = "REQ-Extra-C", Testo = "Requisito Extra colonne", ApplicabileBanco = true, ModificatoDa = "UITests" };
+        var std = new Requisito { Id = "REQ-STD-C", Testo = "Requisito standard colonne", ModificatoDa = "UITests" };
+        var extra = new Requisito { Id = "REQ-Extra-C", Testo = "Requisito Extra colonne", ModificatoDa = "UITests" };
         RequisitoApplicabilita.ImpostaTipo(extra, TipoRequisito.Extra);
         state.Master.Requisiti.Save(new List<Requisito> { std, extra });
 

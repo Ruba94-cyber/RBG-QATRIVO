@@ -68,12 +68,132 @@ public static class RequisitoPolarionRegole
         return true;
     }
 
-    /// <summary>Applica (o rimuove, con null) il collegamento su un requisito, normalizzando i campi vuoti a null.</summary>
+    /// <summary>Applica (o rimuove, con null) il PRIMO collegamento (campi scalari) su un requisito, normalizzando i campi
+    /// vuoti a null. Non tocca i collegamenti aggiuntivi: per sostituirli tutti usare <see cref="ImpostaTutti"/>.</summary>
     public static void Imposta(Requisito requisito, RequisitoPolarionLink? link)
     {
         ArgumentNullException.ThrowIfNull(requisito);
         requisito.PolarionProgetto = link?.Progetto;
         requisito.PolarionWorkItemId = link?.WorkItemId;
+    }
+
+    /// <summary>Separatore dei collegamenti multipli nella forma testuale (Excel): "P/ID; P/ID" (accettati anche gli a capo).</summary>
+    public const char SeparatoreElenco = ';';
+
+    /// <summary>
+    /// TUTTI i collegamenti validi del requisito (API unica, 7.5.0): prima quello scalare (primo collegamento, l'unico che i
+    /// client piu vecchi conoscono), poi quelli di <see cref="Requisito.PolarionCollegamentiAggiuntivi"/>, senza duplicati
+    /// (confronto senza maiuscole). Le voci incomplete/non valide sono ignorate, non sollevano eccezioni. Se un client vecchio
+    /// ha rimosso il primo collegamento gli aggiuntivi restano comunque visibili.
+    /// </summary>
+    public static IReadOnlyList<RequisitoPolarionLink> Tutti(Requisito? requisito)
+    {
+        if (requisito is null) return Array.Empty<RequisitoPolarionLink>();
+        var primo = Di(requisito);
+        var aggiuntivi = requisito.PolarionCollegamentiAggiuntivi;
+        if (aggiuntivi is not { Count: > 0 }) return primo is { } solo ? new[] { solo } : Array.Empty<RequisitoPolarionLink>();
+        var visti = new HashSet<RequisitoPolarionLink>(ConfrontoSenzaMaiuscole.Instance);
+        var result = new List<RequisitoPolarionLink>(aggiuntivi.Count + 1);
+        if (primo is { } p && visti.Add(p)) result.Add(p);
+        foreach (var r in aggiuntivi)
+        {
+            if (r is null) continue;
+            var progetto = r.Progetto?.Trim();
+            var id = r.WorkItemId?.Trim();
+            if (!ProgettoValido(progetto) || !WorkItemValido(id)) continue;
+            var l = new RequisitoPolarionLink(progetto!, id!.ToUpperInvariant());
+            if (visti.Add(l)) result.Add(l);
+        }
+        return result;
+    }
+
+    /// <summary>Sostituisce TUTTI i collegamenti del requisito: il primo nei campi scalari (compatibilita con i client piu
+    /// vecchi), gli altri nella lista aggiuntiva (null se non ce ne sono). Deduplica senza maiuscole mantenendo l'ordine.</summary>
+    public static void ImpostaTutti(Requisito requisito, IEnumerable<RequisitoPolarionLink> links)
+    {
+        ArgumentNullException.ThrowIfNull(requisito);
+        ArgumentNullException.ThrowIfNull(links);
+        var visti = new HashSet<RequisitoPolarionLink>(ConfrontoSenzaMaiuscole.Instance);
+        var elenco = links.Where(l => ProgettoValido(l.Progetto) && WorkItemValido(l.WorkItemId) && visti.Add(l)).ToList();
+        Imposta(requisito, elenco.Count == 0 ? null : elenco[0]);
+        requisito.PolarionCollegamentiAggiuntivi = elenco.Count <= 1 ? null
+            : elenco.Skip(1).Select(l => new RequisitoPolarionRiferimento { Progetto = l.Progetto, WorkItemId = l.WorkItemId }).ToList();
+    }
+
+    /// <summary>Unione additiva: aggiunge al requisito i collegamenti di <paramref name="nuovi"/> non ancora presenti, senza
+    /// mai rimuovere o riordinare quelli esistenti (il primo resta il primo). Ritorna i collegamenti effettivamente aggiunti.</summary>
+    public static IReadOnlyList<RequisitoPolarionLink> Unisci(Requisito requisito, IEnumerable<RequisitoPolarionLink> nuovi)
+    {
+        ArgumentNullException.ThrowIfNull(requisito);
+        ArgumentNullException.ThrowIfNull(nuovi);
+        var attuali = Tutti(requisito).ToList();
+        var visti = new HashSet<RequisitoPolarionLink>(attuali, ConfrontoSenzaMaiuscole.Instance);
+        var aggiunti = nuovi.Where(l => ProgettoValido(l.Progetto) && WorkItemValido(l.WorkItemId) && visti.Add(l)).ToList();
+        if (aggiunti.Count == 0) return aggiunti;
+        if (attuali.Count == 0 && (!string.IsNullOrWhiteSpace(requisito.PolarionProgetto) || !string.IsNullOrWhiteSpace(requisito.PolarionWorkItemId)))
+        {
+            // Campi scalari valorizzati ma non validi (dato manuale/legacy): non vanno sovrascritti in silenzio. I nuovi
+            // collegamenti finiscono tutti tra gli aggiuntivi, il primo resta com'e.
+            requisito.PolarionCollegamentiAggiuntivi = (requisito.PolarionCollegamentiAggiuntivi ?? new())
+                .Concat(aggiunti.Select(l => new RequisitoPolarionRiferimento { Progetto = l.Progetto, WorkItemId = l.WorkItemId })).ToList();
+            return aggiunti;
+        }
+        // Le voci aggiuntive non valide gia presenti si conservano (mai perdere dati in silenzio).
+        var nonValide = (requisito.PolarionCollegamentiAggiuntivi ?? new())
+            .Where(r => r is not null && (!ProgettoValido(r.Progetto?.Trim()) || !WorkItemValido(r.WorkItemId?.Trim()))).ToList();
+        ImpostaTutti(requisito, attuali.Concat(aggiunti));
+        if (nonValide.Count > 0)
+            requisito.PolarionCollegamentiAggiuntivi = (requisito.PolarionCollegamentiAggiuntivi ?? new()).Concat(nonValide).ToList();
+        return aggiunti;
+    }
+
+    /// <summary>Rimuove SOLO il collegamento indicato (tutte le sue occorrenze valide, senza distinguere le maiuscole). Le altre voci
+    /// restano nello stesso ordine, comprese quelle non valide o incomplete (anche nel campo scalare): come in <see cref="Unisci"/>
+    /// non si perde mai un dato in silenzio. Se si toglie il primo collegamento, il successivo valido diventa il primo.</summary>
+    public static void Rimuovi(Requisito requisito, RequisitoPolarionLink link)
+    {
+        ArgumentNullException.ThrowIfNull(requisito);
+        var senzaLink = Tutti(requisito).Where(l => !ConfrontoSenzaMaiuscole.Instance.Equals(l, link)).ToList();
+        var scalareValido = Di(requisito) is not null;
+        if (scalareValido) Imposta(requisito, senzaLink.FirstOrDefault()); // Tutti() mette il primo in testa: il successivo diventa primo.
+        var daMantenere = new HashSet<RequisitoPolarionLink>(scalareValido ? senzaLink.Skip(1) : senzaLink, ConfrontoSenzaMaiuscole.Instance);
+        // Si ricostruisce la lista aggiuntiva nell'ordine originale: le voci non valide restano al loro posto, quelle valide
+        // restano solo se ancora da mantenere (prima occorrenza, niente duplicati).
+        var emessi = new HashSet<RequisitoPolarionLink>(ConfrontoSenzaMaiuscole.Instance);
+        var nuovi = new List<RequisitoPolarionRiferimento>();
+        foreach (var r in requisito.PolarionCollegamentiAggiuntivi ?? new List<RequisitoPolarionRiferimento>())
+        {
+            if (r is null) continue;
+            var progetto = r.Progetto?.Trim();
+            var id = r.WorkItemId?.Trim();
+            if (!ProgettoValido(progetto) || !WorkItemValido(id)) { nuovi.Add(r); continue; }
+            var l = new RequisitoPolarionLink(progetto!, id!.ToUpperInvariant());
+            if (daMantenere.Contains(l) && emessi.Add(l))
+                nuovi.Add(new RequisitoPolarionRiferimento { Progetto = l.Progetto, WorkItemId = l.WorkItemId });
+        }
+        requisito.PolarionCollegamentiAggiuntivi = nuovi.Count == 0 ? null : nuovi;
+    }
+
+    /// <summary>Forma testuale di un elenco di collegamenti: "PROGETTO/ID; PROGETTO/ID" (vuota se nessuno).</summary>
+    public static string FormattaElenco(IEnumerable<RequisitoPolarionLink> links) =>
+        string.Join(SeparatoreElenco + " ", links.Select(l => l.ToString()));
+
+    /// <summary>
+    /// Interpreta un elenco di collegamenti separati da ";" o a capo (ogni segmento con le regole di <see cref="TryParse"/>).
+    /// Ritorna false se almeno un segmento non e interpretabile: i segmenti validi sono comunque in <paramref name="links"/>
+    /// (deduplicati, in ordine) e quelli non validi in <paramref name="nonValidi"/>, mai scartati in silenzio. Vuoto = (true, []).
+    /// </summary>
+    public static bool TryParseElenco(string? testo, string? progettoPredefinito, out List<RequisitoPolarionLink> links, out List<string> nonValidi)
+    {
+        links = new List<RequisitoPolarionLink>();
+        nonValidi = new List<string>();
+        var visti = new HashSet<RequisitoPolarionLink>(ConfrontoSenzaMaiuscole.Instance);
+        foreach (var segmento in (testo ?? "").Split(new[] { SeparatoreElenco, '\n', '\r' }, StringSplitOptions.TrimEntries | StringSplitOptions.RemoveEmptyEntries))
+        {
+            if (!TryParse(segmento, progettoPredefinito, out var link, out _) || link is null) { nonValidi.Add(segmento); continue; }
+            if (visti.Add(link.Value)) links.Add(link.Value);
+        }
+        return nonValidi.Count == 0;
     }
 
     /// <summary>URL del work item nel browser (sul host dell'API root), o null se l'API root non è HTTPS valida.</summary>
@@ -94,7 +214,7 @@ public static class RequisitoPolarionRegole
         foreach (var r in requisiti)
         {
             if (r.Archiviata) continue;
-            if (Di(r) is { } l) set.Add(l);
+            foreach (var l in Tutti(r)) set.Add(l);
         }
         return set.OrderBy(l => l.Progetto, StringComparer.OrdinalIgnoreCase)
             .ThenBy(l => l.WorkItemId, StringComparer.OrdinalIgnoreCase).ToList();

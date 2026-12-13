@@ -2,19 +2,79 @@
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml" xmlns:services="using:TestLoom.App.Services"
         x:Class="TestLoom.App.Views.WorkspaceDiagnosticsWindow"
         Title="{Binding Source={x:Static services:LocalizationService.Instance}, Path=Lingua, Converter={x:Static services:TraduciConverter.Instance}, ConverterParameter=CentroIntegritaFinestraTitolo}"
-        Width="780" Height="590" MinWidth="600" MinHeight="400"
+        Width="820" Height="780" MinWidth="600" MinHeight="400"
         WindowStartupLocation="CenterOwner">
-    <Grid Margin="20" RowDefinitions="Auto,Auto,*,Auto" RowSpacing="10">
+    <Grid Margin="20" RowDefinitions="Auto,Auto,Auto,*,Auto" RowSpacing="10">
         <TextBlock Text="{Binding Source={x:Static services:LocalizationService.Instance}, Path=Lingua, Converter={x:Static services:TraduciConverter.Instance}, ConverterParameter=CentroIntegritaLocaleTitolo}"
                    FontWeight="SemiBold" FontSize="20"
                    AutomationProperties.AutomationId="Integrity_Title_Text" />
-        <TextBlock x:Name="StatusText" Grid.Row="1" Text="{Binding Source={x:Static services:LocalizationService.Instance}, Path=Lingua, Converter={x:Static services:TraduciConverter.Instance}, ConverterParameter=CentroIntegritaRaccoltaInCorso}"
-                   TextWrapping="Wrap" AutomationProperties.AutomationId="Integrity_Status_Text" />
-        <TextBox x:Name="DetailsText" Grid.Row="2" IsReadOnly="True"
+        <!-- Sintesi in parole semplici: cosa sta succedendo e cosa deve fare chi guarda. I dettagli tecnici sono sotto, chiusi. -->
+        <Border Grid.Row="1" Classes="Banner" Padding="14" AutomationProperties.AutomationId="Integrity_Sintesi_Panel">
+            <StackPanel Spacing="6">
+                <StackPanel Orientation="Horizontal" Spacing="10">
+                    <Border x:Name="StatoBadge" CornerRadius="10" Padding="10,3" VerticalAlignment="Center" Background="Gray">
+                        <TextBlock x:Name="StatoBadgeText" Foreground="White" FontWeight="SemiBold"
+                                   AutomationProperties.AutomationId="Integrity_Stato_Badge" />
+                    </Border>
+                    <TextBlock x:Name="SintesiTitolo" FontSize="17" FontWeight="SemiBold" TextWrapping="Wrap" VerticalAlignment="Center"
+                               AutomationProperties.AutomationId="Integrity_Sintesi_Titolo" />
+                </StackPanel>
+                <TextBlock FontWeight="SemiBold" Margin="0,6,0,0" Text="{Binding Source={x:Static services:LocalizationService.Instance}, Path=Lingua, Converter={x:Static services:TraduciConverter.Instance}, ConverterParameter=SaluteSintesiCosaFare}" />
+                <SelectableTextBlock x:Name="SintesiPassi" TextWrapping="Wrap" AutomationProperties.AutomationId="Integrity_Sintesi_Passi" />
+                <StackPanel x:Name="OneDrivePanel" IsVisible="False" Spacing="6" Margin="0,8,0,0" AutomationProperties.AutomationId="Integrity_OneDrive_Panel">
+                    <SelectableTextBlock x:Name="OneDriveFile" TextWrapping="Wrap" FontWeight="SemiBold" AutomationProperties.AutomationId="Integrity_OneDrive_File" />
+                    <WrapPanel>
+                        <Button Margin="0,0,8,4" Click="OnOneDriveMostra" Content="{Binding Source={x:Static services:LocalizationService.Instance}, Path=Lingua, Converter={x:Static services:TraduciConverter.Instance}, ConverterParameter=SaluteOneDriveMostra}" AutomationProperties.AutomationId="Integrity_OneDrive_Mostra" />
+                        <Button Margin="0,0,8,4" Click="OnOneDriveRiprova" Content="{Binding Source={x:Static services:LocalizationService.Instance}, Path=Lingua, Converter={x:Static services:TraduciConverter.Instance}, ConverterParameter=SaluteOneDriveRiprova}" AutomationProperties.AutomationId="Integrity_OneDrive_Riprova" />
+                        <Button Margin="0,0,8,4" Click="OnOneDriveChiudi" Content="{Binding Source={x:Static services:LocalizationService.Instance}, Path=Lingua, Converter={x:Static services:TraduciConverter.Instance}, ConverterParameter=SaluteOneDriveChiudi}" AutomationProperties.AutomationId="Integrity_OneDrive_Chiudi" />
+                    </WrapPanel>
+                </StackPanel>
+                <Button x:Name="BtnSistemaTutto" Classes="accent" HorizontalAlignment="Left" Margin="0,8,0,0" Click="OnSistemaTutto"
+                        Content="{Binding Source={x:Static services:LocalizationService.Instance}, Path=Lingua, Converter={x:Static services:TraduciConverter.Instance}, ConverterParameter=SaluteSistemaTuttoBtn}" AutomationProperties.AutomationId="Integrity_SistemaTutto_Button" />
+                <SelectableTextBlock x:Name="SistemaTuttoEsito" TextWrapping="Wrap" AutomationProperties.AutomationId="Integrity_SistemaTutto_Esito" />
+            </StackPanel>
+        </Border>
+        <TextBlock x:Name="StatusText" Grid.Row="2" Text="{Binding Source={x:Static services:LocalizationService.Instance}, Path=Lingua, Converter={x:Static services:TraduciConverter.Instance}, ConverterParameter=CentroIntegritaRaccoltaInCorso}"
+                   TextWrapping="Wrap" FontSize="11" Opacity="0.7" AutomationProperties.AutomationId="Integrity_Status_Text" />
+
+        <ScrollViewer Grid.Row="3" VerticalScrollBarVisibility="Auto">
+            <StackPanel Spacing="8">
+                <Expander x:Name="DettagliExpander" Header="{Binding Source={x:Static services:LocalizationService.Instance}, Path=Lingua, Converter={x:Static services:TraduciConverter.Instance}, ConverterParameter=SaluteDettagliTecnici}" AutomationProperties.AutomationId="Integrity_Dettagli_Expander">
+                    <SelectableTextBlock x:Name="StatoRighe" TextWrapping="Wrap" Margin="0,6,0,0"
+                                         AutomationProperties.AutomationId="Integrity_Stato_Righe" />
+                </Expander>
+                <Expander x:Name="MasterExpander" IsVisible="False" Header="{Binding Source={x:Static services:LocalizationService.Instance}, Path=Lingua, Converter={x:Static services:TraduciConverter.Instance}, ConverterParameter=SaluteStrumentiAvanzati}" AutomationProperties.AutomationId="Integrity_Avanzati_Expander">
+                    <Border x:Name="MasterPanel" IsVisible="False" Classes="Banner BannerAvviso"
+                AutomationProperties.AutomationId="Integrity_Master_Panel">
+            <StackPanel Spacing="6">
+                <TextBlock FontWeight="SemiBold" Text="{Binding Source={x:Static services:LocalizationService.Instance}, Path=Lingua, Converter={x:Static services:TraduciConverter.Instance}, ConverterParameter=SaluteDiagTitolo}" />
+                <TextBlock TextWrapping="Wrap" FontSize="11" Text="{Binding Source={x:Static services:LocalizationService.Instance}, Path=Lingua, Converter={x:Static services:TraduciConverter.Instance}, ConverterParameter=SaluteDiagIntro}" />
+                <WrapPanel>
+                    <Button x:Name="BtnVerifica" Margin="0,0,6,6" Click="OnDiagVerifica" Content="{Binding Source={x:Static services:LocalizationService.Instance}, Path=Lingua, Converter={x:Static services:TraduciConverter.Instance}, ConverterParameter=SaluteDiagVerifica}" AutomationProperties.AutomationId="Integrity_Diag_Verifica" />
+                    <Button x:Name="BtnBackup" Margin="0,0,6,6" Click="OnDiagBackup" Content="{Binding Source={x:Static services:LocalizationService.Instance}, Path=Lingua, Converter={x:Static services:TraduciConverter.Instance}, ConverterParameter=SaluteDiagBackup}" AutomationProperties.AutomationId="Integrity_Diag_Backup" />
+                    <Button x:Name="BtnEsporta" Margin="0,0,6,6" Click="OnDiagEsporta" Content="{Binding Source={x:Static services:LocalizationService.Instance}, Path=Lingua, Converter={x:Static services:TraduciConverter.Instance}, ConverterParameter=SaluteDiagEsporta}" AutomationProperties.AutomationId="Integrity_Diag_Esporta" />
+                    <Button x:Name="BtnRiconcilia" Margin="0,0,6,6" Click="OnDiagRiconcilia" Content="{Binding Source={x:Static services:LocalizationService.Instance}, Path=Lingua, Converter={x:Static services:TraduciConverter.Instance}, ConverterParameter=SaluteDiagRiconcilia}" AutomationProperties.AutomationId="Integrity_Diag_Riconcilia" />
+                    <Button x:Name="BtnAnteprima" Margin="0,0,6,6" Click="OnDiagAnteprima" Content="{Binding Source={x:Static services:LocalizationService.Instance}, Path=Lingua, Converter={x:Static services:TraduciConverter.Instance}, ConverterParameter=SaluteDiagAnteprima}" AutomationProperties.AutomationId="Integrity_Diag_Anteprima" />
+                    <Button x:Name="BtnRipristinaTx" Margin="0,0,6,6" Click="OnDiagRipristinaTx" Content="{Binding Source={x:Static services:LocalizationService.Instance}, Path=Lingua, Converter={x:Static services:TraduciConverter.Instance}, ConverterParameter=SaluteDiagRipristinaTx}" AutomationProperties.AutomationId="Integrity_Diag_RipristinaTx" />
+                    <Button x:Name="BtnRegistro" Margin="0,0,6,6" Click="OnDiagRegistro" Content="{Binding Source={x:Static services:LocalizationService.Instance}, Path=Lingua, Converter={x:Static services:TraduciConverter.Instance}, ConverterParameter=SaluteDiagRegistro}" AutomationProperties.AutomationId="Integrity_Diag_Registro" />
+                    <Button x:Name="BtnBaseline" Margin="0,0,6,6" Click="OnDiagBaseline" Content="{Binding Source={x:Static services:LocalizationService.Instance}, Path=Lingua, Converter={x:Static services:TraduciConverter.Instance}, ConverterParameter=SaluteDiagBaseline}" AutomationProperties.AutomationId="Integrity_Diag_Baseline" />
+                </WrapPanel>
+                <SelectableTextBlock x:Name="MasterEsito" TextWrapping="Wrap" MaxHeight="150"
+                                     AutomationProperties.AutomationId="Integrity_Diag_Esito" />
+            </StackPanel>
+        </Border>
+
+                </Expander>
+                <Expander x:Name="ReportExpander" Header="{Binding Source={x:Static services:LocalizationService.Instance}, Path=Lingua, Converter={x:Static services:TraduciConverter.Instance}, ConverterParameter=SaluteReportCompleto}" AutomationProperties.AutomationId="Integrity_Report_Expander">
+            <TextBox x:Name="DetailsText" Height="320" IsReadOnly="True"
                  AcceptsReturn="True" TextWrapping="Wrap"
                  ScrollViewer.VerticalScrollBarVisibility="Auto"
                  AutomationProperties.AutomationId="Integrity_Details_TextBox" />
-        <StackPanel Grid.Row="3" Orientation="Horizontal" HorizontalAlignment="Right" Spacing="8">
+
+                </Expander>
+            </StackPanel>
+        </ScrollViewer>
+        <StackPanel Grid.Row="4" Orientation="Horizontal" HorizontalAlignment="Right" Spacing="8">
             <Button x:Name="RefreshButton" Content="{Binding Source={x:Static services:LocalizationService.Instance}, Path=Lingua, Converter={x:Static services:TraduciConverter.Instance}, ConverterParameter=CentroIntegritaAggiornaBtn}"
                     Click="OnRefresh"
                     AutomationProperties.AutomationId="Integrity_Refresh_Button" />

@@ -705,7 +705,8 @@ public sealed class Scenarios51ExecutionTests : IDisposable
     {
         var state = CreateState();
         var vm = new TestCaseEditorViewModel(state, testCaseId: null, tornaAllaLista: () => { }, navigaATest: _ => { });
-        Assert.True(vm.TestRichiedeEcu);
+        // 7.7.0: gli allegati non richiedono più il componente (bucket per UID).
+        Assert.False(vm.TestRichiedeEcu);
 
         vm.AggiungiEcuCommand.Execute("BCM");
         Assert.False(vm.TestRichiedeEcu);
@@ -889,8 +890,9 @@ public sealed class Scenarios51ExecutionTests : IDisposable
     {
         var state = CreateState();
         var vm = new TestCaseEditorViewModel(state, testCaseId: null, tornaAllaLista: () => { }, navigaATest: _ => { });
-        Assert.True(vm.TestRichiedeEcu);
-        Assert.NotNull(vm.PreparaPolarionTooltip);
+        // 7.7.0: il pacchetto Ticketing non richiede più il componente (il nome omette la parte vuota).
+        Assert.False(vm.TestRichiedeEcu);
+        Assert.Null(vm.PreparaPolarionTooltip);
 
         vm.AggiungiEcuCommand.Execute("BCM");
         Assert.False(vm.TestRichiedeEcu);

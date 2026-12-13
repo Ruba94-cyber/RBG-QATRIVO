@@ -3,6 +3,7 @@
              xmlns:vm="using:TestLoom.App.ViewModels"
              xmlns:services="using:TestLoom.App.Services"
              xmlns:local="using:TestLoom.App"
+             xmlns:controls="using:TestLoom.App.Views.Controls"
              x:Class="TestLoom.App.Views.FirstRunView"
              x:DataType="vm:FirstRunViewModel">
     <Grid Background="{DynamicResource SplashBackgroundBrush}">
@@ -38,7 +39,7 @@
                     <StackPanel Spacing="8">
                         <TextBlock Text="{Binding TitoloPuntoDiPartenza}" FontWeight="Bold" FontSize="13" />
                         <TextBlock Text="{Binding TestoPuntoDiPartenza}" Classes="Muted" TextWrapping="Wrap" FontSize="12" />
-                        <ComboBox ItemsSource="{Binding PuntiDiPartenza}" SelectedItem="{Binding PuntoDiPartenzaSelezionato}" HorizontalAlignment="Stretch" AutomationProperties.AutomationId="FirstRun_PuntoDiPartenza_Combo" />
+                        <ComboBox controls:ElencoConRicerca.Attivo="True" ItemsSource="{Binding PuntiDiPartenza}" SelectedItem="{Binding PuntoDiPartenzaSelezionato}" HorizontalAlignment="Stretch" AutomationProperties.AutomationId="FirstRun_PuntoDiPartenza_Combo" />
                         <TextBlock Text="{Binding DescrizionePuntoDiPartenza}" Classes="Muted" TextWrapping="Wrap" FontSize="12" />
                         <Button Classes="Secondary" HorizontalAlignment="Left" Content="{Binding TestoBottonePuntoDiPartenza}" Command="{Binding CreaModelliInizialiCommand}" AutomationProperties.AutomationId="FirstRun_PuntoDiPartenza_Button" />
                     </StackPanel>
@@ -68,20 +69,29 @@
                     <Button Content="{Binding Source={x:Static services:LocalizationService.Instance}, Path=Lingua, Converter={x:Static services:TraduciConverter.Instance}, ConverterParameter=RiprovaCartellaBtn}" Classes="Secondary" HorizontalAlignment="Left" Command="{Binding RiprovaCartellaCommand}" AutomationProperties.AutomationId="Login_RiprovaCartella_Button" />
                 </StackPanel>
 
+                <Border Classes="Banner BannerErrore" Margin="0" Padding="12" IsVisible="{Binding MostraElencoIncompleto}" AutomationProperties.AutomationId="Login_ElencoIncompleto_Banner">
+                    <StackPanel Spacing="8">
+                        <TextBlock Text="{Binding TestoElencoIncompleto}" TextWrapping="Wrap" Foreground="{DynamicResource DangerDeepBrush}" />
+                        <Button Content="{Binding Source={x:Static services:LocalizationService.Instance}, Path=Lingua, Converter={x:Static services:TraduciConverter.Instance}, ConverterParameter=RiprovaCartellaBtn}" Classes="Secondary" HorizontalAlignment="Left" Command="{Binding RiprovaElencoOperatoriCommand}" AutomationProperties.AutomationId="Login_RiprovaElenco_Button" />
+                    </StackPanel>
+                </Border>
+
                 <StackPanel Spacing="6" IsVisible="{Binding MostraLoginStandard}">
                     <TextBlock Text="{Binding Source={x:Static services:LocalizationService.Instance}, Path=Lingua, Converter={x:Static services:TraduciConverter.Instance}, ConverterParameter=IlTuoNomeOperatore}" FontWeight="SemiBold" FontSize="13" />
                     <ComboBox Classes="Field" HorizontalAlignment="Stretch" ItemsSource="{Binding OperatoriDisponibili}" SelectedItem="{Binding OperatoreSelezionato}" PlaceholderText="{Binding Source={x:Static services:LocalizationService.Instance}, Path=Lingua, Converter={x:Static services:TraduciConverter.Instance}, ConverterParameter=SelezionaElenco}"
                               AutomationProperties.AutomationId="Login_Operatore_ComboBox"
                               IsVisible="{Binding OperatoriDisponibili, Converter={x:Static local:ListaEntroSogliaConverter.Instance}}" />
-                    <AutoCompleteBox MinimumPrefixLength="0" Classes="Field" HorizontalAlignment="Stretch" ItemsSource="{Binding OperatoriDisponibili}" SelectedItem="{Binding OperatoreSelezionato}" FilterMode="Custom" ItemFilter="{x:Static local:AutoCompleteFilters.Stringa}"
-                              PlaceholderText="{Binding Source={x:Static services:LocalizationService.Instance}, Path=Lingua, Converter={x:Static services:TraduciConverter.Instance}, ConverterParameter=SelezionaElenco}"
+                    <controls:ListaPickerButton ItemsSource="{Binding OperatoriDisponibili}" SelectedItem="{Binding OperatoreSelezionato}"
+                              Titolo="{Binding Source={x:Static services:LocalizationService.Instance}, Path=Lingua, Converter={x:Static services:TraduciConverter.Instance}, ConverterParameter=ScegliOperatoreTitolo}" Placeholder="{Binding Source={x:Static services:LocalizationService.Instance}, Path=Lingua, Converter={x:Static services:TraduciConverter.Instance}, ConverterParameter=SelezionaElenco}"
                               AutomationProperties.AutomationId="Login_Operatore_AutoCompleteBox"
                               IsVisible="{Binding OperatoriDisponibili, Converter={x:Static local:ListaOltreSogliaConverter.Instance}}" />
                     <TextBox Classes="Field" Text="{Binding PinInserito}" PlaceholderText="{Binding Source={x:Static services:LocalizationService.Instance}, Path=Lingua, Converter={x:Static services:TraduciConverter.Instance}, ConverterParameter=Pin}" PasswordChar="•" Margin="0,4,0,0"
                               AutomationProperties.AutomationId="Login_Pin_TextBox" IsVisible="{Binding !AccessoSenzaPin}" />
                     <Button Content="{Binding Source={x:Static services:LocalizationService.Instance}, Path=Lingua, Converter={x:Static services:TraduciConverter.Instance}, ConverterParameter=PinDimenticatoBtn}" Classes="Link" Padding="0" Margin="0,2,0,0" Command="{Binding ToggleRecuperoPinCommand}" IsVisible="{Binding !AccessoSenzaPin}" />
-                    <TextBlock Text="{Binding Source={x:Static services:LocalizationService.Instance}, Path=Lingua, Converter={x:Static services:TraduciConverter.Instance}, ConverterParameter=NonPresenteInElencoTesto}" Classes="Muted" Margin="0,10,0,0" TextWrapping="Wrap" />
-                    <Grid ColumnDefinitions="*,*,Auto" Margin="0,4,0,0">
+                    <TextBlock Text="{Binding Source={x:Static services:LocalizationService.Instance}, Path=Lingua, Converter={x:Static services:TraduciConverter.Instance}, ConverterParameter=NonPresenteInElencoTesto}" Classes="Muted" Margin="0,10,0,0" TextWrapping="Wrap" IsVisible="{Binding MostraCreazioneOperatore}" />
+                    <CheckBox IsChecked="{Binding ConfermaPrimoMaster}" IsVisible="{Binding EPrimoAccesso}" Margin="0,4,0,0" AutomationProperties.AutomationId="Login_ConfermaPrimoMaster_CheckBox"
+                              Content="{Binding Source={x:Static services:LocalizationService.Instance}, Path=Lingua, Converter={x:Static services:TraduciConverter.Instance}, ConverterParameter=PrimoMasterConfermaNecessaria}" />
+                    <Grid ColumnDefinitions="*,*,Auto" Margin="0,4,0,0" IsVisible="{Binding MostraCreazioneOperatore}">
                         <TextBox Grid.Column="0" Classes="Field" Text="{Binding NuovoOperatoreNome}" PlaceholderText="{Binding Source={x:Static services:LocalizationService.Instance}, Path=Lingua, Converter={x:Static services:TraduciConverter.Instance}, ConverterParameter=IlTuoNomePlaceholder}" />
                         <TextBox Grid.Column="1" Classes="Field" Text="{Binding NuovoOperatorePin}" PlaceholderText="{Binding Source={x:Static services:LocalizationService.Instance}, Path=Lingua, Converter={x:Static services:TraduciConverter.Instance}, ConverterParameter=ScegliUnPinPlaceholder}" PasswordChar="•" Margin="8,0" />
                         <Button Grid.Column="2" Classes="Secondary" Content="{Binding Source={x:Static services:LocalizationService.Instance}, Path=Lingua, Converter={x:Static services:TraduciConverter.Instance}, ConverterParameter=CreaBtn}" Command="{Binding AggiungiOperatoreCommand}" />
@@ -101,8 +111,9 @@
                     <TextBlock Text="{Binding Source={x:Static services:LocalizationService.Instance}, Path=Lingua, Converter={x:Static services:TraduciConverter.Instance}, ConverterParameter=RecuperoPinTitolo}" FontWeight="SemiBold" FontSize="13" />
                     <ComboBox Classes="Field" HorizontalAlignment="Stretch" ItemsSource="{Binding OperatoriDisponibili}" SelectedItem="{Binding RecuperoOperatoreSelezionato}" PlaceholderText="{Binding Source={x:Static services:LocalizationService.Instance}, Path=Lingua, Converter={x:Static services:TraduciConverter.Instance}, ConverterParameter=SelezionaElenco}"
                               IsVisible="{Binding OperatoriDisponibili, Converter={x:Static local:ListaEntroSogliaConverter.Instance}}" />
-                    <AutoCompleteBox MinimumPrefixLength="0" Classes="Field" HorizontalAlignment="Stretch" ItemsSource="{Binding OperatoriDisponibili}" SelectedItem="{Binding RecuperoOperatoreSelezionato}" FilterMode="Custom" ItemFilter="{x:Static local:AutoCompleteFilters.Stringa}"
-                              PlaceholderText="{Binding Source={x:Static services:LocalizationService.Instance}, Path=Lingua, Converter={x:Static services:TraduciConverter.Instance}, ConverterParameter=SelezionaElenco}"
+                    <controls:ListaPickerButton ItemsSource="{Binding OperatoriDisponibili}" SelectedItem="{Binding RecuperoOperatoreSelezionato}"
+                              Titolo="{Binding Source={x:Static services:LocalizationService.Instance}, Path=Lingua, Converter={x:Static services:TraduciConverter.Instance}, ConverterParameter=ScegliOperatoreTitolo}" Placeholder="{Binding Source={x:Static services:LocalizationService.Instance}, Path=Lingua, Converter={x:Static services:TraduciConverter.Instance}, ConverterParameter=SelezionaElenco}"
+                              AutomationProperties.AutomationId="Login_RecuperoOperatore_Scegli"
                               IsVisible="{Binding OperatoriDisponibili, Converter={x:Static local:ListaOltreSogliaConverter.Instance}}" />
                     <TextBox Classes="Field" Text="{Binding RecuperoCodiceInserito}" PlaceholderText="{Binding Source={x:Static services:LocalizationService.Instance}, Path=Lingua, Converter={x:Static services:TraduciConverter.Instance}, ConverterParameter=CodiceRecuperoPlaceholder}" />
                     <TextBox Classes="Field" Text="{Binding RecuperoNuovoPin}" PlaceholderText="{Binding Source={x:Static services:LocalizationService.Instance}, Path=Lingua, Converter={x:Static services:TraduciConverter.Instance}, ConverterParameter=NuovoPinPlaceholder}" PasswordChar="•" />

@@ -96,18 +96,26 @@ public sealed class OneDriveSyncService
             // 1) Client OneDrive attivo. Senza client nessun file arriva o parte: all'avvio è un blocco, alla chiusura vale "non caricato".
             clientAttivo = await AssicuraClientAsync(progress, Trascorso, scadenza, ct).ConfigureAwait(false);
 
-            // Senza Internet nulla puo' essere inviato o ricevuto: all'avvio e' un blocco esplicito, subito (non dopo 45 s).
+            // La sonda Internet (TCP/HTTP) da sola NON blocca piu' l'avvio: con proxy/VPN/firewall da' falsi negativi. Se il client e'
+            // attivo e la radice e' raggiungibile e scrivibile e' solo uno stato degradato informativo; se invece servono file di
+            // controllo che non arrivano, decide l'esito di fine tempo (Offline/Timeout) piu' sotto.
             if (avvio && clientAttivo && !SicuroDa(_accesso.InternetOnline, true))
-                return new RisultatoSyncOneDrive(EsitoSyncOneDrive.Offline, 0, 0);
+                DiagnosticTraceService.Registra("OneDrive.Avvio",
+                    $"sonda Internet negativa (informativa): client attivo, radice scrivibile={SicuroDa(() => _accesso.RadiceRaggiungibileScrivibile(radice), true)}; si prosegue");
 
             var totale = 0;
             var sollecitati = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+            var logIniziale = false;
             while (true)
             {
                 ct.ThrowIfCancellationRequested();
                 var scansione = _accesso.Scansiona(radice, sospetti, ct);
                 var rilevanti = scansione.DaAllineare.Where(f => Rilevante(radice, f, avvio)).ToList();
-                var daScaricare = rilevanti.Where(f => f.Stato == StatoFileCloud.SoloOnline).ToList();
+                var soloOnline = rilevanti.Where(f => f.Stato == StatoFileCloud.SoloOnline).ToList();
+                // Avvio: SOLO i file di controllo vanno idratati prima di dichiarare il workspace utilizzabile; il resto
+                // (22000+ file di dominio) si scarica in background senza bloccare. Alla chiusura non si scarica nulla.
+                var daScaricare = avvio ? soloOnline.Where(f => EDiControllo(radice, f.Percorso)).ToList() : soloOnline;
+                var bulk = avvio ? soloOnline.Where(f => !EDiControllo(radice, f.Percorso)).ToList() : new List<FileCloud>();
                 var daCaricare = rilevanti.Where(f => f.Stato == StatoFileCloud.InAttesaCaricamento).ToList();
                 ultimaDaScaricare = daScaricare.Count;
                 ultimiDaCaricare = daCaricare;
@@ -116,6 +124,12 @@ public sealed class OneDriveSyncService
                 progress?.Report(new AvanzamentoSyncOneDrive(
                     daScaricare.Count > 0 ? FaseSyncOneDrive.Scaricamento : FaseSyncOneDrive.AttesaCaricamento,
                     Math.Max(0, totale - rilevanti.Count), totale, daScaricare.Count, daCaricare.Count, Trascorso()));
+                if (avvio && !logIniziale)
+                {
+                    logIniziale = true;
+                    DiagnosticTraceService.Registra("OneDrive.Avvio",
+                        $"scansione: file={scansione.TotaleFile}; controllo da scaricare={daScaricare.Count}; bulk da scaricare={bulk.Count}; in coda di caricamento={daCaricare.Count}");
+                }
 
                 if (rilevanti.Count == 0)
                 {
@@ -135,8 +149,16 @@ public sealed class OneDriveSyncService
                 if (avvio && clientAttivo && daScaricare.Count == 0)
                 {
                     PersistiPendente(radice, daCaricare);
-                    DiagnosticTraceService.Registra("OneDrive.Pendenti",
-                        string.Join(" | ", daCaricare.Take(10).Select(f => Path.GetRelativePath(radice, f.Percorso) + DettaglioPendente(f.Percorso))));
+                    if (daCaricare.Count > 0)
+                        DiagnosticTraceService.Registra("OneDrive.Pendenti",
+                            string.Join(" | ", daCaricare.Take(10).Select(f => Path.GetRelativePath(radice, f.Percorso) + DettaglioPendente(f.Percorso))));
+                    if (bulk.Count > 0)
+                    {
+                        AvviaBulk(radice, bulk);
+                        DiagnosticTraceService.Registra("OneDrive.Avvio",
+                            $"file di controllo allineati in {Trascorso().TotalSeconds:0.#}s; {bulk.Count} file in idratazione in background; {daCaricare.Count} in coda di caricamento: si prosegue");
+                        return new RisultatoSyncOneDrive(EsitoSyncOneDrive.SincronizzazioneInCorso, bulk.Count, daCaricare.Count);
+                    }
                     DiagnosticTraceService.Registra("OneDrive.Avvio", $"nessun file da scaricare; {daCaricare.Count} in coda di caricamento: si prosegue");
                     return new RisultatoSyncOneDrive(EsitoSyncOneDrive.CaricamentoInCorso, 0, daCaricare.Count);
                 }
@@ -171,9 +193,12 @@ public sealed class OneDriveSyncService
             DiagnosticTraceService.Registra("OneDrive.Avvio", $"caricamenti in sospeso senza blocco: {ultimiDaCaricare.Count} file");
             return new RisultatoSyncOneDrive(EsitoSyncOneDrive.CaricamentoInCorso, 0, ultimiDaCaricare.Count);
         }
+        // Qui mancano ancora file di CONTROLLO: i dati non sono utilizzabili in sicurezza. "Offline" solo se anche la radice non
+        // e' raggiungibile/scrivibile (la sola sonda di rete non basta); altrimenti Timeout. Il monitor ritenta da solo.
         var esito = !clientAttivo ? EsitoSyncOneDrive.ClientNonAttivo
-            : !SicuroDa(_accesso.InternetOnline, true) ? EsitoSyncOneDrive.Offline
+            : !SicuroDa(_accesso.InternetOnline, true) && !SicuroDa(() => _accesso.RadiceRaggiungibileScrivibile(radice), true) ? EsitoSyncOneDrive.Offline
             : EsitoSyncOneDrive.Timeout;
+        DiagnosticTraceService.Registra("OneDrive.Avvio", $"esito={esito}; file di controllo ancora da scaricare={ultimaDaScaricare}; in coda={ultimiDaCaricare.Count}");
         return new RisultatoSyncOneDrive(esito, ultimaDaScaricare, ultimiDaCaricare.Count);
     }
 
@@ -228,6 +253,114 @@ public sealed class OneDriveSyncService
         catch (OperationCanceledException) when (!ct.IsCancellationRequested) { }
     }
 
+    /// <summary>Su conferma esplicita dell'utente ("OneDrive e' Aggiornato"): elimina il solo promemoria locale dei file da caricare.</summary>
+    public void ChiudiPromemoriaSuConfermaUtente(string radice)
+    {
+        if (!Applicabile(radice)) return;
+        SicuroDa(() => { _store.Cancella(radice); return true; }, false);
+        DiagnosticTraceService.Registra("OneDrive.Pendenti", "promemoria chiuso su conferma dell'utente (OneDrive indicato come aggiornato)");
+    }
+
+    /// <summary>Esito di <see cref="ControllaESollecita"/>: cosa e' stato davvero fatto sui file annotati come da caricare.</summary>
+    public sealed record EsitoPendenteOneDrive(bool NessunPendente, bool Chiuso, bool ClientAttivo, IReadOnlyList<string> Restanti, int Sollecitati, int Scomparsi = 0, bool ClienteAvviato = false);
+
+    /// <summary>
+    /// Azione reale del pulsante "Controlla e sistema ora" sul lato OneDrive: rilegge lo stato dei soli file annotati, chiude il
+    /// promemoria se risultano allineati, altrimenti chiede a OneDrive di riprovare (stesso sollecito della verifica di avvio) e
+    /// restituisce i nomi dei file che non sono ancora partiti. Non scrive nei dati e non afferma mai una sincronizzazione completa.
+    /// </summary>
+    public EsitoPendenteOneDrive ControllaESollecita(string radice, CancellationToken ct = default)
+    {
+        var vuoto = Array.Empty<string>();
+        try
+        {
+            if (!Applicabile(radice)) return new EsitoPendenteOneDrive(true, false, true, vuoto, 0);
+            var registrato = PendenteRegistrato(radice);
+            var clientAttivo = SicuroDa(_accesso.ClientInEsecuzione, false);
+            var avviato = false;
+            if (!clientAttivo && registrato != null && registrato.NumeroFile > 0)
+            {
+                // Causa piu' comune: OneDrive spento. Si prova a riavviarlo da soli (nessun permesso di amministratore).
+                avviato = SicuroDa(_accesso.AvviaClient, false);
+                DiagnosticTraceService.Registra("OneDrive.Pendenti", avviato ? "client OneDrive non attivo: avviato" : "client OneDrive non attivo: avvio non riuscito");
+                if (!avviato) return new EsitoPendenteOneDrive(false, false, false, registrato.Percorsi.ToArray(), 0);
+                clientAttivo = true;
+            }
+            if (!clientAttivo) return new EsitoPendenteOneDrive(registrato == null || registrato.NumeroFile <= 0, false, false, vuoto, 0);
+            if (registrato == null || registrato.NumeroFile <= 0) return new EsitoPendenteOneDrive(true, false, true, vuoto, 0);
+            var scansione = _accesso.Scansiona(radice, registrato.Percorsi.ToArray(), ct);
+            var restanti = scansione.DaAllineare
+                .Where(f => f.Stato == StatoFileCloud.InAttesaCaricamento && Rilevante(radice, f, avvio: false))
+                .ToList();
+            // Un file che non esiste piu' (rinominato, temporaneo, eliminato) non ha nulla da caricare: si toglie dal promemoria.
+            var scomparsi = restanti.Where(f => !SicuroDa(() => _accesso.FileEsiste(f.Percorso), true)).ToList();
+            if (scomparsi.Count > 0)
+            {
+                restanti = restanti.Except(scomparsi).ToList();
+                DiagnosticTraceService.Registra("OneDrive.Pendenti", "file non piu' presenti, tolti dal promemoria: " + string.Join(" | ", scomparsi.Take(10).Select(f => Path.GetRelativePath(radice, f.Percorso))));
+            }
+            if (restanti.Count == 0)
+            {
+                SicuroDa(() => { _store.Cancella(radice); return true; }, false);
+                DiagnosticTraceService.Registra("OneDrive.Pendenti", $"promemoria chiuso dall'utente: i {registrato.NumeroFile} file registrati risultano allineati");
+                return new EsitoPendenteOneDrive(false, true, true, vuoto, 0, scomparsi.Count, avviato);
+            }
+            if (restanti.Count < registrato.NumeroFile) PersistiPendente(radice, restanti);
+            var sollecitati = 0;
+            foreach (var f in restanti)
+                if (SicuroDa(() => { _accesso.Sollecita(f.Percorso); return true; }, false)) sollecitati++;
+            DiagnosticTraceService.Registra("OneDrive.Pendenti",
+                "ancora in attesa: " + string.Join(" | ", restanti.Take(10).Select(f => Path.GetRelativePath(radice, f.Percorso) + DettaglioPendente(f.Percorso))));
+            return new EsitoPendenteOneDrive(false, false, true, restanti.Select(f => Path.GetRelativePath(radice, f.Percorso)).ToList(), sollecitati, scomparsi.Count, avviato);
+        }
+        catch (OperationCanceledException) { throw; }
+        catch (Exception ex)
+        {
+            DiagnosticTraceService.Registra("OneDrive.Pendenti", $"controllo non riuscito: {ex.GetType().Name}: {ex.Message}");
+            return new EsitoPendenteOneDrive(false, false, true, vuoto, 0);
+        }
+    }
+
+    /// <summary>
+    /// Il pendente registrato (file da caricare annotati all'avvio o alla chiusura) si chiude solo alla verifica successiva:
+    /// durante la sessione restava a "Sync in sospeso" anche dopo che OneDrive aveva finito di caricare. Questa riconciliazione
+    /// rilegge lo stato dei soli file registrati e, se non risulta piu' nulla in coda, cancella il registro; se ne restano
+    /// alcuni lo riduce a quelli. Mai una prova di sincronizzazione completa: non tocca i dati, solo il promemoria locale.
+    /// Vero se il registro e' cambiato.
+    /// </summary>
+    public bool RiconciliaPendenteRegistrato(string radice, CancellationToken ct = default)
+    {
+        try
+        {
+            if (!Applicabile(radice)) return false;
+            var registrato = PendenteRegistrato(radice);
+            if (registrato == null || registrato.NumeroFile <= 0) return false;
+            if (!SicuroDa(_accesso.ClientInEsecuzione, false)) return false;
+            var scansione = _accesso.Scansiona(radice, registrato.Percorsi.ToArray(), ct);
+            var restanti = scansione.DaAllineare
+                .Where(f => f.Stato == StatoFileCloud.InAttesaCaricamento && Rilevante(radice, f, avvio: false) && SicuroDa(() => _accesso.FileEsiste(f.Percorso), true))
+                .ToList();
+            if (restanti.Count == 0)
+            {
+                SicuroDa(() => { _store.Cancella(radice); return true; }, false);
+                DiagnosticTraceService.Registra("OneDrive.Pendenti", $"promemoria chiuso: i {registrato.NumeroFile} file registrati risultano allineati");
+                return true;
+            }
+            if (restanti.Count < registrato.NumeroFile)
+            {
+                PersistiPendente(radice, restanti);
+                return true;
+            }
+            return false;
+        }
+        catch (OperationCanceledException) { throw; }
+        catch (Exception ex)
+        {
+            DiagnosticTraceService.Registra("OneDrive.Pendenti", $"riconciliazione non riuscita: {ex.GetType().Name}: {ex.Message}");
+            return false;
+        }
+    }
+
     private void PersistiPendente(string radice, IReadOnlyList<FileCloud> daCaricare)
     {
         if (daCaricare.Count == 0) return;
@@ -255,6 +388,111 @@ public sealed class OneDriveSyncService
         if (InHandshake(radice, file.Percorso)) return false; // riscritto di continuo; la consegna la prova l'handshake stesso
         if (file.Stato == StatoFileCloud.SoloOnline && InAllegati(radice, file.Percorso)) return false;
         return avvio || file.Stato == StatoFileCloud.InAttesaCaricamento;
+    }
+
+    /// <summary>
+    /// File di CONTROLLO: quelli che devono essere idratati prima di dichiarare il workspace utilizzabile (decidono compatibilita',
+    /// identita', transazioni, cataloghi e journal). Sono: i JSON nella radice (version-manifest, accesso-config, config, cataloghi
+    /// come operatori.json), i file direttamente sotto _ditm (workspace-id), _ditm/master-v2 (manifest, ready, checkpoint, journal
+    /// current e segmenti; esclusi i conflitti risolti) e _ditm/transactions (marker e ledger committed). Tutto il resto e' "bulk".
+    /// </summary>
+    internal static bool EDiControllo(string radice, string percorso)
+    {
+        string[] parti;
+        try { parti = Path.GetRelativePath(radice, percorso).Split(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar); }
+        catch (Exception) { return false; }
+        if (parti.Length == 1) return parti[0].EndsWith(".json", StringComparison.OrdinalIgnoreCase);
+        if (!parti[0].Equals("_ditm", StringComparison.OrdinalIgnoreCase)) return false;
+        if (parti.Length == 2) return true; // _ditm/<file>: identita' workspace e simili
+        if (parti[1].Equals("transactions", StringComparison.OrdinalIgnoreCase)) return true;
+        if (parti[1].Equals("master-v2", StringComparison.OrdinalIgnoreCase))
+            return !parti[2].Equals("conflitti-risolti", StringComparison.OrdinalIgnoreCase);
+        return false;
+    }
+
+    // ------------------------------------------------------------------ idratazione bulk in background
+
+    private readonly object _gateBulk = new();
+    private CancellationTokenSource? _bulkCts;
+    private Task _bulkTask = Task.CompletedTask;
+    private string? _bulkRadice;
+    private int _bulkTotale;
+    private int _bulkRimanenti;
+
+    /// <summary>File non di controllo ancora da idratare per <paramref name="radice"/> (0 = nessuna sincronizzazione in corso).</summary>
+    public int BulkRimanenti(string? radice)
+    {
+        lock (_gateBulk)
+            return radice != null && _bulkRadice != null && string.Equals(Path.GetFullPath(radice), _bulkRadice, StringComparison.OrdinalIgnoreCase)
+                ? Math.Max(0, Volatile.Read(ref _bulkRimanenti)) : 0;
+    }
+
+    public int BulkTotale(string? radice) => BulkRimanenti(radice) > 0 ? Volatile.Read(ref _bulkTotale) : 0;
+
+    /// <summary>Solo test: attende la fine dell'idratazione in background.</summary>
+    internal Task AttendiBulk() { lock (_gateBulk) return _bulkTask; }
+
+    public void AnnullaBulk()
+    {
+        lock (_gateBulk) { _bulkCts?.Cancel(); }
+    }
+
+    private void AvviaBulk(string radice, IReadOnlyList<FileCloud> file)
+    {
+        lock (_gateBulk)
+        {
+            _bulkCts?.Cancel();
+            var cts = new CancellationTokenSource();
+            _bulkCts = cts;
+            _bulkRadice = Path.GetFullPath(radice);
+            _bulkTotale = file.Count;
+            Volatile.Write(ref _bulkRimanenti, file.Count);
+            var copia = file.ToList();
+            _bulkTask = Task.Run(() => BulkAsync(radice, copia, cts.Token), CancellationToken.None);
+        }
+    }
+
+    private async Task BulkAsync(string radice, List<FileCloud> file, CancellationToken ct)
+    {
+        try
+        {
+            var totale = file.Count;
+            var fatti = 0;
+            var inizio = _oraUtc();
+            var ultimoLog = 0;
+            var daFare = file;
+            for (var giro = 1; giro <= Math.Max(1, _opzioni.MassimoGiriBulk) && daFare.Count > 0; giro++)
+            {
+                var falliti = new System.Collections.Concurrent.ConcurrentBag<FileCloud>();
+                await Parallel.ForEachAsync(daFare,
+                    new ParallelOptions { MaxDegreeOfParallelism = Math.Max(1, _opzioni.ParallelismoBulk), CancellationToken = ct },
+                    (f, token) => new ValueTask(Task.Run(() =>
+                    {
+                        try
+                        {
+                            _accesso.Scarica(f.Percorso, token);
+                            var n = Interlocked.Increment(ref fatti);
+                            Volatile.Write(ref _bulkRimanenti, totale - n);
+                            if (n - Volatile.Read(ref ultimoLog) >= 500 && Interlocked.Exchange(ref ultimoLog, n) != n)
+                                DiagnosticTraceService.Registra("OneDrive.Avvio", $"idratazione background {n}/{totale}");
+                        }
+                        catch (OperationCanceledException) { throw; }
+                        catch (Exception ex)
+                        {
+                            // Mai fatale: il file resta online e si scarica alla prima lettura.
+                            falliti.Add(f);
+                            DiagnosticTraceService.Registra("OneDrive.Scarica", $"bulk file={Path.GetFileName(f.Percorso)}; errore={ex.GetType().Name}: {ex.Message}");
+                        }
+                    }, CancellationToken.None))).ConfigureAwait(false);
+                daFare = falliti.ToList();
+                if (daFare.Count > 0 && giro < _opzioni.MassimoGiriBulk) await _attesa(_opzioni.PausaGiroBulk, ct).ConfigureAwait(false);
+            }
+            DiagnosticTraceService.Registra("OneDrive.Avvio",
+                $"idratazione background terminata: {fatti}/{totale} in {(_oraUtc() - inizio).TotalSeconds:0.#}s; non scaricati={daFare.Count}");
+        }
+        catch (OperationCanceledException) { DiagnosticTraceService.Registra("OneDrive.Avvio", "idratazione background annullata"); }
+        catch (Exception ex) { CrashLogService.Registra("OneDrive: idratazione background", ex); }
+        finally { Volatile.Write(ref _bulkRimanenti, 0); }
     }
 
     /// <summary>Temporaneo di JsonIo.WriteBytesAtomic: "&lt;nome&gt;.tmp" + 8 cifre esadecimali.</summary>

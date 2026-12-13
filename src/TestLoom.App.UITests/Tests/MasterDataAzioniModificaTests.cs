@@ -41,7 +41,7 @@ public sealed class MasterDataAzioniModificaTests : UiTestBase
         state.Master.Veicoli.Save(veicoli);
 
         var requisiti = state.Master.Requisiti.Load();
-        requisiti.Add(new Requisito { Id = "REQ-SEED-1", Testo = RequisitoSeminato, ApplicabileBanco = true, ModificatoDa = "UITests" });
+        requisiti.Add(new Requisito { Id = "REQ-SEED-1", Testo = RequisitoSeminato, ModificatoDa = "UITests" });
         state.Master.Requisiti.Save(requisiti);
 
         var funzionalita = state.Master.Funzionalita.Load();

@@ -31,11 +31,15 @@ public static class AttachmentService
     public static Allegato Salva(DataPaths paths, TestCase tc, string percorsoSorgente, string operatore)
         => SalvaAsync(paths, tc, percorsoSorgente, operatore).ConfigureAwait(false).GetAwaiter().GetResult();
 
-    public static Task<Allegato> SalvaAsync(DataPaths paths, TestCase tc, string percorsoSorgente, string operatore,
+    public static async Task<Allegato> SalvaAsync(DataPaths paths, TestCase tc, string percorsoSorgente, string operatore,
         CancellationToken cancellationToken = default)
     {
         WorkspaceWritePolicy.EnsureCanWrite(paths, "Aggiunta allegato Test");
-        return SalvaCoreAsync(paths.AllegatiDir(tc), tc.Allegati, percorsoSorgente, operatore, cancellationToken);
+        var allegato = await SalvaCoreAsync(paths.AllegatiDir(tc), tc.Allegati, percorsoSorgente, operatore, cancellationToken)
+            .ConfigureAwait(false);
+        // Etichetta leggibile della cartella (best-effort, mai bloccante): la cartella ora esiste di sicuro.
+        EtichettaAllegatiTestService.AggiornaSilenzioso(paths, tc);
+        return allegato;
     }
 
     public static Task<Allegato> SalvaAsync(DataPaths paths, ChangeRequest cr, string percorsoSorgente, string operatore,

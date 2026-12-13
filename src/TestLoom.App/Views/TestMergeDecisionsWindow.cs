@@ -3,6 +3,7 @@ using Avalonia.Automation;
 using Avalonia.Controls;
 using Avalonia.Layout;
 using Avalonia.Media;
+using TestLoom.App.Models;
 using TestLoom.App.Services;
 
 namespace TestLoom.App.Views;
@@ -16,18 +17,20 @@ namespace TestLoom.App.Views;
 /// </summary>
 public sealed class TestMergeDecisionsWindow : Window
 {
-    private readonly RecordMergePlan _plan;
+    private readonly IReadOnlyList<DecisioneManuale> _decisioni;
     private readonly RecordMergeChoices _scelte = new();
     private readonly Button _conferma = new();
     private readonly TextBlock _stato = new() { TextWrapping = TextWrapping.Wrap };
 
     public MergeUiResult? Esito { get; private set; }
+    private IReadOnlyDictionary<Guid, SceltaOperazione>? _scelteUnione;
 
     private static string T(string it, string en, string fr) => LocalizationService.Instance.Scegli(it, en, fr);
 
     public TestMergeDecisionsWindow(MergeUiRequest richiesta)
     {
-        _plan = richiesta.Plan;
+        var _plan = richiesta.Plan;
+        _decisioni = _plan.DecisioniManuali;
         Title = T("Conflitto fra copie del Test", "Test copies conflict", "Conflit entre copies du Test") + " · " + richiesta.Titolo;
         Width = 900; Height = 600; MinWidth = 640; MinHeight = 420; MaxWidth = 1024; MaxHeight = 700;
         WindowStartupLocation = WindowStartupLocation.CenterOwner;
@@ -97,7 +100,102 @@ public sealed class TestMergeDecisionsWindow : Window
         Aggiorna();
     }
 
-    private Control RigaDecisione(DecisioneManuale d)
+    /// <summary>Unione di due revisioni concorrenti: elenca cosa si aggiunge e chiede solo le operazioni con risultati diversi
+    /// (preselezionata la piu' recente). Nessuna operazione viene scartata dallo storico.</summary>
+    public TestMergeDecisionsWindow(UnioneRevisioniRequest richiesta)
+    {
+        var piano = richiesta.Piano;
+        var (prima, ultima) = (piano.Precedente, piano.Corrente);
+        string Rev(Esecuzione e) => $"REV {e.Iterazione} · {e.Operatore} · {e.Data:dd/MM/yyyy HH:mm}";
+        Title = T("Unione revisioni concorrenti", "Merge concurrent revisions", "Fusion de révisions concurrentes") + " · " + richiesta.TestId;
+        Width = 900; Height = 600; MinWidth = 640; MinHeight = 420; MaxWidth = 1024; MaxHeight = 700;
+        WindowStartupLocation = WindowStartupLocation.CenterOwner;
+        AutomationProperties.SetAutomationId(this, "UnioneRev_Window");
+        AdattamentoDialogo.Registra(this);
+
+        var corpo = new StackPanel { Spacing = 10 };
+        corpo.Children.Add(new TextBlock
+        {
+            TextWrapping = TextWrapping.Wrap, FontSize = 15,
+            Text = string.Format(T("Verrà creata una nuova revisione con le operazioni di {0} e di {1}. Le due revisioni restano nello storico.",
+                "A new revision will be created with the operations of {0} and {1}. Both revisions stay in the history.",
+                "Une nouvelle révision sera créée avec les opérations de {0} et {1}. Les deux révisions restent dans l'historique."), Rev(prima), Rev(ultima))
+        });
+        var aggiunte = piano.Righe.Where(r => r.Precedente != null &&
+            (r.Tipo == TipoRigaUnione.SoloPrecedente || (r.Tipo == TipoRigaUnione.Automatica && r.Predefinita == SceltaOperazione.Precedente))).ToList();
+        if (aggiunte.Count > 0)
+            corpo.Children.Add(new TextBlock
+            {
+                TextWrapping = TextWrapping.Wrap,
+                Text = string.Format(T("Operazioni riportate da {0}:", "Operations brought over from {0}:", "Opérations reprises de {0} :"), Rev(prima)) +
+                       string.Concat(aggiunte.Select(r => "\n• " + Nome(prima, r.Precedente!) + " — " + r.Precedente!.Esito.Label()))
+            });
+        foreach (var (etichetta, a, b) in new[] { ("Matricola", prima.Matricola, ultima.Matricola), ("Baseline SW", prima.BaselineSw, ultima.BaselineSw), ("Baseline HW", prima.BaselineHw, ultima.BaselineHw) })
+            if (!string.IsNullOrWhiteSpace(a) && !string.IsNullOrWhiteSpace(b) && a != b)
+                corpo.Children.Add(new TextBlock
+                {
+                    TextWrapping = TextWrapping.Wrap,
+                    Text = string.Format(T("Attenzione: {0} diverso ({1} / {2}); nella nuova revisione resta {2}.",
+                        "Warning: different {0} ({1} / {2}); the new revision keeps {2}.",
+                        "Attention : {0} différent ({1} / {2}) ; la nouvelle révision conserve {2}."), etichetta, a, b)
+                });
+
+        var decisioni = new List<DecisioneManuale>();
+        foreach (var r in piano.Righe.Where(r => r.Tipo == TipoRigaUnione.DaScegliere))
+        {
+            var d = new DecisioneManuale(r.Chiave.ToString("N"), Nome(ultima, r.Corrente!), Valori(r.Precedente!), Valori(r.Corrente!),
+                prima.Operatore, r.Precedente!.DataEsecuzione ?? prima.Data, ultima.Operatore, r.Corrente!.DataEsecuzione ?? ultima.Data);
+            decisioni.Add(d);
+        }
+        _decisioni = decisioni;
+        foreach (var d in decisioni)
+        {
+            var riga = piano.Righe.First(r => r.Chiave.ToString("N") == d.Campo);
+            corpo.Children.Add(RigaDecisione(d, "REV " + prima.Iterazione, "REV " + ultima.Iterazione, riga.PuoTenereEntrambe,
+                riga.Predefinita == SceltaOperazione.Precedente ? RecordFieldChoice.Mia : RecordFieldChoice.Loro));
+        }
+
+        var annulla = new Button { Content = T("Annulla", "Cancel", "Annuler"), Classes = { "Secondary" } };
+        AutomationProperties.SetAutomationId(annulla, "UnioneRev_Annulla_Button");
+        annulla.Click += (_, _) => Close(null);
+        _conferma.Content = T("Conferma e salva", "Confirm and save", "Confirmer et enregistrer");
+        _conferma.Classes.Add("Primary");
+        AutomationProperties.SetAutomationId(_conferma, "UnioneRev_Conferma_Button");
+        _conferma.Click += (_, _) =>
+        {
+            _scelteUnione = _scelte.Scelte.ToDictionary(x => Guid.ParseExact(x.Key, "N"), x => x.Value switch
+            {
+                RecordFieldChoice.Mia => SceltaOperazione.Precedente,
+                RecordFieldChoice.Loro => SceltaOperazione.Corrente,
+                _ => SceltaOperazione.Entrambe
+            });
+            Close(_scelteUnione);
+        };
+        var piede = new Grid { ColumnDefinitions = new ColumnDefinitions("*,Auto,Auto"), ColumnSpacing = 10, Margin = new Thickness(0, 10, 0, 0) };
+        _stato.VerticalAlignment = VerticalAlignment.Center; piede.Children.Add(_stato);
+        Grid.SetColumn(annulla, 1); piede.Children.Add(annulla);
+        Grid.SetColumn(_conferma, 2); piede.Children.Add(_conferma);
+
+        var radice = new DockPanel { Margin = new Thickness(20) };
+        DockPanel.SetDock(piede, Dock.Bottom);
+        radice.Children.Add(piede);
+        radice.Children.Add(new ScrollViewer { Content = corpo, HorizontalScrollBarVisibility = Avalonia.Controls.Primitives.ScrollBarVisibility.Disabled });
+        Content = radice;
+        Aggiorna();
+
+        static string Nome(Esecuzione e, Condizione c) =>
+            EvidenzaOperazione.EtichettaOperazione(c, e.Condizioni.IndexOf(c)) + (c.Componente.Count > 0 ? " · " + c.Componente : "");
+        static string Valori(Condizione c) => string.Join("\n", new[] { c.Esito.Label(), c.Nota, c.MotivazioneNonApplicabile, c.DescrizioneDeviazione, c.DescrizioneProblema }
+            .Concat(c.ValoriStrumenti.Where(kv => kv.Key.Contains("::") && !string.IsNullOrWhiteSpace(kv.Value))
+                .Select(kv => kv.Key[(kv.Key.IndexOf("::", StringComparison.Ordinal) + 2)..] + ": " + kv.Value))
+            .Where(x => !string.IsNullOrWhiteSpace(x)));
+    }
+
+    public static Task<IReadOnlyDictionary<Guid, SceltaOperazione>?> MostraAsync(Window owner, UnioneRevisioniRequest richiesta) =>
+        new TestMergeDecisionsWindow(richiesta).ShowDialog<IReadOnlyDictionary<Guid, SceltaOperazione>?>(owner);
+
+    private Control RigaDecisione(DecisioneManuale d, string? titoloMia = null, string? titoloAltra = null, bool entrambe = false,
+        RecordFieldChoice? predefinita = null)
     {
         var id = "TestMerge_Decisione_" + d.Campo;
         var gruppo = "dec_" + d.Campo;
@@ -126,8 +224,8 @@ public sealed class TestMergeDecisionsWindow : Window
             };
             return rb;
         }
-        var mia = Lato(T("Questa copia", "This copy", "Cette copie"), d.ValoreCopiaMia, d.AutoreCopiaMia, d.DataCopiaMia, RecordFieldChoice.Mia, "_Mia");
-        var altra = Lato(T("Altra copia", "Other copy", "Autre copie"), d.ValoreAltraCopia, d.AutoreAltraCopia, d.DataAltraCopia, RecordFieldChoice.Loro, "_Altra");
+        var mia = Lato(titoloMia ?? T("Questa copia", "This copy", "Cette copie"), d.ValoreCopiaMia, d.AutoreCopiaMia, d.DataCopiaMia, RecordFieldChoice.Mia, "_Mia");
+        var altra = Lato(titoloAltra ?? T("Altra copia", "Other copy", "Autre copie"), d.ValoreAltraCopia, d.AutoreAltraCopia, d.DataAltraCopia, RecordFieldChoice.Loro, "_Altra");
 
         var griglia = new Grid { ColumnDefinitions = new ColumnDefinitions("*,*"), ColumnSpacing = 12 };
         griglia.Children.Add(mia);
@@ -135,11 +233,29 @@ public sealed class TestMergeDecisionsWindow : Window
         var pannelloRiga = new StackPanel { Spacing = 6 };
         pannelloRiga.Children.Add(new TextBlock { Text = d.Etichetta, FontWeight = FontWeight.SemiBold });
         pannelloRiga.Children.Add(griglia);
+        if (entrambe)
+        {
+            var tutte = new RadioButton
+            {
+                GroupName = gruppo,
+                Content = T("Sono operazioni diverse: tienile entrambe", "They are different operations: keep both", "Ce sont des opérations différentes : garder les deux")
+            };
+            AutomationProperties.SetAutomationId(tutte, id + "_Entrambe");
+            tutte.IsCheckedChanged += (_, _) =>
+            {
+                if (tutte.IsChecked != true) return;
+                _scelte.Scelte[d.Campo] = RecordFieldChoice.Manuale;
+                Aggiorna();
+            };
+            pannelloRiga.Children.Add(tutte);
+        }
         var scheda = new Border { Child = pannelloRiga, Padding = new Thickness(12) };
         scheda.Classes.Add("Card");
 
         // Preselezione: il valore piu' recente (se le date sono note e diverse); altrimenti la scelta resta esplicita.
-        if (d.DataCopiaMia.HasValue && d.DataAltraCopia.HasValue && d.DataCopiaMia != d.DataAltraCopia)
+        if (predefinita.HasValue)
+            (predefinita == RecordFieldChoice.Mia ? mia : altra).IsChecked = true;
+        else if (d.DataCopiaMia.HasValue && d.DataAltraCopia.HasValue && d.DataCopiaMia != d.DataAltraCopia)
             (d.DataAltraCopia > d.DataCopiaMia ? altra : mia).IsChecked = true;
         else if (d.DataCopiaMia.HasValue != d.DataAltraCopia.HasValue)
             (d.DataAltraCopia.HasValue ? altra : mia).IsChecked = true;
@@ -148,7 +264,7 @@ public sealed class TestMergeDecisionsWindow : Window
 
     private void Aggiorna()
     {
-        var mancanti = _plan.DecisioniManuali.Count(d => !_scelte.Scelte.ContainsKey(d.Campo));
+        var mancanti = _decisioni.Count(d => !_scelte.Scelte.ContainsKey(d.Campo));
         _conferma.IsEnabled = mancanti == 0;
         _stato.Text = mancanti == 0
             ? T("Tutto deciso.", "All decided.", "Tout est décidé.")

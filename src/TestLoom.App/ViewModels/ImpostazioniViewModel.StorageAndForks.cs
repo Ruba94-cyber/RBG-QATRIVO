@@ -338,7 +338,9 @@ public partial class ImpostazioniViewModel
             NotificaForkProperties();
             _onCambiato();
             Messaggio = string.Format(LocalizationService.Instance.Traduci("ForkRisoltoFmt"), working.Id);
-            if (avvisoRiallineamento != null) MessaggioErrore = avvisoRiallineamento; // errori di riallineamento: visibili e gia' nel log
+            // Errori di riallineamento (gia' nel log) e revisioni concorrenti da unire: sempre visibili.
+            var avviso = string.Join(Environment.NewLine, new[] { avvisoRiallineamento, RevisioniConcorrenti.Avviso(working) }.Where(x => x != null));
+            if (avviso.Length > 0) MessaggioErrore = avviso;
         }
         catch (ConflittoRevisioneException)
         {
@@ -358,6 +360,7 @@ public partial class ImpostazioniViewModel
         OnPropertyChanged(nameof(HaForkJournal));
         OnPropertyChanged(nameof(NumeroForkJournal));
         OnPropertyChanged(nameof(PuoRisolvereFork));
+        NotificaRevisioniConcorrentiProperties();
     }
 
     private void NotificaRecoveryProperties()

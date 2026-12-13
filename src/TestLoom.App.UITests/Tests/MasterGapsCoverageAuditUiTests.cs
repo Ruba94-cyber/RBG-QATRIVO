@@ -43,7 +43,7 @@ public sealed class MasterGapsCoverageAuditUiTests : UiTestBase
 
         var extra = new Requisito
         {
-            Id = Req, Testo = "Requisito Extra con guasto", ApplicabileBanco = true, ModificatoDa = "UITests",
+            Id = Req, Testo = "Requisito Extra con guasto", ModificatoDa = "UITests",
             Guasto = new List<DtcRequisito> { new() { Codice = Guasto1, Componente = Componente1 }, new() { Codice = Guasto2, Componente = Componente1 }, new() { Codice = Guasto3, Componente = Componente2 } },
         };
         RequisitoApplicabilita.ImpostaTipo(extra, TipoRequisito.Extra);

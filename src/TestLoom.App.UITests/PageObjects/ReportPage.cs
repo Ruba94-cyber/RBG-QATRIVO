@@ -146,12 +146,23 @@ public sealed class ReportPage
         Wait.ForCondition(() => _app.IsWindowClosedByContent("OrdinaValori_Ok_Button"), "chiusura dialogo ordine valori");
     }
 
-    /// <summary>Colonne indicate, ordinate per posizione orizzontale delle loro intestazioni di totale.</summary>
+    /// <summary>Colonne indicate, ordinate per posizione orizzontale. Dalla 7.7.0 il riassunto % per colonna e' spento di
+    /// default, quindi la posizione si ricava dalla prima cella della colonna (ReportMatrice_Cella_*_{colonna}_Text).</summary>
     public IReadOnlyList<string> OrdineColonne(params string[] colonne) => colonne
-        .Select(c => (Colonna: c, Elemento: ElementFinders.WaitById(_root, $"ReportMatrice_TotaleColonna_{Sanitizza(c)}")))
-        .OrderBy(x => x.Elemento.BoundingRectangle.Left)
+        .Select(c => (Colonna: c, Left: PrimaCellaDiColonna(c).BoundingRectangle.Left))
+        .OrderBy(x => x.Left)
         .Select(x => x.Colonna)
         .ToList();
+
+    private FlaUI.Core.AutomationElements.AutomationElement PrimaCellaDiColonna(string colonna)
+    {
+        var suffisso = $"_{Sanitizza(colonna)}_Text";
+        return Wait.ForElement(() => _root.FindAllDescendants()
+                .FirstOrDefault(e => e.Properties.AutomationId.ValueOrDefault is { } id
+                    && id.StartsWith("ReportMatrice_Cella_", StringComparison.Ordinal)
+                    && id.EndsWith(suffisso, StringComparison.Ordinal)),
+            $"cella della colonna '{colonna}'");
+    }
 
     /// <summary>Rimuove la marcatura N.A. dalla cella: click destro, voce di menu "Rimuovi N.A." (nessun
     /// dialogo, l'azione è immediata).</summary>

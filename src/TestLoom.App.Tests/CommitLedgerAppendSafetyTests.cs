@@ -43,18 +43,24 @@ public sealed class CommitLedgerAppendSafetyTests : IDisposable
     }
 
     [Fact]
-    public void Publish_RigaIntermediaNonValida_NonRiparaENonModificaIlLedger()
+    public void Publish_RigaIntermediaNonValida_NonRiparaNonRiscriveEIsolaIlFile()
     {
         var paths = new DataPaths(_root);
         paths.EnsureStructure();
         Directory.CreateDirectory(DeviceDir);
-        // Corruzione a metà file (non all'ultima riga): non è una coda da riparare e l'append resterebbe ambiguo.
+        // Corruzione a metà file (non all'ultima riga): non è una coda da riparare e l'append sul file resterebbe ambiguo.
         File.WriteAllText(Current, Riga(NuovaRicevuta()) + "\n{\"Id\":\"intermedia-corrotta\n" + Riga(NuovaRicevuta()) + "\n");
         var originali = File.ReadAllBytes(Current);
 
-        Assert.Throws<InvalidDataException>(() => WorkflowCommitLedgerService.Publish(paths, NuovaRicevuta()));
-        Assert.Equal(originali, File.ReadAllBytes(Current));
+        // D6: la pubblicazione non resta bloccata. Il file irregolare viene preservato byte per byte (isolato in un segmento, mai riscritto
+        // né cancellato) e la ricevuta nuova va in un current.ndjson nuovo.
+        var nuova = NuovaRicevuta();
+        WorkflowCommitLedgerService.Publish(paths, nuova);
+
+        Assert.Single(Directory.GetFiles(DeviceDir, "segment-*.ndjson").Where(f => File.ReadAllBytes(f).SequenceEqual(originali)));
         Assert.Empty(Directory.GetFiles(DeviceDir, "current.ndjson.torn-*"));
+        Assert.Single(File.ReadAllLines(Current).Where(r => !string.IsNullOrWhiteSpace(r)));
+        Assert.True(WorkflowCommitLedgerService.TryGetReceipt(paths, Device, nuova.Id, out _, out _));
     }
 
     [Fact]

@@ -549,8 +549,9 @@ public partial class AuditView : UserControl
         }
 
         panel.Children.Add(new TextBlock { Text = T("AuditPropagaVeicoliLabel"), Classes = { "Muted" }, FontSize = 11, Margin = new Thickness(0, 6, 0, 0) });
-        var veicoliPanel = new StackPanel { Spacing = 2 };
-        panel.Children.Add(veicoliPanel);
+        // La ricerca riguarda solo i veicoli (nota e Conferma restano in vista) e segue l'elenco ricostruito.
+        var veicoliHost = new ContentControl();
+        panel.Children.Add(veicoliHost);
 
         var selezionaTutti = new Button { Content = T("AuditSelezionaTutti"), Classes = { "Link" }, Padding = new Thickness(0), FontSize = 11 };
         var selezionaNessuno = new Button { Content = T("AuditSelezionaNessuno"), Classes = { "Link" }, Padding = new Thickness(0), FontSize = 11, Margin = new Thickness(12, 0, 0, 0) };
@@ -583,7 +584,8 @@ public partial class AuditView : UserControl
         var checkboxCorrenti = new List<CheckBox>();
         void RicostruisciCheckboxVeicoli()
         {
-            veicoliPanel.Children.Clear();
+            var veicoliPanel = new StackPanel { Spacing = 2 };
+            veicoliHost.Content = null;
             checkboxCorrenti.Clear();
             var sorgenteScelta = scelteSorgente.FirstOrDefault(r => r.IsChecked == true)?.Tag as CandidatoPropagazioneRequisito;
             if (sorgenteScelta == null) return;
@@ -596,6 +598,7 @@ public partial class AuditView : UserControl
                 checkboxCorrenti.Add(check);
                 veicoliPanel.Children.Add(check);
             }
+            veicoliHost.Content = Controls.ElencoSpunte.ConRicerca(veicoliPanel);
         }
         foreach (var radio in scelteSorgente) radio.IsCheckedChanged += (_, _) => RicostruisciCheckboxVeicoli();
         RicostruisciCheckboxVeicoli();

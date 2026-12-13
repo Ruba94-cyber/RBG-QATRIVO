@@ -769,7 +769,7 @@ public sealed class SharedTestJournalService
 
     private void WriteCheckpointAtomic(string path, JournalCheckpoint checkpoint)
     {
-        Directory.CreateDirectory(Path.GetDirectoryName(path)!);
+        WorkspaceRootGuard.CreateDirectoryUnderRoot(Path.GetDirectoryName(path)!);
         var temp = path + "." + Guid.NewGuid().ToString("N") + ".tmp";
         using (var file = new FileStream(temp, FileMode.CreateNew, FileAccess.Write, FileShare.None))
         using (var gzip = new GZipStream(file, CompressionLevel.SmallestSize))

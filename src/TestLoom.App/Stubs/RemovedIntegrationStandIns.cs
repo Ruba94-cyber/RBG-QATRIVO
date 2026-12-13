@@ -13,9 +13,20 @@ public sealed record LetturaUdt(ModoLetturaUdt Modo, string? ChiaveReale = null)
     public static readonly LetturaUdt Invariata = new(ModoLetturaUdt.PerChiave);
 }
 
+/// <summary>Role of a tool field in the removed integration (stand-in: no role is ever found in this edition).</summary>
+public sealed record RuoloCampoUdt(string Canonico);
+
 public static class RisolutoreCampiUdt
 {
     public const string NomeStrumento = "UnitLogger";
+
+    public static readonly RuoloCampoUdt WorkingUnit = new("WorkingUnit");
+    public static readonly RuoloCampoUdt VersioneWorkingUnit = new("VersioneWorkingUnit");
+    public static readonly RuoloCampoUdt WorkingUnitRev = new("WorkingUnitRev");
+
+    public static DefinizioneCampoStrumento? Trova(IEnumerable<DefinizioneCampoStrumento>? campi, RuoloCampoUdt ruolo) => null;
+
+    public static RuoloCampoUdt? RuoloDelNome(string nome) => null;
 
     public static LetturaUdt LetturaColonna(string chiaveColonna, IEnumerable<DefinizioneCampoStrumento>? campi) => LetturaUdt.Invariata;
 }
@@ -27,6 +38,19 @@ public static class RevisioneUdtService
     public const string ChiaveCampoVersione = "UnitLogger::Versione Pacchetto";
 
     public static string ValoreCombinato(IReadOnlyDictionary<string, string> valori) => "";
+
+    // Legacy single-field compatibility of the removed integration: nothing to convert in this edition.
+    public static T CompatibilitaWorkingUnitLegacy<T>(StrumentoDiagnostico strumento, T valori, object? ambito, bool applica) => valori;
+
+    public static (string? Nome, string? Versione) NomeERevisione(IReadOnlyDictionary<string, string> valori) => (null, null);
+
+    public static ScritturaCampoUdt? ScritturaRimozioneLegacy(object? destinazione) => null;
+
+    public static void RimuoviChiaveLegacy(Dictionary<string, string> valori) { }
+
+    public static bool EChiaveCampoSeparato(string chiave) => false;
+
+    public static bool EChiaveCampoUnico(string chiave) => false;
 
     public static string VersioneDelValoreCombinato(string valore) => "";
 
@@ -88,4 +112,19 @@ public static class UdtLogImportService
         }
         return null;
     }
+}
+
+/// <summary>Outcome of a catalogue migration of the removed integration (stand-in: nothing to migrate).</summary>
+public sealed record RisultatoMigrazioneRimossa(string Esito, bool MarcatorePendente);
+
+public static class UdtWorkingUnitMigrationService
+{
+    public const string IdCampiWuSeparatiV1 = "removed-integration-fields-v1";
+    public const string IdRiferimentiCampiWuV1 = "removed-integration-references-v1";
+
+    public static RisultatoMigrazioneRimossa Esegui(object paths, object strumenti, object locks, string operatore) => new("NonApplicabile", false);
+
+    public static RisultatoMigrazioneRimossa EseguiRiferimenti(object paths, object strumenti, object template, object operatori, object locks, string operatore) => new("NonApplicabile", false);
+
+    public static bool RiprovaMarcatore(object paths, string id) => true;
 }

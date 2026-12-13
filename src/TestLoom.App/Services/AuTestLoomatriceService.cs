@@ -119,7 +119,7 @@ public static class AuditMatriceService
 
             Esecuzione? ultima = null;
             PunteggioConformita? pVal = null;
-            foreach (var e in tc.Esecuzioni)
+            foreach (var e in tc.RevisioniNeiReport())
             {
                 foreach (var pr in e.PunteggiRequisiti)
                 {
@@ -163,7 +163,7 @@ public static class AuditMatriceService
 
             Esecuzione? ultima = null;
             PunteggioConformita? pVal = null;
-            foreach (var e in tc.Esecuzioni)
+            foreach (var e in tc.RevisioniNeiReport())
             {
                 foreach (var pr in e.PunteggiRequisiti)
                 {
@@ -195,7 +195,7 @@ public static class AuditMatriceService
         {
             Esecuzione? ultima = null;
             PunteggioConformita? pVal = null;
-            foreach (var e in tc.Esecuzioni)
+            foreach (var e in tc.RevisioniNeiReport())
             {
                 foreach (var pr in e.PunteggiRequisiti)
                 {
@@ -500,7 +500,7 @@ public static class AuditMatriceService
 
                         Esecuzione? ultima = null;
                         PunteggioConformita? pVal = null;
-                        foreach (var e in tc.Esecuzioni)
+                        foreach (var e in tc.RevisioniNeiReport())
                         {
                             foreach (var pr in e.PunteggiRequisiti)
                             {

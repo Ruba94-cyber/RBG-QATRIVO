@@ -1,4 +1,4 @@
-<UserControl xmlns="https://github.com/avaloniaui" xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+<UserControl xmlns="https://github.com/avaloniaui" xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml" xmlns:controls="using:TestLoom.App.Views.Controls"
              xmlns:services="using:TestLoom.App.Services"
              xmlns:vm="using:TestLoom.App.ViewModels" xmlns:models="using:TestLoom.App.Models" xmlns:local="using:TestLoom.App"
              xmlns:conv="using:Avalonia.Data.Converters"
@@ -59,7 +59,7 @@
           <TextBlock Text="{Binding Source={x:Static services:LocalizationService.Instance}, Path=Lingua, Converter={x:Static services:TraduciConverter.Instance}, ConverterParameter=CrEdMotivazioneDuplicatoLabel}" Classes="Muted"/>
           <TextBox x:Name="MotivazioneDuplicatoTextBox" AutomationProperties.AutomationId="Cr_MotivazioneDuplicato_TextBox" Text="{Binding MotivazioneDuplicato}" AcceptsReturn="True" MinHeight="58" TextWrapping="Wrap" PlaceholderText="{Binding Source={x:Static services:LocalizationService.Instance}, Path=Lingua, Converter={x:Static services:TraduciConverter.Instance}, ConverterParameter=CrEdMotivazioneDuplicatoPlaceholder}"/>
         </StackPanel>
-        <ItemsControl ItemsSource="{Binding CampiCr}"><ItemsControl.ItemTemplate><DataTemplate x:DataType="vm:CampoCrRiga"><StackPanel Spacing="3"><TextBlock Text="{Binding Nome}" FontWeight="SemiBold"/><TextBox Text="{Binding Valore}" IsVisible="{Binding ETesto}"/><ComboBox ItemsSource="{Binding Opzioni}" SelectedItem="{Binding Valore}" IsVisible="{Binding ELista}"/><CheckBox Content="{Binding Source={x:Static services:LocalizationService.Instance}, Path=Lingua, Converter={x:Static services:TraduciConverter.Instance}, ConverterParameter=SelezionatoCheck}" IsChecked="{Binding ValoreCheckbox}" IsVisible="{Binding ECheckbox}"/></StackPanel></DataTemplate></ItemsControl.ItemTemplate></ItemsControl>
+        <ItemsControl ItemsSource="{Binding CampiCr}"><ItemsControl.ItemTemplate><DataTemplate x:DataType="vm:CampoCrRiga"><StackPanel Spacing="3"><TextBlock Text="{Binding Nome}" FontWeight="SemiBold"/><TextBox Text="{Binding Valore}" IsVisible="{Binding ETesto}"/><ComboBox controls:ElencoConRicerca.Attivo="True" ItemsSource="{Binding Opzioni}" SelectedItem="{Binding Valore}" IsVisible="{Binding ELista}"/><CheckBox Content="{Binding Source={x:Static services:LocalizationService.Instance}, Path=Lingua, Converter={x:Static services:TraduciConverter.Instance}, ConverterParameter=SelezionatoCheck}" IsChecked="{Binding ValoreCheckbox}" IsVisible="{Binding ECheckbox}"/></StackPanel></DataTemplate></ItemsControl.ItemTemplate></ItemsControl>
       </StackPanel></Border>
       <Border x:Name="AmbitoImpattato" Classes="Card" IsEnabled="{Binding PuoModificare}"><StackPanel Spacing="10"><TextBlock Text="{Binding Source={x:Static services:LocalizationService.Instance}, Path=Lingua, Converter={x:Static services:TraduciConverter.Instance}, ConverterParameter=CrEdSezAmbito}" Classes="SectionTitle"/>
         <!-- Veicolo/componente/Strumento sono campi multi-valore (feedback utente 2026-08-21: "dovrebbe esserci la
@@ -106,7 +106,7 @@
         <!-- Descrizione breve visibile in lista (punto 2, feedback utente 2026-08-21), non solo l'Id; soglia
              combobox/pulsante con ricerca (punto 1) applicata anche qui invece che solo a Veicolo/componente/Strumento. -->
         <Grid ColumnDefinitions="2*,Auto" IsVisible="{Binding TestDisponibili, Converter={x:Static local:ListaEntroSogliaConverter.Instance}}">
-          <ComboBox ItemsSource="{Binding TestDisponibili}" SelectedItem="{Binding TestDaCollegare}" AutomationProperties.AutomationId="Cr_CollegaTest_Combo" PlaceholderText="{Binding Source={x:Static services:LocalizationService.Instance}, Path=Lingua, Converter={x:Static services:TraduciConverter.Instance}, ConverterParameter=CrEdCollegaTestEsistentePlaceholder}">
+          <ComboBox controls:ElencoConRicerca.Attivo="True" ItemsSource="{Binding TestDisponibili}" SelectedItem="{Binding TestDaCollegare}" AutomationProperties.AutomationId="Cr_CollegaTest_Combo" PlaceholderText="{Binding Source={x:Static services:LocalizationService.Instance}, Path=Lingua, Converter={x:Static services:TraduciConverter.Instance}, ConverterParameter=CrEdCollegaTestEsistentePlaceholder}">
             <ComboBox.ItemTemplate>
               <DataTemplate x:DataType="models:TestCase">
                 <StackPanel Spacing="1" Margin="0,2">

@@ -14,6 +14,38 @@ public static class SyncHandshake
     private static int _tick;
 
     public static HandshakeReport? UltimoReport { get; private set; }
+
+    private static long _ultimoReportTicks;
+
+    /// <summary>Quando è stato calcolato <see cref="UltimoReport"/> (UTC), o null se mai.</summary>
+    internal static DateTime? UltimoReportUtc => Interlocked.Read(ref _ultimoReportTicks) is var t and > 0 ? new DateTime(t, DateTimeKind.Utc) : null;
+
+    /// <summary>
+    /// Prova di vista locale fresca: l'ultimo handshake è recente (entro <paramref name="maxEta"/>) ed è CONFERMATO da tutte le postazioni attive,
+    /// cioè almeno un altro PC ha visto il nostro ultimo impulso dopo il nostro invio. Senza postazioni attive non prova nulla.
+    /// </summary>
+    internal static bool ProvaRecente(TimeSpan maxEta, Func<DateTime>? oraUtc = null)
+    {
+        var report = UltimoReport;
+        var quando = UltimoReportUtc;
+        if (report == null || quando == null || report.Stato != StatoHandshake.Confermata || report.MiaSequenza <= 0) return false;
+        return (oraUtc?.Invoke() ?? DateTime.UtcNow) - quando.Value <= maxEta;
+    }
+
+    private static long _ultimoImpulsoLocaleTicks;
+
+    /// <summary>Quando questo PC ha scritto con successo il proprio ultimo impulso (UTC), o null se mai: prova che la sincronizzazione locale e' attiva e scrivibile.</summary>
+    internal static DateTime? UltimoImpulsoLocaleRiuscitoUtc =>
+        Interlocked.Read(ref _ultimoImpulsoLocaleTicks) is var t and > 0 ? new DateTime(t, DateTimeKind.Utc) : null;
+
+    internal static void ImpostaImpulsoLocalePerTest(DateTime? quando) =>
+        Interlocked.Exchange(ref _ultimoImpulsoLocaleTicks, quando?.Ticks ?? 0);
+
+    internal static void ImpostaReportPerTest(HandshakeReport? report, DateTime? quando)
+    {
+        UltimoReport = report;
+        Interlocked.Exchange(ref _ultimoReportTicks, quando?.Ticks ?? 0);
+    }
     public static event Action? ReportAggiornato;
 
     public static void Avvia(string radice, string etichettaPostazione, Func<bool> puoScrivere)
@@ -52,10 +84,15 @@ public static class SyncHandshake
             if (servizio == null) return;
             if (scrive)
             {
-                if (tick % 8 == 0) servizio.Impulso();      // ogni ~2 minuti (e subito all'avvio)
+                if (tick % 8 == 0)      // ogni ~2 minuti (e subito all'avvio)
+                {
+                    servizio.Impulso();
+                    Interlocked.Exchange(ref _ultimoImpulsoLocaleTicks, DateTime.UtcNow.Ticks);
+                }
                 else servizio.RispondiSeNecessario();
             }
             UltimoReport = servizio.Valuta();
+            Interlocked.Exchange(ref _ultimoReportTicks, DateTime.UtcNow.Ticks);
             ReportAggiornato?.Invoke();
         }
         catch (Exception ex) { CrashLogService.Registra("Handshake sincronizzazione: ciclo", ex); }
@@ -75,6 +112,7 @@ public static class SyncHandshake
             var report = await Task.Run(() => servizio.ImpulsoEAttendiAsync(timeout, TimeSpan.FromSeconds(2), ct: ct), CancellationToken.None)
                 .ConfigureAwait(false);
             UltimoReport = report;
+            Interlocked.Exchange(ref _ultimoReportTicks, DateTime.UtcNow.Ticks);
             return report;
         }
         catch (OperationCanceledException) { return servizio.Valuta(); }

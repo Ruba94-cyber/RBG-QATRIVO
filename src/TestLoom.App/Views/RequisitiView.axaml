@@ -5,6 +5,7 @@
              xmlns:local="using:TestLoom.App"
              xmlns:models="using:TestLoom.App.Models"
              xmlns:conv="using:Avalonia.Data.Converters"
+             xmlns:controls="using:TestLoom.App.Views.Controls"
              x:Class="TestLoom.App.Views.RequisitiView"
              x:DataType="vm:RequisitiViewModel"
              x:Name="Root">
@@ -86,8 +87,32 @@
                         </TextBox.KeyBindings>
                     </TextBox>
                     <Button Grid.Column="1" Content="{Binding Source={x:Static services:LocalizationService.Instance}, Path=Lingua, Converter={x:Static services:TraduciConverter.Instance}, ConverterParameter=RimuoviFiltriBtn}" Classes="Link"
-                            Margin="8,0,0,0" Command="{Binding ReimpostaFiltriCommand}" IsVisible="{Binding HaFiltriAttivi}" />
+                            Margin="8,0,0,0" Command="{Binding ReimpostaFiltriCommand}" IsVisible="{Binding HaFiltriAttivi}" AutomationProperties.AutomationId="Requis_RimuoviFiltri_Button" />
                 </Grid>
+                <!-- 7.5.0: filtri Veicolo / componente (RequisitoApplicabilita.RiferisceVeicolo/RiferisceEcu). Solo nella scheda Extra: un
+                     requisito Standard non riferisce mai un veicolo o un componente, il filtro lascerebbe sempre l'elenco vuoto. -->
+                <WrapPanel Margin="0,8,0,0" IsVisible="{Binding ESchedaD4d}">
+                    <TextBlock Text="{Binding Source={x:Static services:LocalizationService.Instance}, Path=Lingua, Converter={x:Static services:TraduciConverter.Instance}, ConverterParameter=ReqFiltroVeicoloLabel}" VerticalAlignment="Center" Margin="0,0,8,0" />
+                    <ComboBox MinWidth="180" ItemsSource="{Binding OpzioniFiltroVeicolo}" SelectedItem="{Binding FiltroVeicoloOpzione}" Margin="0,0,16,0"
+                              AutomationProperties.AutomationId="Requis_FiltroVeicolo_ComboBox"
+                              AutomationProperties.Name="{Binding Source={x:Static services:LocalizationService.Instance}, Path=Lingua, Converter={x:Static services:TraduciConverter.Instance}, ConverterParameter=ReqFiltroVeicoloLabel}"
+                              IsVisible="{Binding OpzioniFiltroVeicolo, Converter={x:Static local:ListaEntroSogliaConverter.Instance}}" />
+                    <controls:ListaPickerButton MinWidth="180" ItemsSource="{Binding OpzioniFiltroVeicolo}" SelectedItem="{Binding FiltroVeicoloOpzione}" Margin="0,0,16,0"
+                              Titolo="{Binding Source={x:Static services:LocalizationService.Instance}, Path=Lingua, Converter={x:Static services:TraduciConverter.Instance}, ConverterParameter=ScegliVeicoloTitolo}" Placeholder="{Binding Source={x:Static services:LocalizationService.Instance}, Path=Lingua, Converter={x:Static services:TraduciConverter.Instance}, ConverterParameter=SelezionaElenco}"
+                              AutomationProperties.AutomationId="Requis_FiltroVeicolo_Scegli"
+                              AutomationProperties.Name="{Binding Source={x:Static services:LocalizationService.Instance}, Path=Lingua, Converter={x:Static services:TraduciConverter.Instance}, ConverterParameter=ReqFiltroVeicoloLabel}"
+                              IsVisible="{Binding OpzioniFiltroVeicolo, Converter={x:Static local:ListaOltreSogliaConverter.Instance}}" />
+                    <TextBlock Text="{Binding Source={x:Static services:LocalizationService.Instance}, Path=Lingua, Converter={x:Static services:TraduciConverter.Instance}, ConverterParameter=ReqFiltroEcuLabel}" VerticalAlignment="Center" Margin="0,0,8,0" />
+                    <ComboBox MinWidth="180" ItemsSource="{Binding OpzioniFiltroEcu}" SelectedItem="{Binding FiltroEcuOpzione}"
+                              AutomationProperties.AutomationId="Requis_FiltroEcu_ComboBox"
+                              AutomationProperties.Name="{Binding Source={x:Static services:LocalizationService.Instance}, Path=Lingua, Converter={x:Static services:TraduciConverter.Instance}, ConverterParameter=ReqFiltroEcuLabel}"
+                              IsVisible="{Binding OpzioniFiltroEcu, Converter={x:Static local:ListaEntroSogliaConverter.Instance}}" />
+                    <controls:ListaPickerButton MinWidth="180" ItemsSource="{Binding OpzioniFiltroEcu}" SelectedItem="{Binding FiltroEcuOpzione}"
+                              Titolo="{Binding Source={x:Static services:LocalizationService.Instance}, Path=Lingua, Converter={x:Static services:TraduciConverter.Instance}, ConverterParameter=ScegliEcuTitolo}" Placeholder="{Binding Source={x:Static services:LocalizationService.Instance}, Path=Lingua, Converter={x:Static services:TraduciConverter.Instance}, ConverterParameter=SelezionaElenco}"
+                              AutomationProperties.AutomationId="Requis_FiltroEcu_Scegli"
+                              AutomationProperties.Name="{Binding Source={x:Static services:LocalizationService.Instance}, Path=Lingua, Converter={x:Static services:TraduciConverter.Instance}, ConverterParameter=ReqFiltroEcuLabel}"
+                              IsVisible="{Binding OpzioniFiltroEcu, Converter={x:Static local:ListaOltreSogliaConverter.Instance}}" />
+                </WrapPanel>
 
 
                 <!-- RowHeight fisso (feedback utente: "l'elenco va letteralmente scattando mentre scorro"): senza
@@ -101,8 +126,10 @@
                     <StackPanel Spacing="6" Margin="0,4,0,0">
                         <!-- Nuova voce: Sottoveicolo (tra i DICHIARATI dal requisito) e componente (anagrafica) da menu a tendina, codice digitato. -->
                         <Grid ColumnDefinitions="*,*,Auto" ColumnSpacing="8" IsVisible="{Binding DtcModificabile}">
-                            <ComboBox Grid.Column="0" Classes="Field" HorizontalAlignment="Stretch" ItemsSource="{Binding VeicoliScegliibili}" SelectedItem="{Binding NuovoDtcVeicoloScelto}" PlaceholderText="{Binding Source={x:Static services:LocalizationService.Instance}, Path=Lingua, Converter={x:Static services:TraduciConverter.Instance}, ConverterParameter=DtcVeicoloPlaceholder}" AutomationProperties.AutomationId="Requis_Guasto_Veicolo_Combo" />
-                            <ComboBox Grid.Column="1" Classes="Field" HorizontalAlignment="Stretch" ItemsSource="{Binding EcuDisponibili}" SelectedItem="{Binding NuovoDtcEcu}" PlaceholderText="{Binding Source={x:Static services:LocalizationService.Instance}, Path=Lingua, Converter={x:Static services:TraduciConverter.Instance}, ConverterParameter=DtcEcuPlaceholder}" AutomationProperties.AutomationId="Requis_Guasto_Componente_Combo" />
+                            <ComboBox Grid.Column="0" Classes="Field" HorizontalAlignment="Stretch" ItemsSource="{Binding VeicoliScegliibili}" SelectedItem="{Binding NuovoDtcVeicoloScelto}" PlaceholderText="{Binding Source={x:Static services:LocalizationService.Instance}, Path=Lingua, Converter={x:Static services:TraduciConverter.Instance}, ConverterParameter=DtcVeicoloPlaceholder}" AutomationProperties.AutomationId="Requis_Guasto_Veicolo_Combo" IsVisible="{Binding VeicoliScegliibili, Converter={x:Static local:ListaEntroSogliaConverter.Instance}}" />
+                            <controls:ListaPickerButton Grid.Column="0" ItemsSource="{Binding VeicoliScegliibili}" SelectedItem="{Binding NuovoDtcVeicoloScelto}" Titolo="{Binding Source={x:Static services:LocalizationService.Instance}, Path=Lingua, Converter={x:Static services:TraduciConverter.Instance}, ConverterParameter=ScegliVeicoloTitolo}" Placeholder="{Binding Source={x:Static services:LocalizationService.Instance}, Path=Lingua, Converter={x:Static services:TraduciConverter.Instance}, ConverterParameter=DtcVeicoloPlaceholder}" AutomationProperties.AutomationId="Requis_Guasto_Veicolo_Scegli" IsVisible="{Binding VeicoliScegliibili, Converter={x:Static local:ListaOltreSogliaConverter.Instance}}" />
+                            <ComboBox Grid.Column="1" Classes="Field" HorizontalAlignment="Stretch" ItemsSource="{Binding EcuDisponibili}" SelectedItem="{Binding NuovoDtcEcu}" PlaceholderText="{Binding Source={x:Static services:LocalizationService.Instance}, Path=Lingua, Converter={x:Static services:TraduciConverter.Instance}, ConverterParameter=DtcEcuPlaceholder}" AutomationProperties.AutomationId="Requis_Guasto_Componente_Combo" IsVisible="{Binding EcuDisponibili, Converter={x:Static local:ListaEntroSogliaConverter.Instance}}" />
+                            <controls:ListaPickerButton Grid.Column="1" ItemsSource="{Binding EcuDisponibili}" SelectedItem="{Binding NuovoDtcEcu}" Titolo="{Binding Source={x:Static services:LocalizationService.Instance}, Path=Lingua, Converter={x:Static services:TraduciConverter.Instance}, ConverterParameter=ScegliEcuTitolo}" Placeholder="{Binding Source={x:Static services:LocalizationService.Instance}, Path=Lingua, Converter={x:Static services:TraduciConverter.Instance}, ConverterParameter=DtcEcuPlaceholder}" AutomationProperties.AutomationId="Requis_Guasto_Componente_Scegli" IsVisible="{Binding EcuDisponibili, Converter={x:Static local:ListaOltreSogliaConverter.Instance}}" />
                             <Button Grid.Column="2" Classes="Secondary" Content="{Binding Source={x:Static services:LocalizationService.Instance}, Path=Lingua, Converter={x:Static services:TraduciConverter.Instance}, ConverterParameter=DtcImportaBtn}" Click="OnImportaDtc" AutomationProperties.AutomationId="Requis_Guasto_Importa_Button" />
                         </Grid>
                         <!-- Nodo scelto (Veicolo + componente): i guasti si incollano in blocco nell'area di testo (uno per riga o separati da , ; spazio). -->
@@ -247,7 +274,7 @@
                 <DataGridTemplateColumn Header="Ticketing" Width="Auto" MinWidth="96">
                     <DataGridTemplateColumn.CellTemplate>
                         <DataTemplate x:DataType="models:Requisito">
-                            <Button HorizontalAlignment="Left" HorizontalContentAlignment="Left" Padding="6,2" Foreground="White" MaxWidth="140"
+                            <Button HorizontalAlignment="Left" HorizontalContentAlignment="Left" Padding="6,2" Foreground="White" MaxWidth="240"
                                     Tag="{Binding}" Click="OnPolarionRequisito" AutomationProperties.AutomationId="Requis_Ticketing_Button">
                                 <Button.Background><MultiBinding Converter="{x:Static local:RequisitoPolarionBadgeConverter.Instance}" ConverterParameter="pennello"><Binding Path="." /><Binding Path="#Root.((vm:RequisitiViewModel)DataContext).PolarionPaths" /><Binding Path="#Root.((vm:RequisitiViewModel)DataContext).PolarionVersione" /><Binding Path="#Root.((vm:RequisitiViewModel)DataContext).InModifica" /></MultiBinding></Button.Background>
                                 <Button.Content><MultiBinding Converter="{x:Static local:RequisitoPolarionBadgeConverter.Instance}" ConverterParameter="testo"><Binding Path="." /><Binding Path="#Root.((vm:RequisitiViewModel)DataContext).PolarionPaths" /><Binding Path="#Root.((vm:RequisitiViewModel)DataContext).PolarionVersione" /><Binding Path="#Root.((vm:RequisitiViewModel)DataContext).InModifica" /></MultiBinding></Button.Content>
@@ -256,8 +283,6 @@
                         </DataTemplate>
                     </DataGridTemplateColumn.CellTemplate>
                 </DataGridTemplateColumn>
-                <DataGridCheckBoxColumn Header="{Binding Source={x:Static services:LocalizationService.Instance}, Path=Lingua, Converter={x:Static services:TraduciConverter.Instance}, ConverterParameter=ColBanco}" Binding="{Binding ApplicabileBanco}" Width="64" />
-                <DataGridCheckBoxColumn Header="{Binding Source={x:Static services:LocalizationService.Instance}, Path=Lingua, Converter={x:Static services:TraduciConverter.Instance}, ConverterParameter=ColVeicolo}" Binding="{Binding ApplicabileVeicolo}" Width="80" />
                 <DataGridTextColumn Header="{Binding Source={x:Static services:LocalizationService.Instance}, Path=Lingua, Converter={x:Static services:TraduciConverter.Instance}, ConverterParameter=ColUltimaModifica}" Binding="{Binding UltimaModifica, Mode=OneWay, StringFormat={}{0:dd/MM/yy HH:mm}}" Width="150" IsReadOnly="True" />
                 <DataGridTextColumn Header="{Binding Source={x:Static services:LocalizationService.Instance}, Path=Lingua, Converter={x:Static services:TraduciConverter.Instance}, ConverterParameter=ColDa}" Binding="{Binding ModificatoDa}" Width="100" IsReadOnly="True" />
                 <DataGridTemplateColumn Width="90">

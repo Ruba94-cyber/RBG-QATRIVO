@@ -188,8 +188,32 @@ public static class ElementActions
     public static void SelectByText(this ComboBox comboBox, string text)
     {
         comboBox.Expand();
-        Infrastructure.Wait.ForCondition(() => comboBox.Items.Any(i => i.Text == text),
-            $"voce ComboBox '{text}' disponibile", TimeSpan.FromSeconds(10));
+        // Oltre la soglia l'applicazione non mostra la tendina ma la finestra "Seleziona dall'elenco...": ci si sceglie la voce.
+        AutomationElement? dialogLista = null;
+        Infrastructure.Wait.ForCondition(() =>
+        {
+            if (comboBox.Items.Any(i => i.Text == text)) return true;
+            dialogLista = comboBox.Automation.GetDesktop().FindFirstDescendant(cf => cf.ByAutomationId("SelectDialog_Items_ListBox"));
+            return dialogLista != null;
+        }, $"voce ComboBox '{text}' disponibile", TimeSpan.FromSeconds(10));
+        if (dialogLista != null)
+        {
+            var finestra = dialogLista.Parent;
+            while (finestra != null && finestra.ControlType != ControlType.Window) finestra = finestra.Parent;
+            var radice = finestra ?? dialogLista;
+            var filtro = radice.FindFirstDescendant(cf => cf.ByAutomationId("SelectDialog_Filter_TextBox"))?.AsTextBox();
+            if (filtro != null) filtro.Text = text;
+            AutomationElement? voce = null;
+            Infrastructure.Wait.ForCondition(() =>
+            {
+                voce = dialogLista!.FindFirstDescendant(cf => cf.ByName(text));
+                return voce != null;
+            }, $"voce '{text}' nella finestra di scelta", TimeSpan.FromSeconds(10));
+            var selezione = voce!.Patterns.SelectionItem.PatternOrDefault;
+            if (selezione != null) selezione.Select(); else voce.Click();
+            radice.FindFirstDescendant(cf => cf.ByAutomationId("SelectDialog_Confirm_Button"))!.Patterns.Invoke.Pattern.Invoke();
+            return;
+        }
         var item = comboBox.Items.First(i => i.Text == text);
         item.Select();
         comboBox.Collapse();

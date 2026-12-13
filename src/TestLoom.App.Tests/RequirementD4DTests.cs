@@ -28,13 +28,13 @@ public class RequirementD4DTests
     [Fact]
     public void Extra_SenzaSottoveicoli_ApplicaATutti_EUnaSolaUnitaDiCopertura()
     {
-        var requisito = new Requisito { Id = "Extra-LIBERO", ApplicabileVeicolo = true };
+        var requisito = new Requisito { Id = "Extra-LIBERO" };
         RequisitoApplicabilita.ImpostaTipo(requisito, TipoRequisito.Extra);
         Assert.True(RequisitoApplicabilita.SiApplicaAlSottoveicolo(requisito, "Qualsiasi"));
         Assert.True(RequisitoApplicabilita.SiApplicaAlTest(requisito, Test("T-1", "Z", requisito.Id, Esito.Conforme)));
 
         var bucket = CoverageService.PerRequisito(new[] { requisito },
-            new[] { Test("T-1", "Z", requisito.Id, Esito.Conforme) }, false, false);
+            new[] { Test("T-1", "Z", requisito.Id, Esito.Conforme) });
         Assert.Equal(1, bucket.Totale);
         Assert.Equal(1, bucket.Conformi);
     }
@@ -58,14 +58,14 @@ public class RequirementD4DTests
     [Fact]
     public void Coverage_D4DCountsOneUnitPerTargetSubvehicle()
     {
-        var requisito = new Requisito { Id = "Extra-2", ApplicabileVeicolo = true };
+        var requisito = new Requisito { Id = "Extra-2" };
         RequisitoApplicabilita.ImpostaTipo(requisito, TipoRequisito.Extra);
         RequisitoApplicabilita.ImpostaSottoveicoli(requisito, new[] { "A", "B" });
 
         var testA = Test("T-A", "A", requisito.Id, Esito.Conforme);
         var testAltro = Test("T-X", "X", requisito.Id, Esito.NonConforme);
 
-        var bucket = CoverageService.PerRequisito(new[] { requisito }, new[] { testA, testAltro }, false, false);
+        var bucket = CoverageService.PerRequisito(new[] { requisito }, new[] { testA, testAltro });
         Assert.Equal(2, bucket.Totale);
         Assert.Equal(1, bucket.Conformi);
         Assert.Equal(1, bucket.NonTestati);

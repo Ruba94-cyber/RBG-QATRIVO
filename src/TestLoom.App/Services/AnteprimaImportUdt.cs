@@ -38,8 +38,9 @@ public sealed record ScritturaCampoUdt(string Campo, string? Precedente, string 
 }
 
 /// <summary>Stato precedente di una chiave dell'editor scritta da un import UnitLogger (6.6.0): assente, oppure con il valore di prima.
-/// <see cref="Scritto"/> e' il valore lasciato dall'import: se la chiave non e' piu' quella, l'annullamento viene rifiutato.</summary>
-public sealed record AnnulloVoceUdt(Dictionary<string, string> Destinazione, string Chiave, bool Presente, string? Precedente, string Scritto,
+/// <see cref="Scritto"/> e' il valore lasciato dall'import (null = chiave tolta dall'import, es. il valore legacy del campo unico
+/// "Pacchetto + rev."): se la chiave non e' piu' in quello stato, l'annullamento viene rifiutato.</summary>
+public sealed record AnnulloVoceUdt(Dictionary<string, string> Destinazione, string Chiave, bool Presente, string? Precedente, string? Scritto,
     Action? DopoRipristino = null);
 
 /// <summary>Stato precedente di tutte le chiavi dell'editor scritte da un import UnitLogger: serve a "Annulla ultimo import".
@@ -47,8 +48,9 @@ public sealed record AnnulloVoceUdt(Dictionary<string, string> Destinazione, str
 public sealed record AnnulloImportUdt(IReadOnlyList<AnnulloVoceUdt> Voci)
 {
     /// <summary>True se ogni chiave ha ancora il valore lasciato dall'import (nessuna modifica successiva).</summary>
-    public bool InvariatoDopoImport => Voci.All(v =>
-        v.Destinazione.TryGetValue(v.Chiave, out var attuale) && string.Equals(attuale, v.Scritto, StringComparison.Ordinal));
+    public bool InvariatoDopoImport => Voci.All(v => v.Scritto == null
+        ? !v.Destinazione.ContainsKey(v.Chiave)
+        : v.Destinazione.TryGetValue(v.Chiave, out var attuale) && string.Equals(attuale, v.Scritto, StringComparison.Ordinal));
 
     /// <summary>Riporta ogni chiave allo stato precedente: il valore di prima, oppure l'assenza della chiave.</summary>
     public void Annulla()
@@ -64,8 +66,10 @@ public sealed record AnnulloImportUdt(IReadOnlyList<AnnulloVoceUdt> Voci)
 
 /// <summary>Una voce del piano di import da log UnitLogger. Senza <see cref="Scrittura"/> il motivo e' uno solo: se
 /// <see cref="NonConfigurato"/> il campo non esiste sullo strumento (mai scritto come chiave fantasma, segnalato nel
-/// riepilogo); altrimenti il valore manca nel log.</summary>
-public sealed record VoceImportUdt(string Campo, ScritturaCampoUdt? Scrittura, bool NonConfigurato = false);
+/// riepilogo); altrimenti il valore manca nel log. <see cref="Accessoria"/> = scrittura che accompagna un'altra (rimozione del
+/// valore legacy del campo unico quando si importa la Pacchetto separata): entra fra le scritture (anteprima e annulla) ma non
+/// fra i campi importati del riepilogo.</summary>
+public sealed record VoceImportUdt(string Campo, ScritturaCampoUdt? Scrittura, bool NonConfigurato = false, bool Accessoria = false);
 
 /// <summary>Piano di un import da log UnitLogger: scritture previste, campi trovati, campi mancanti nel log e campi non configurati
 /// sullo strumento (per il riepilogo). Costruirlo non ha effetti: <see cref="Esegui"/> applica tutto,
@@ -85,7 +89,7 @@ public sealed record PianoImportUdt(IReadOnlyList<ScritturaCampoUdt> Scritture, 
         var nonConfigurati = new List<string>();
         foreach (var voce in voci)
         {
-            if (voce.Scrittura != null) { scritture.Add(voce.Scrittura); importati.Add(voce.Campo); }
+            if (voce.Scrittura != null) { scritture.Add(voce.Scrittura); if (!voce.Accessoria) importati.Add(voce.Campo); }
             else if (voce.NonConfigurato) nonConfigurati.Add(voce.Campo);
             else mancanti.Add(voce.Campo);
         }
@@ -131,7 +135,7 @@ public sealed record PianoImportUdt(IReadOnlyList<ScritturaCampoUdt> Scritture, 
 
         var voci = precedenti.Select(kv => new AnnulloVoceUdt(
             kv.Key.Destinazione, kv.Key.Chiave, kv.Value.Presente, kv.Value.Valore,
-            kv.Key.Destinazione.TryGetValue(kv.Key.Chiave, out var scritto) ? scritto : string.Empty,
+            kv.Key.Destinazione.TryGetValue(kv.Key.Chiave, out var scritto) ? scritto : null,
             callbackRipristino.GetValueOrDefault(kv.Key))).ToList();
         return new AnnulloImportUdt(voci);
     }

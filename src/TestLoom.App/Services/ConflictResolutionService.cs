@@ -298,6 +298,8 @@ public static class ConflictResolutionService
                     state.TestCases.Save(tc, isNew: false, revisioneAttesa: rev);
                 // REV rinumerate dall'unione: i riferimenti per numero (NC, segnalazioni, CR) si riallineano per identita'.
                 avviso = RiallineaRiferimentiRev(state, tc);
+                if (RevisioniConcorrenti.Avviso(tc) is { } concorrenti)
+                    avviso = avviso == null ? concorrenti : avviso + Environment.NewLine + concorrenti;
                 break;
             }
             case DomainRecoveryCategory.NonConformita:

@@ -162,7 +162,7 @@ public sealed class HomeReportCacheBenchmarkTests : IDisposable
     public void GetRequirementCoverage_RequisitoEditatoDaStandardAD4D_NonRiusaLaCacheDelPrecedenteTipo()
     {
         var service = new LocalHomeDashboardQueryService(_dbPath, null);
-        var requisito = new Requisito { Id = "REQ-001", Archiviata = false, ApplicabileBanco = true, ApplicabileVeicolo = true };
+        var requisito = new Requisito { Id = "REQ-001", Archiviata = false };
 
         var standard = service.GetRequirementCoverage(new List<Requisito> { requisito }, null, null);
         Assert.Equal(1, standard.Conformi);
