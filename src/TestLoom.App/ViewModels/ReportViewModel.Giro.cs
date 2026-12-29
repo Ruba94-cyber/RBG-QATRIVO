@@ -339,7 +339,8 @@ public partial class ReportViewModel
     private SelezioniFiltri CatturaSelezioniPersistite() => new(
         ViewStateService.LeggiLista(_state, ChiaveVistaFiltroTemplate).ToList(),
         FiltriCampiCustomReport.ToDictionary(f => f.Chiave, f => ViewStateService.LeggiLista(_state, "Report.FiltroCustom." + f.Chiave).ToList()),
-        FiltriMatrice.ToDictionary(f => f.Dimensione.Id, f => ViewStateService.LeggiLista(_state, ChiaveVistaFiltro(f.Dimensione.Id)).ToList(), StringComparer.OrdinalIgnoreCase));
+        FiltriMatrice.ToDictionary(f => f.Dimensione.Id, f => ViewStateService.LeggiLista(_state, ChiaveVistaFiltro(f.Dimensione.Id)).ToList(), StringComparer.OrdinalIgnoreCase),
+        ViewStateService.Leggi(_state, ChiaveCategorieAzzerate) == "1");
 
     /// <summary>Calcolo del giro, fuori dal thread UI. Costruisce solo oggetti nuovi o copie e non legge proprieta'
     /// osservabili. Una sola lettura logica dei master e un solo caricamento per catalogo, condiviso da liste,
@@ -354,7 +355,8 @@ public partial class ReportViewModel
         var veicoli = new Lazy<List<Veicolo>>(() => _state.Master.Veicoli.Load());
         var funzionalita = new Lazy<List<Funzionalita>>(() => _state.Master.Funzionalita.Load());
         var componente = new Lazy<List<Componente>>(() => _state.Master.Componente.Load());
-        var manuali = new Lazy<List<StatoFunzionalitaEcuVeicolo>>(() => _state.Master.StatiFunzionalitaEcuVeicolo.Load());
+        var manuali = new Lazy<List<StatoFunzionalitaEcuVeicolo>>(() =>
+            ReportMatriceService.DecisioniInVigore(_state.Master.StatiFunzionalitaEcuVeicolo.Load(), () => tutti.Value));
         var risultato = new RisultatoGiroReport();
 
         if (r.Liste) risultato.Liste = CalcolaListe(r, tutti.Value, templates, veicoli, funzionalita, componente, manuali);
@@ -554,6 +556,12 @@ public partial class ReportViewModel
                 var salvatiDimensione = salvati.Dimensioni.TryGetValue(id, out var salvatiId) ? salvatiId : new List<string>();
                 var selezionatiDimensione = selezioni.Dimensioni.TryGetValue(id, out var selezionatiId) ? selezionatiId : new List<string>();
                 filtro.Filtro.CollegaSelezioneIniziale(_state, ChiaveVistaFiltro(id), salvatiDimensione, selezionatiDimensione);
+                // Non ci si puo' basare su PersistenzaCollegata: ApplicaListe l'ha gia' impostata in questo stesso giro.
+                if (id == DimensioniMatrice.CategoriaFunzionalita && !_memoriaCategorieCollegata)
+                {
+                    _memoriaCategorieCollegata = true;
+                    filtro.Filtro.Cambiato += () => RicordaCategorieAzzerate(filtro.Filtro);
+                }
                 filtro.PersistenzaCollegata = true;
             }
         }
@@ -718,10 +726,22 @@ public partial class ReportViewModel
     }
 
     /// <summary>Selezioni di un giro per filtro: template, campi custom e dimensioni della matrice.</summary>
-    private sealed record SelezioniFiltri(List<string> Template, Dictionary<string, List<string>> Custom, Dictionary<string, List<string>> Dimensioni);
+    private sealed record SelezioniFiltri(List<string> Template, Dictionary<string, List<string>> Custom, Dictionary<string, List<string>> Dimensioni,
+        bool SenzaPreselezioneCategorie = false);
 
     /// <summary>Categorie selezionate di default quando il Report non ha una selezione salvata (come nella costruzione in linea).</summary>
-    private static readonly string[] CategorieDefaultReport = { "diagbase", "diagnosticabase", "diagavanzata", "diagnosticaavanzata", "programmazione" };
+    private static readonly string[] CategorieDefaultReport = { "diagbase", "diagnosticabase", "diagavanzata", "diagnosticaavanzata", "programmazione", "programming" };
+
+    /// <summary>Chi azzera il filtro Categoria vuole tutte le categorie: la preselezione non deve tornare alla riapertura.</summary>
+    private const string ChiaveCategorieAzzerate = "Report.CategorieSenzaPreselezione";
+
+    private bool _memoriaCategorieCollegata;
+
+    private void RicordaCategorieAzzerate(FiltroMultiSelect filtro)
+    {
+        // Opzioni vuote = cartella non ancora letta o non raggiungibile: non e' una scelta dell'utente.
+        if (filtro.Opzioni.Count > 0) ViewStateService.Scrivi(_state, ChiaveCategorieAzzerate, filtro.HaSelezione ? null : "1");
+    }
 
     /// <summary>Selezione salvata intersecata con le opzioni calcolate: stesso criterio di <see cref="FiltroMultiSelect.LegaPersistenza"/>
     /// (uguaglianza ordinale del valore); senza selezione salvata, nessuna voce.</summary>
@@ -738,7 +758,7 @@ public partial class ReportViewModel
             chiave => SelezioneSalvataInOpzioni(salvati.Custom[chiave], liste.ValoriCustom[chiave]));
         var dimensioni = r.DimensioniMatrice.ToDictionary(dimensione => dimensione, dimensione =>
             HaFiltroGlobale(dimensione) ? new List<string>()
-            : dimensione == DimensioniMatrice.CategoriaFunzionalita && salvati.Dimensioni.GetValueOrDefault(dimensione, new List<string>()).Count == 0
+            : dimensione == DimensioniMatrice.CategoriaFunzionalita && !salvati.SenzaPreselezioneCategorie && salvati.Dimensioni.GetValueOrDefault(dimensione, new List<string>()).Count == 0
                 ? liste.ValoriDimensioni[dimensione]
                     .Where(v => CategorieDefaultReport.Contains(UdtLogImportService.NormalizzaPerConfronto(v).ToLowerInvariant())).ToList()
                 : SelezioneSalvataInOpzioni(salvati.Dimensioni.GetValueOrDefault(dimensione, new List<string>()), liste.ValoriDimensioni[dimensione]),
@@ -769,7 +789,9 @@ public partial class ReportViewModel
         FiltroTempoOperazione = c.FiltroTempoOperazione,
         FiltroTempoTotaleTest = c.FiltroTempoTotaleTest,
         StatiNascostiPresentazione = new HashSet<StatoCellaMatrice>(c.StatiNascostiPresentazione),
-        Filtri = s.Dimensioni.ToDictionary(x => x.Key, x => x.Value.ToList(), StringComparer.OrdinalIgnoreCase),
+        // componente e veicolo arrivano dal pannello della pagina (non hanno un filtro di matrice proprio): restano quelli gia' in configurazione.
+        Filtri = s.Dimensioni.Where(x => !HaFiltroGlobale(x.Key)).Concat(c.Filtri.Where(x => HaFiltroGlobale(x.Key)))
+            .ToDictionary(x => x.Key, x => x.Value.ToList(), StringComparer.OrdinalIgnoreCase),
         Ordini = c.Ordini.ToDictionary(x => x.Key, x => (IReadOnlyList<string>)x.Value.ToList(), StringComparer.OrdinalIgnoreCase),
         OrdineAsseX = c.OrdineAsseX?.ToList(),
         OrdineAsseY = c.OrdineAsseY?.ToList(),

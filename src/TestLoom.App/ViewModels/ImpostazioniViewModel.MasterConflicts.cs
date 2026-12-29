@@ -17,11 +17,14 @@ public sealed class MasterConflittoRiga
     public IReadOnlyList<MasterConflittoVersioneRiga> Versioni { get; }
 
     public string Titolo => $"{Conflitto.Catalogo} · " + (string.IsNullOrWhiteSpace(Conflitto.BusinessKey)
-        ? "voce " + Conflitto.EntityUid.ToString("N")[..8]
+        ? LocalizationService.Instance.Scegli("voce ", "entry ", "entrée ") + Conflitto.EntityUid.ToString("N")[..8]
         : Conflitto.BusinessKey);
 
-    public string Riepilogo => $"{Conflitto.Versioni.Count} versioni concorrenti. Finché un Master non sceglie, " +
-        "la voce mostra provvisoriamente la versione più recente; le altre voci del catalogo restano modificabili.";
+    public string Riepilogo => string.Format(LocalizationService.Instance.Scegli(
+        "{0} versioni diverse della stessa voce. Finché un Master non sceglie vale la più recente; le altre voci del catalogo funzionano normalmente.",
+        "{0} different versions of the same entry. Until a Master chooses, the most recent one applies; the other catalog entries work normally.",
+        "{0} versions différentes de la même entrée. Tant qu'un Master ne choisit pas, la plus récente s'applique ; les autres entrées du catalogue fonctionnent normalement."),
+        Conflitto.Versioni.Count);
 }
 
 /// <summary>Una versione concorrente di una voce: data, campi diversi e pulsante "Usa questa versione".</summary>
@@ -39,6 +42,8 @@ public sealed class MasterConflittoVersioneRiga
     public string Sha8 => Versione.VersionId.Length >= 8 ? Versione.VersionId[..8] : Versione.VersionId;
     public string AutomationId => $"MasterConflict_Usa_{Sha8}_Button";
 
+    public bool Elimina => Versione.Operazione == PhaseDMasterMutationOperation.Delete;
+    public string PulsanteTesto => LocalizationService.Instance.Traduci(Elimina ? "MasterConflittoEliminaVoceBtn" : "ImpUsaQuestaVersione");
     public string Titolo => Versione.Operazione == PhaseDMasterMutationOperation.Delete ? LocalizationService.Instance.Traduci("MasterConflittoEliminazioneTitolo") : LocalizationService.Instance.Traduci("MasterConflittoModificaTitolo");
 
     public string Dettaglio
@@ -74,6 +79,7 @@ public partial class ImpostazioniViewModel
         if (!_state.CartellaValida)
         {
             ConflittiMaster = Array.Empty<MasterConflittoRiga>();
+            VerificaMaster = StatoVerificaConflitti.Completata;
             return;
         }
         var radice = _state.Paths.Root;
@@ -81,12 +87,27 @@ public partial class ImpostazioniViewModel
         {
             var elenco = await Task.Run(() => PhaseDMasterConflictResolver.Elenca(radice));
             ConflittiMaster = elenco.Select(c => new MasterConflittoRiga(c)).ToList();
+            VerificaMaster = StatoVerificaConflitti.Completata;
         }
         catch (Exception ex)
         {
+            VerificaMaster = StatoVerificaConflitti.Fallita;
             CrashLogService.Registra("Aggiornamento conflitti cataloghi master", ex);
             MessaggioErrore = string.Format(LocalizationService.Instance.Traduci("MasterConflittoAggiornamentoFallitoFmt"), ex.Message);
         }
+    }
+
+    /// <summary>Per ogni versione scartata, i campi con il valore che resta e quello che si perde.</summary>
+    internal static string DescriviPerditaMaster(string radice, PhaseDMasterConflitto conflitto, string versionId)
+    {
+        var versioni = PhaseDMasterConflictResolver.CaricaVersioni(radice, conflitto.Catalogo, conflitto.EntityUid);
+        var tenuta = versioni.FirstOrDefault(v => v.VersionId == versionId);
+        if (tenuta == null) return GuidaDecisioni.NonConfrontabile;
+        return string.Join("\n", versioni.Where(v => v.VersionId != versionId).Select(v =>
+            string.Format(Tx("Versione del {0:dd/MM/yyyy HH:mm}:", "Version of {0:dd/MM/yyyy HH:mm}:", "Version du {0:dd/MM/yyyy HH:mm} :"), v.TimestampUtc.ToLocalTime()) + "\n" +
+            (v.Operazione == PhaseDMasterMutationOperation.Delete
+                ? Tx("• L'eliminazione richiesta non viene eseguita: la voce resta.", "• The requested deletion is not carried out: the entry stays.", "• La suppression demandée n'est pas effectuée : l'entrée reste.")
+                : GuidaDecisioni.CampiPersi(RecordMergeKind.Generico, tenuta.PayloadUtf8, v.PayloadUtf8))));
     }
 
     [RelayCommand]
@@ -98,13 +119,16 @@ public partial class ImpostazioniViewModel
         if (riga == null || !PuoRisolvereConflittoMaster) return;
         var conflitto = riga.Conflitto;
         var versione = riga.Versione;
-        var azione = versione.Operazione == PhaseDMasterMutationOperation.Delete
-            ? LocalizationService.Instance.Traduci("MasterConflittoAzioneEliminaTesto")
-            : LocalizationService.Instance.Traduci("MasterConflittoAzioneUsaTesto");
-        if (!await ConfirmService.Chiedi(LocalizationService.Instance.Traduci("UsaQuestaVersioneTitolo"),
-                riga.Titolo + "\n" + riga.Dettaglio + "\n\n" + string.Format(LocalizationService.Instance.Traduci("MasterConflittoConfermiFmt"), azione) +
-                LocalizationService.Instance.Traduci("MasterConflittoAltreVersioniTesto"),
-                LocalizationService.Instance.Traduci("ConfermaSemplice"), LocalizationService.Instance.Traduci("Annulla")))
+        var nome = new MasterConflittoRiga(conflitto).Titolo;
+        var radice = _state.Paths.Root;
+        var perdita = riga.Elimina
+            ? LocalizationService.Instance.Traduci("MasterConflittoEliminaPerditaMsg")
+            : await Task.Run(() => DescriviPerditaMaster(radice, conflitto, versione.VersionId));
+        if (!await ConfirmService.Chiedi(riga.PulsanteTesto,
+                GuidaDecisioni.Componi(string.Format(LocalizationService.Instance.Traduci(riga.Elimina ? "MasterConflittoAzioneEliminaTesto" : "MasterConflittoAzioneUsaTesto"),
+                        nome, versione.TimestampUtc.ToLocalTime().ToString("dd/MM/yyyy HH:mm")),
+                    perdita, GuidaDecisioni.IndietroVersioneScartata, riga.Elimina ? null : GuidaDecisioni.ConsiglioConfronta),
+                riga.PulsanteTesto, LocalizationService.Instance.Traduci("Annulla")))
             return;
 
         RisoluzioneConflittoMasterInCorso = true;

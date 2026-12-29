@@ -34,6 +34,7 @@ public partial class SelezionaDialog : Window
         Lista.AddHandler(InputElement.KeyDownEvent, OnListaTunnelKeyDown, RoutingStrategies.Tunnel);
         Lista.KeyDown += OnListaKeyDown;
         Lista.KeyUp += (_, _) => { if (_navigazioneTastiera) { _navigazioneTastiera = false; RipristinaScelteVisibili(); } };
+        Lista.LostFocus += (_, _) => _navigazioneTastiera = false;
         Lista.SelectionChanged += OnListaSelectionChanged;
         Lista.DoubleTapped += (_, _) => { if (!_multiSelezione) Conferma(); };
         SelezionaVisibiliButton.Click += (_, _) => ApplicaSelezioneVisibile(true);
@@ -144,6 +145,7 @@ public partial class SelezionaDialog : Window
                 e.Handled = true;
                 break;
             case Key.Up when Lista.SelectedIndex <= 0:
+                _navigazioneTastiera = false;
                 FiltroBox.Focus();
                 e.Handled = true;
                 break;

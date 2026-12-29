@@ -224,6 +224,7 @@ public partial class NonConformitaViewModel
         try
         {
             using var tx = WorkflowTransactionService.Begin(_state.Paths, $"classify-signal:{segOriginale.Uid:N}");
+            WorkflowTransactionService.ProteggiUltimoFile(_state.Paths.SegnalazioneFile(segCandidato.Uid));
             _state.NonConformita.Save(nc);
             _state.Segnalazioni.Save(segCandidato, revisioneSegnalazioneAttesa);
             tx.Commit();

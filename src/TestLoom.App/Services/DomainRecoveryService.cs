@@ -401,6 +401,17 @@ public static class DomainRecoveryService
         return target;
     }
 
+    /// <summary>Contenuto della copia in forma leggibile (campi e valori, mai JSON), per rileggere una versione scartata.</summary>
+    public static string AnteprimaContenuto(DomainRecoveryRecord record)
+    {
+        ArgumentNullException.ThrowIfNull(record);
+        try { return ConflictResolutionService.Anteprima(DecodeAndVerify(record), completa: true); }
+        catch (Exception ex) when (ex is InvalidDataException or JsonException or InvalidOperationException)
+        {
+            return LocalizationService.Instance.Scegli("Contenuto non leggibile: ", "Content cannot be read: ", "Contenu illisible : ") + ex.Message;
+        }
+    }
+
     private static byte[] DecodeAndVerify(DomainRecoveryRecord record)
     {
         byte[] payload;

@@ -164,6 +164,11 @@ public sealed class PhaseDMasterRepositoryEngine<T> where T : MasterEntity
     /// Opt-in del chiamante che sa che l'entita e legittimamente ricreata (es. archivio guasto di un requisito il cui Uid ritorna).</param>
     public void SavePatch(IReadOnlyList<T> desiredWindow, IReadOnlyList<T> baselineWindow, bool allowSilentRemoteMerge = true, string? baselineSourceFingerprint = null, IReadOnlySet<Guid>? recreateOverTombstoneUids = null)
     {
+        if (PhaseDMasterDeferredBatchScope.Current is { } scope)
+        {
+            scope.StagePatch(this, _paths.Root, _catalog, desiredWindow, baselineWindow, allowSilentRemoteMerge, baselineSourceFingerprint, recreateOverTombstoneUids);
+            return;
+        }
         var mutations = PianificaPatch(desiredWindow, baselineWindow, allowSilentRemoteMerge, baselineSourceFingerprint, recreateOverTombstoneUids);
         if (mutations.Count == 0) return;
         AppendMutations(mutations);

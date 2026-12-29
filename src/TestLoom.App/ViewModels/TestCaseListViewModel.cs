@@ -18,7 +18,7 @@ public sealed record RilascioLockMassaInAttesa(string TestId, string Percorso, s
 
 /// <summary>Tabella completa Test Case (§7.3): ordinabile/filtrabile a fondo su tutte le colonne,
 /// a differenza del riepilogo rapido della Home.</summary>
-public partial class TestCaseListViewModel : ViewModelBase, IPaginaAggiornabile, IScorciatoiePagina
+public partial class TestCaseListViewModel : ViewModelBase, IPaginaAggiornabile, IScorciatoiePagina, IDisposable
 {
     private readonly AppState _state;
     /// <summary>Stato proprietario per il dialogo di configurazione export.</summary>
@@ -350,7 +350,7 @@ public partial class TestCaseListViewModel : ViewModelBase, IPaginaAggiornabile,
         var filtri = new List<ExportFiltro>
         {
             new ExportFiltroTesto("testo", Traduci("TestListChipTesto"),
-                () => FiltroTestoDigitato, ImpostaTestoImmediato),
+                () => FiltroTestoDigitato, v => ImpostaTestoImmediato(v ?? "")),
         };
         filtri.AddRange(CampiChipMultiSelect.Select(x =>
             (ExportFiltro)new ExportFiltroMultiplo(x.Chiave, Traduci(x.Chiave), x.Filtro)));
@@ -378,7 +378,7 @@ public partial class TestCaseListViewModel : ViewModelBase, IPaginaAggiornabile,
             ? string.Join(" · ", ChipFiltriAttivi.Select(x => x.Etichetta))
             : LocalizationService.Instance.Traduci("ExpDlgNessunFiltro");
         return TestCaseExportSelezioneService.CreaDescrittore(
-            _state.Master.Strumenti.Load(), _state.Master.TestTemplate.Load(), riepilogo,
+            _state.Master.Strumenti.LoadSnapshot(), _state.Master.TestTemplate.LoadSnapshot(), riepilogo,
             filtri, ApplicaFiltriExportInBlocco);
     }
 
@@ -496,7 +496,7 @@ public partial class TestCaseListViewModel : ViewModelBase, IPaginaAggiornabile,
             var risultato = await _esportazioneCompleta.EseguiAsync(percorso, (temporaneo, ct) =>
             {
                 ct.ThrowIfCancellationRequested();
-                var catalogoTipiTest = _state.Master.TestTemplate.Load();
+                var catalogoTipiTest = _state.Master.TestTemplate.LoadSnapshot();
                 var templatesCr = catalogoTipiTest
                     .Where(t => t.IsChangeRequest).Select(t => t.Uid).ToHashSet();
                 IEnumerable<TestCase> candidati = _state.FiltraTestCaseVisibiliPerOperatore(
@@ -507,7 +507,7 @@ public partial class TestCaseListViewModel : ViewModelBase, IPaginaAggiornabile,
                 totaleEsportati = test.Count;
                 // Catalogo strumenti letto nello stesso scope snapshot dell'export:
                 // comprende anche definizioni di campi opzionali ancora non valorizzati.
-                var catalogoStrumenti = _state.Master.Strumenti.Load();
+                var catalogoStrumenti = _state.Master.Strumenti.LoadSnapshot();
                 using var workbook = TestCaseCompleteExportService.CreaWorkbook(
                     test, ct, catalogoStrumenti, catalogoTipiTest, colonneTool, colonneCustom, opzioni);
                 TestCaseExportSelezioneService.ScriviContesto(workbook, opzioni, riepilogoConfermato, totaleEsportati);
@@ -776,7 +776,7 @@ public partial class TestCaseListViewModel : ViewModelBase, IPaginaAggiornabile,
     {
         if (!FiltroTemplate.HaSelezione) return null;
         var scelti = new HashSet<string>(FiltroTemplate.Selezionati, StringComparer.OrdinalIgnoreCase);
-        return CampoSistemaCatalogoService.ChiaviCampiSistemaDeiTemplate(_state.Master.TestTemplate.Load().Where(t => scelti.Contains(t.Uid.ToString())));
+        return CampoSistemaCatalogoService.ChiaviCampiSistemaDeiTemplate(_state.Master.TestTemplate.LoadSnapshot().Where(t => scelti.Contains(t.Uid.ToString())));
     }
 
     private string FirmaTipiTestCampiCustom() => string.Join(',', FiltroTemplate.Selezionati.OrderBy(x => x, StringComparer.Ordinal));
@@ -856,12 +856,20 @@ public partial class TestCaseListViewModel : ViewModelBase, IPaginaAggiornabile,
     /// debounce ancora pendente e allinea sia FiltroTesto sia il TextBox. Senza questo, un testo digitato meno di
     /// 250 ms prima del reset verrebbe riapplicato dopo il reset stesso (FiltroTesto="" non cambia se il
     /// debounce non era ancora scattato, quindi OnFiltroTestoChanged non annullerebbe nulla).</summary>
+    private void AnnullaEDisponiDebounceTesto()
+    {
+        var vecchio = Interlocked.Exchange(ref _debounceTestoCts, null);
+        if (vecchio == null) return;
+        try { vecchio.Cancel(); } catch { }
+        vecchio.Dispose();
+    }
+
     private void ImpostaTestoImmediato(string testo)
     {
-        _debounceTestoCts?.Cancel();
+        AnnullaEDisponiDebounceTesto();
         FiltroTesto = testo;
         if (FiltroTestoDigitato != testo) FiltroTestoDigitato = testo;
-        _debounceTestoCts?.Cancel(); // il setter di FiltroTestoDigitato non deve aver lasciato attese pendenti
+        AnnullaEDisponiDebounceTesto(); // il setter di FiltroTestoDigitato non deve aver lasciato attese pendenti
     }
 
     /// <summary>Invio nella casella di ricerca: applica subito il testo digitato, senza attendere il ritardo di digitazione.</summary>
@@ -873,7 +881,7 @@ public partial class TestCaseListViewModel : ViewModelBase, IPaginaAggiornabile,
     partial void OnFiltroTestoChanged(string value)
     {
         // Cambio immediato (o appena promosso dal debounce): annulla l'attesa pendente e allinea il TextBox.
-        _debounceTestoCts?.Cancel();
+        AnnullaEDisponiDebounceTesto();
         if (FiltroTestoDigitato != value) FiltroTestoDigitato = value;
         FiltroCambiato();
     }
@@ -881,7 +889,7 @@ public partial class TestCaseListViewModel : ViewModelBase, IPaginaAggiornabile,
     partial void OnFiltroTestoDigitatoChanged(string value)
     {
         if (value == FiltroTesto) return;
-        _debounceTestoCts?.Cancel();
+        AnnullaEDisponiDebounceTesto();
         var cts = _debounceTestoCts = new CancellationTokenSource();
         _ = PropagaTestoDopoDebounce(value, cts.Token);
     }
@@ -1040,7 +1048,7 @@ public partial class TestCaseListViewModel : ViewModelBase, IPaginaAggiornabile,
     {
         if (!PuoPaginaPrecedente) return;
         PaginaCorrente--;
-        Applica();
+        Applica(soloPagina: true);
     }
 
     [RelayCommand]
@@ -1048,7 +1056,7 @@ public partial class TestCaseListViewModel : ViewModelBase, IPaginaAggiornabile,
     {
         if (!PuoPaginaSuccessiva) return;
         PaginaCorrente++;
-        Applica();
+        Applica(soloPagina: true);
     }
 
     [RelayCommand]
@@ -1056,11 +1064,25 @@ public partial class TestCaseListViewModel : ViewModelBase, IPaginaAggiornabile,
     {
         if (PaginaCorrente == 1) return;
         PaginaCorrente = 1;
-        Applica();
+        Applica(soloPagina: true);
     }
 
-    private void Applica()
+    [RelayCommand]
+    private void UltimaPagina()
     {
+        var ultima = PagineTotali;
+        if (PaginaCorrente == ultima) return;
+        PaginaCorrente = ultima;
+        Applica(soloPagina: true);
+    }
+
+    /// <summary>Elenco gia' filtrato e ordinato del percorso in memoria, riusato al solo cambio pagina finche' l'archivio
+    /// (stessa lista di GetAll) e l'operatore non cambiano.</summary>
+    private (IReadOnlyList<TestCase> Archivio, Operatore? Operatore, List<TestCase> Ordinati)? _elencoInMemoria;
+
+    private void Applica(bool soloPagina = false)
+    {
+        if (!soloPagina) _elencoInMemoria = null;
         NotificaRiepilogoFiltri();
         if (!_state.CartellaValida)
         {
@@ -1126,59 +1148,77 @@ public partial class TestCaseListViewModel : ViewModelBase, IPaginaAggiornabile,
         }
         else
         {
-            anomaliePerTest = AnomaliaWorkflowService.IndicizzaPerTest(_state.NonConformita.GetAll(), _state.TestCases.GetById, _state.TestCases.GetByUid);
-            var all = _state.FiltraTestCaseVisibiliPerOperatore(_state.TestCases.GetAll())
-                .Where(tc => !templatiCr.Contains(tc.TestTemplateUid)).ToList();
-            foreach (var tc in all) AggiornaProiezioneAnomalie(tc, anomaliePerTest);
-            IEnumerable<TestCase> query = all;
-            if (!string.IsNullOrWhiteSpace(FiltroTesto))
+            // Proiezione NC sull'intero archivio solo se un filtro ne dipende: negli altri casi basta la pagina visibile.
+            var filtraAnomalie = FiltroHaPolarion != FiltroPolarioneOpzione.Tutti || FiltroStatoAnomalia.HaSelezione;
+            var archivio = _state.TestCases.GetAll();
+            var operatore = _state.OperatoreCorrente;
+            anomaliePerTest = filtraAnomalie
+                ? AnomaliaWorkflowService.IndicizzaPerTest(_state.NonConformita.PeekAllReadOnly(), _state.TestCases.GetById, _state.TestCases.GetByUid)
+                : new Dictionary<string, IReadOnlyList<NonConformita>>();
+            List<TestCase> ordered;
+            if (_elencoInMemoria is { } memo && !filtraAnomalie && ReferenceEquals(memo.Archivio, archivio)
+                && ReferenceEquals(memo.Operatore, operatore))
+                ordered = memo.Ordinati;
+            else
             {
-                var q = FiltroTesto.Trim();
-                query = query.Where(tc => tc.Id.Contains(q, StringComparison.OrdinalIgnoreCase)
-                    || tc.DescrizioneBreve.Contains(q, StringComparison.OrdinalIgnoreCase)
-                    || tc.Descrizione.Contains(q, StringComparison.OrdinalIgnoreCase)
-                    || (tc.Assegnatario?.Contains(q, StringComparison.OrdinalIgnoreCase) ?? false)
-                    || tc.CreatoDa.Contains(q, StringComparison.OrdinalIgnoreCase)
-                    || tc.RequisitoId.Any(r => r.Contains(q, StringComparison.OrdinalIgnoreCase))
-                    || tc.Funzionalita.Any(f => f.Contains(q, StringComparison.OrdinalIgnoreCase)));
-            }
-            var ecuSel = Valori(FiltroEcu);
-            if (ecuSel != null) query = query.Where(tc => tc.Componente.Any(e => ecuSel.Contains(e, StringComparer.OrdinalIgnoreCase)));
-            var veicoliSel = Valori(FiltroVeicolo);
-            if (veicoliSel != null) query = query.Where(tc => tc.VeicoliEffettivi.Any(v => veicoliSel.Contains(v, StringComparer.OrdinalIgnoreCase)));
-            var templateSel = ValoriGuid(FiltroTemplate);
-            if (templateSel != null) query = query.Where(tc => templateSel.Contains(tc.TestTemplateUid));
-            var esitiSel = ValoriEnum<Esito>(FiltroEsito);
-            if (esitiSel != null) query = query.Where(tc => tc.StatoCorrente.HasValue && esitiSel.Contains(tc.StatoCorrente.Value));
-            var assegnatariSel = Valori(FiltroAssegnatario);
-            if (assegnatariSel != null) query = query.Where(tc => tc.Assegnatario != null && assegnatariSel.Contains(tc.Assegnatario));
-            var creatoriSel = Valori(FiltroCreatoDa);
-            if (creatoriSel != null) query = query.Where(tc => creatoriSel.Contains(tc.CreatoDa));
-            if (FiltroHaPolarion != FiltroPolarioneOpzione.Tutti)
-                query = query.Where(tc => tc.HaPolarionVisual == (FiltroHaPolarion == FiltroPolarioneOpzione.ConPolarion));
-            var statiLavoroSel = ValoriEnum<StatoLavoroTest>(FiltroStatoLavoro);
-            if (statiLavoroSel != null) query = query.Where(tc => statiLavoroSel.Contains(tc.StatoLavoro));
-            var requisitiSel = RequisitiConFiltroPolarion(Valori(FiltroRequisito));
-            if (requisitiSel != null) query = query.Where(tc => tc.RequisitoId.Any(r => requisitiSel.Contains(r)));
-            var funzionalitaSel = Valori(FiltroFunzionalita);
-            if (funzionalitaSel != null) query = query.Where(tc => tc.Funzionalita.Any(f => funzionalitaSel.Contains(f)));
-            var severitaSel = ValoriEnum<SeveritaAnomalia>(FiltroSeverita);
-            if (severitaSel != null) query = query.Where(tc => tc.Severita.HasValue && severitaSel.Contains(tc.Severita.Value));
-            var prioritaSel = ValoriEnum<PrioritaOperativa>(FiltroPriorita);
-            if (prioritaSel != null) query = query.Where(tc => prioritaSel.Contains(tc.Priorita));
-            var statiAnomaliaSel = ValoriEnum<StatoAnomalia>(FiltroStatoAnomalia);
-            if (statiAnomaliaSel != null) query = query.Where(tc => tc.StatiAnomalieAperteVisual.Any(st => statiAnomaliaSel.Contains(st)));
-            if (selezioniCampiCustom != null)
-                query = query.Where(tc => CampoSistemaCatalogoService.CorrispondeCampiCustom(selezioniCampiCustom, tc.CampiCustom));
-            if (FiltroSoloSenzaEcu) query = query.Where(tc => tc.Componente.Count == 0);
-            if (FiltroSoloImportatoUdt) query = query.Where(tc => tc.Origine == OrigineTest.ImportStatoUdt);
-            if (FiltroDataDa.HasValue) query = query.Where(tc => tc.DataCreazione.Date >= FiltroDataDa.Value.Date);
-            if (FiltroDataA.HasValue) query = query.Where(tc => tc.DataCreazione.Date <= FiltroDataA.Value.Date);
+                var all = _state.FiltraTestCaseVisibiliPerOperatore(archivio)
+                    .Where(tc => !templatiCr.Contains(tc.TestTemplateUid)).ToList();
+                if (filtraAnomalie)
+                    foreach (var tc in all) AggiornaProiezioneAnomalie(tc, anomaliePerTest);
+                IEnumerable<TestCase> query = all;
+                if (!string.IsNullOrWhiteSpace(FiltroTesto))
+                {
+                    var q = FiltroTesto.Trim();
+                    var guasto = LocalTestSearchService.CodiceDtc(q);
+                    query = query.Where(tc => tc.Id.Contains(q, StringComparison.OrdinalIgnoreCase)
+                        || tc.DescrizioneBreve.Contains(q, StringComparison.OrdinalIgnoreCase)
+                        || tc.Descrizione.Contains(q, StringComparison.OrdinalIgnoreCase)
+                        || (tc.Assegnatario?.Contains(q, StringComparison.OrdinalIgnoreCase) ?? false)
+                        || tc.CreatoDa.Contains(q, StringComparison.OrdinalIgnoreCase)
+                        || tc.RequisitoId.Any(r => r.Contains(q, StringComparison.OrdinalIgnoreCase))
+                        || tc.Funzionalita.Any(f => f.Contains(q, StringComparison.OrdinalIgnoreCase))
+                        || guasto != null && tc.Esecuzioni.Any(es => es.Condizioni.Any(c => c.Guasto?.Contains(guasto, StringComparison.OrdinalIgnoreCase) == true)));
+                }
+                var ecuSel = Valori(FiltroEcu);
+                if (ecuSel != null) query = query.Where(tc => tc.Componente.Any(e => ecuSel.Contains(e, StringComparer.OrdinalIgnoreCase)));
+                var veicoliSel = Valori(FiltroVeicolo);
+                if (veicoliSel != null) query = query.Where(tc => tc.VeicoliEffettivi.Any(v => veicoliSel.Contains(v, StringComparer.OrdinalIgnoreCase)));
+                var templateSel = ValoriGuid(FiltroTemplate);
+                if (templateSel != null) query = query.Where(tc => templateSel.Contains(tc.TestTemplateUid));
+                var esitiSel = ValoriEnum<Esito>(FiltroEsito);
+                if (esitiSel != null) query = query.Where(tc => tc.StatoCorrente.HasValue && esitiSel.Contains(tc.StatoCorrente.Value));
+                var assegnatariSel = Valori(FiltroAssegnatario);
+                if (assegnatariSel != null) query = query.Where(tc => tc.Assegnatario != null && assegnatariSel.Contains(tc.Assegnatario));
+                var creatoriSel = Valori(FiltroCreatoDa);
+                if (creatoriSel != null) query = query.Where(tc => creatoriSel.Contains(tc.CreatoDa));
+                if (FiltroHaPolarion != FiltroPolarioneOpzione.Tutti)
+                    query = query.Where(tc => tc.HaPolarionVisual == (FiltroHaPolarion == FiltroPolarioneOpzione.ConPolarion));
+                var statiLavoroSel = ValoriEnum<StatoLavoroTest>(FiltroStatoLavoro);
+                if (statiLavoroSel != null) query = query.Where(tc => statiLavoroSel.Contains(tc.StatoLavoro));
+                var requisitiSel = RequisitiConFiltroPolarion(Valori(FiltroRequisito));
+                if (requisitiSel != null) query = query.Where(tc => tc.RequisitoId.Any(r => requisitiSel.Contains(r)));
+                var funzionalitaSel = Valori(FiltroFunzionalita);
+                if (funzionalitaSel != null) query = query.Where(tc => tc.Funzionalita.Any(f => funzionalitaSel.Contains(f)));
+                var severitaSel = ValoriEnum<SeveritaAnomalia>(FiltroSeverita);
+                if (severitaSel != null) query = query.Where(tc => tc.Severita.HasValue && severitaSel.Contains(tc.Severita.Value));
+                var prioritaSel = ValoriEnum<PrioritaOperativa>(FiltroPriorita);
+                if (prioritaSel != null) query = query.Where(tc => prioritaSel.Contains(tc.Priorita));
+                var statiAnomaliaSel = ValoriEnum<StatoAnomalia>(FiltroStatoAnomalia);
+                if (statiAnomaliaSel != null) query = query.Where(tc => tc.StatiAnomalieAperteVisual.Any(st => statiAnomaliaSel.Contains(st)));
+                if (selezioniCampiCustom != null)
+                    query = query.Where(tc => CampoSistemaCatalogoService.CorrispondeCampiCustom(selezioniCampiCustom, tc.CampiCustom));
+                if (FiltroSoloSenzaEcu) query = query.Where(tc => tc.Componente.Count == 0);
+                if (FiltroSoloImportatoUdt) query = query.Where(tc => tc.Origine == OrigineTest.ImportStatoUdt);
+                if (FiltroDataDa.HasValue) query = query.Where(tc => tc.DataCreazione.Date >= FiltroDataDa.Value.Date);
+                if (FiltroDataA.HasValue) query = query.Where(tc => tc.DataCreazione.Date <= FiltroDataA.Value.Date);
 
-            // Stesso ordine totale di SQLite (ultima_modifica DESC, id NOCASE, uid): pagine identiche nei due percorsi.
-            var ordered = query.OrderByDescending(tc => tc.UltimaModifica)
-                .ThenBy(tc => tc.Id, StringComparer.OrdinalIgnoreCase)
-                .ThenBy(tc => tc.Uid.ToString("D"), StringComparer.Ordinal).ToList();
+                // Stesso ordine totale di SQLite (ultima_modifica DESC, id NOCASE, uid): pagine identiche nei due percorsi.
+                ordered = query.OrderByDescending(tc => tc.UltimaModifica)
+                    .ThenBy(tc => tc.Id, StringComparer.OrdinalIgnoreCase)
+                    .ThenBy(tc => tc.Uid.ToString("D"), StringComparer.Ordinal).ToList();
+                // La cache Ticketing dei requisiti cambia in modo indipendente dall'archivio: in quel caso niente riuso.
+                _elencoInMemoria = filtraAnomalie || FiltroStatoPolarionRequisito.HaSelezione ? null : (archivio, operatore, ordered);
+            }
             TotaleRisultati = ordered.LongCount();
             var pages = Math.Max(1L, checked((TotaleRisultati + PageSize - 1L) / PageSize));
             PaginaCorrente = Math.Min(Math.Max(1L, PaginaCorrente), pages);
@@ -1186,6 +1226,9 @@ public partial class TestCaseListViewModel : ViewModelBase, IPaginaAggiornabile,
             // l'offset è per definizione <= ordered.Count e non introduce alcun limite nel percorso scalabile.
             var legacyOffset = checked((int)((PaginaCorrente - 1L) * PageSize));
             visibili = ordered.Skip(legacyOffset).Take(PageSize).ToList();
+            if (!filtraAnomalie)
+                anomaliePerTest = AnomaliaWorkflowService.IndicizzaPerTest(
+                    _state.NonConformita.CandidatePerTest(visibili), _state.TestCases.GetById, _state.TestCases.GetByUid);
         }
 
         foreach (var tc in visibili) AggiornaProiezioneAnomalie(tc, anomaliePerTest);
@@ -1302,6 +1345,7 @@ public partial class TestCaseListViewModel : ViewModelBase, IPaginaAggiornabile,
     }
 
     public bool PuoAssegnareInMassa => _state.EMaster;
+    public bool PuoCambiareStatoInMassa => PuoEseguireAzioneMassa();
     public string TestoSelezione => Selezionati.Count == 1
         ? string.Format(LocalizationService.Instance.Traduci("SelezioneUnTestFmt"), Selezionati.Count)
         : string.Format(LocalizationService.Instance.Traduci("SelezionePiuTestFmt"), Selezionati.Count);
@@ -1318,6 +1362,7 @@ public partial class TestCaseListViewModel : ViewModelBase, IPaginaAggiornabile,
     {
         OnPropertyChanged(nameof(PuoVerificareAnomalie));
         OnPropertyChanged(nameof(HaSelezione));
+        OnPropertyChanged(nameof(PuoCambiareStatoInMassa));
         OnPropertyChanged(nameof(TestoSelezione));
         AssegnaSelezionatiCommand.NotifyCanExecuteChanged();
         CambiaStatoSelezionatiCommand.NotifyCanExecuteChanged();
@@ -1428,14 +1473,46 @@ public partial class TestCaseListViewModel : ViewModelBase, IPaginaAggiornabile,
 
     private async Task CambiaStatoSelezionatiCoreAsync(StatoLavoroTest nuovoStato)
     {
-        if (Selezionati.Count == 0) return;
+        if (Selezionati.Count == 0 || !_state.PuoScrivere) return;
+        // Ricontrollo per ogni Test: una segnalazione arrivata da un altro PC durante il ciclo blocca comunque la conclusione.
+        var verificaSegnalazioni = nuovoStato == StatoLavoroTest.Concluso ? new VerificaSegnalazioniInAttesa(_state) : null;
         await EseguiAzioneMassaSuSelezione(tc =>
         {
-            var segnalazionePendente = _state.Segnalazioni.GetAll().Any(s => AnomaliaWorkflowService.SegnalazioneAppartieneAlTest(tc, s) && s.Stato == StatoSegnalazione.DaClassificare);
-            if (segnalazionePendente) return LocalizationService.Instance.Traduci("ValClassificaPrimaConclusione");
+            if (verificaSegnalazioni?.Blocca(tc) == true)
+                return LocalizationService.Instance.Traduci("ValClassificaPrimaConclusione");
             tc.StatoLavoro = nuovoStato;
             return null;
         });
+    }
+
+    /// <summary>Segnalazioni da classificare viste dal Test in lavorazione. Un RefreshIndex iniziale, poi per ogni Test
+    /// si rileggono soltanto i file nuovi o modificati (il confronto usa i soli metadati della cartella). Usata in background.</summary>
+    private sealed class VerificaSegnalazioniInAttesa(AppState state)
+    {
+        private Dictionary<string, DateTime>? _file;
+
+        public bool Blocca(TestCase tc)
+        {
+            var precedenti = _file;
+            _file = Fotografa();
+            if (precedenti == null) state.Segnalazioni.RefreshIndex();
+            else
+            {
+                var cambiati = _file.Where(f => !precedenti.TryGetValue(f.Key, out var mtime) || mtime != f.Value)
+                    .Select(f => f.Key).ToList();
+                if (cambiati.Count > 0) state.Segnalazioni.RefreshPaths(cambiati);
+            }
+            return state.Segnalazioni.GetByTestIdOrSenzaTest(tc.Id, tc).Any(s =>
+                s.Stato == StatoSegnalazione.DaClassificare && AnomaliaWorkflowService.SegnalazioneAppartieneAlTest(tc, s));
+        }
+
+        private Dictionary<string, DateTime> Fotografa()
+        {
+            var cartella = new DirectoryInfo(state.Paths.SegnalazioniDir);
+            return cartella.Exists
+                ? cartella.EnumerateFiles("segnalazione_*.json").ToDictionary(f => f.FullName, f => f.LastWriteTimeUtc, StringComparer.OrdinalIgnoreCase)
+                : new Dictionary<string, DateTime>();
+        }
     }
 
     [RelayCommand(CanExecute = nameof(PuoEseguireAzioneMassa))]
@@ -1564,5 +1641,11 @@ public partial class TestCaseListViewModel : ViewModelBase, IPaginaAggiornabile,
     {
         try { _state.TestCases.RefreshPaths(new[] { path }); }
         catch (Exception ex) { CrashLogService.Registra("Azione di massa: rilettura del Test dopo un errore", ex); }
+    }
+
+    public void Dispose()
+    {
+        ScollegaCachePolarion();
+        AnnullaEDisponiDebounceTesto();
     }
 }

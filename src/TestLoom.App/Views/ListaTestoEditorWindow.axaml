@@ -49,7 +49,7 @@
                                             </ContextMenu>
                                         </TextBox.ContextMenu>
                                     </TextBox>
-                                    <Button Grid.Column="1" Content="✕" Classes="Link" Padding="6,0" FontSize="13" Click="OnRimuoviRiga" Tag="{Binding}" AutomationProperties.AutomationId="ListaTesto_RimuoviRiga_Button" />
+                                    <Button Grid.Column="1" Content="✕" ToolTip.Tip="{Binding Source={x:Static services:LocalizationService.Instance}, Path=Lingua, Converter={x:Static services:TraduciConverter.Instance}, ConverterParameter=RimuoviVoceTip}" Classes="Link" Padding="6,0" FontSize="13" Click="OnRimuoviRiga" Tag="{Binding}" AutomationProperties.AutomationId="ListaTesto_RimuoviRiga_Button" />
                                 </Grid>
                             </Border>
                         </DataTemplate>

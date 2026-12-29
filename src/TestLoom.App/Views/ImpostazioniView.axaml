@@ -43,7 +43,7 @@
                             <Setter Property="Padding" Value="16,9" /><Setter Property="CornerRadius" Value="6" /><Setter Property="Margin" Value="8,1" />
                             <Setter Property="AutomationProperties.AutomationId" Value="{Binding Id, StringFormat='Impostazioni_Sub_{0}'}" />
                         </Style>
-                        <Style Selector="ListBoxItem:selected /template/ ContentPresenter"><Setter Property="Background" Value="{DynamicResource SelectionBrush}" /></Style>
+                        <Style Selector="ListBoxItem:selected /template/ ContentPresenter"><Setter Property="Background" Value="{DynamicResource SelectionBrush}" /><Setter Property="Foreground" Value="White" /></Style>
                         <Style Selector="ListBoxItem:selected"><Setter Property="Foreground" Value="White" /></Style>
                     </ListBox.Styles>
                 </ListBox>
@@ -56,7 +56,7 @@
                     <TextBlock Text="{Binding Source={x:Static services:LocalizationService.Instance}, Path=Lingua, Converter={x:Static services:TraduciConverter.Instance}, ConverterParameter=NavGenerale}" Classes="PageTitle" AutomationProperties.AutomationId="Impostazioni_Title_Text" />
                     <TextBlock Text="{Binding Source={x:Static services:LocalizationService.Instance}, Path=Lingua, Converter={x:Static services:TraduciConverter.Instance}, ConverterParameter=GruppoPreferenzeMieTitolo}" Classes="GroupHeader" />
 
-                    <TabControl AutomationProperties.AutomationId="Impostazioni_Generale_Tab">
+                    <TabControl AutomationProperties.AutomationId="Impostazioni_Generale_Tab" SelectedIndex="{Binding SchedaGenerale, Mode=TwoWay}">
                     <TabItem Header="{Binding TabAspetto}"><StackPanel Spacing="16" Margin="0,12,0,0">
                     <Border Classes="Card">
                         <StackPanel Spacing="8">
@@ -131,8 +131,8 @@
                                             <TextBlock Grid.Column="1" VerticalAlignment="Center" Classes="FullTextTip">
                                                 <TextBlock.Text><MultiBinding Converter="{x:Static local:NavLabelConverter.Instance}"><Binding Path="Titolo" /><Binding Source="{x:Static services:LocalizationService.Instance}" Path="Lingua" /></MultiBinding></TextBlock.Text>
                                             </TextBlock>
-                                            <Button Grid.Column="2" Content="▲" Classes="Secondary" Padding="8,2" Margin="0,0,4,0" Command="{Binding $parent[ItemsControl].((vm:ImpostazioniViewModel)DataContext).SpostaSuNavPrincipaleCommand}" CommandParameter="{Binding}" AutomationProperties.AutomationId="{Binding Id, StringFormat='Impostazioni_OrdineNav_Su_{0}'}" />
-                                            <Button Grid.Column="3" Content="▼" Classes="Secondary" Padding="8,2" Command="{Binding $parent[ItemsControl].((vm:ImpostazioniViewModel)DataContext).SpostaGiuNavPrincipaleCommand}" CommandParameter="{Binding}" AutomationProperties.AutomationId="{Binding Id, StringFormat='Impostazioni_OrdineNav_Giu_{0}'}" />
+                                            <Button Grid.Column="2" Content="▲" Classes="Secondary" ToolTip.Tip="{Binding Source={x:Static services:LocalizationService.Instance}, Path=Lingua, Converter={x:Static services:TraduciConverter.Instance}, ConverterParameter=MatriceOrdinaSuTip}" AutomationProperties.Name="{Binding Source={x:Static services:LocalizationService.Instance}, Path=Lingua, Converter={x:Static services:TraduciConverter.Instance}, ConverterParameter=MatriceOrdinaSuTip}" Padding="8,2" Margin="0,0,4,0" Command="{Binding $parent[ItemsControl].((vm:ImpostazioniViewModel)DataContext).SpostaSuNavPrincipaleCommand}" CommandParameter="{Binding}" AutomationProperties.AutomationId="{Binding Id, StringFormat='Impostazioni_OrdineNav_Su_{0}'}" />
+                                            <Button Grid.Column="3" Content="▼" Classes="Secondary" ToolTip.Tip="{Binding Source={x:Static services:LocalizationService.Instance}, Path=Lingua, Converter={x:Static services:TraduciConverter.Instance}, ConverterParameter=MatriceOrdinaGiuTip}" AutomationProperties.Name="{Binding Source={x:Static services:LocalizationService.Instance}, Path=Lingua, Converter={x:Static services:TraduciConverter.Instance}, ConverterParameter=MatriceOrdinaGiuTip}" Padding="8,2" Command="{Binding $parent[ItemsControl].((vm:ImpostazioniViewModel)DataContext).SpostaGiuNavPrincipaleCommand}" CommandParameter="{Binding}" AutomationProperties.AutomationId="{Binding Id, StringFormat='Impostazioni_OrdineNav_Giu_{0}'}" />
                                         </Grid>
                                     </DataTemplate>
                                 </ItemsControl.ItemTemplate>
@@ -146,8 +146,8 @@
                                             <TextBlock Grid.Column="1" VerticalAlignment="Center" Classes="FullTextTip">
                                                 <TextBlock.Text><MultiBinding Converter="{x:Static local:NavLabelConverter.Instance}"><Binding Path="Titolo" /><Binding Source="{x:Static services:LocalizationService.Instance}" Path="Lingua" /></MultiBinding></TextBlock.Text>
                                             </TextBlock>
-                                            <Button Grid.Column="2" Content="▲" Classes="Secondary" Padding="8,2" Margin="0,0,4,0" Command="{Binding $parent[ItemsControl].((vm:ImpostazioniViewModel)DataContext).SpostaSuSottoSezioneCommand}" CommandParameter="{Binding}" />
-                                            <Button Grid.Column="3" Content="▼" Classes="Secondary" Padding="8,2" Command="{Binding $parent[ItemsControl].((vm:ImpostazioniViewModel)DataContext).SpostaGiuSottoSezioneCommand}" CommandParameter="{Binding}" />
+                                            <Button Grid.Column="2" Content="▲" Classes="Secondary" ToolTip.Tip="{Binding Source={x:Static services:LocalizationService.Instance}, Path=Lingua, Converter={x:Static services:TraduciConverter.Instance}, ConverterParameter=MatriceOrdinaSuTip}" AutomationProperties.Name="{Binding Source={x:Static services:LocalizationService.Instance}, Path=Lingua, Converter={x:Static services:TraduciConverter.Instance}, ConverterParameter=MatriceOrdinaSuTip}" Padding="8,2" Margin="0,0,4,0" Command="{Binding $parent[ItemsControl].((vm:ImpostazioniViewModel)DataContext).SpostaSuSottoSezioneCommand}" CommandParameter="{Binding}" />
+                                            <Button Grid.Column="3" Content="▼" Classes="Secondary" ToolTip.Tip="{Binding Source={x:Static services:LocalizationService.Instance}, Path=Lingua, Converter={x:Static services:TraduciConverter.Instance}, ConverterParameter=MatriceOrdinaGiuTip}" AutomationProperties.Name="{Binding Source={x:Static services:LocalizationService.Instance}, Path=Lingua, Converter={x:Static services:TraduciConverter.Instance}, ConverterParameter=MatriceOrdinaGiuTip}" Padding="8,2" Command="{Binding $parent[ItemsControl].((vm:ImpostazioniViewModel)DataContext).SpostaGiuSottoSezioneCommand}" CommandParameter="{Binding}" />
                                         </Grid>
                                     </DataTemplate>
                                 </ItemsControl.ItemTemplate>
@@ -216,21 +216,21 @@
                     <!-- Per-operator, per-PC TICKET notification preferences. These do not change API synchronization. -->
                     <Border Classes="Card" AutomationProperties.AutomationId="PolarionNotification_Settings_Card">
                         <StackPanel Spacing="8">
-                            <TextBlock Text="Notifiche TICKET per gamme e veicoli" Classes="SectionTitle"/>
-                            <TextBlock Text="Seleziona gli elementi da monitorare su questo PC. Le informazioni TICKET continueranno a sincronizzarsi per tutti i ticket collegati." Classes="Muted" TextWrapping="Wrap"/>
-                            <TextBlock Text="Gamme" FontWeight="SemiBold"/>
+                            <TextBlock Text="{Binding Source={x:Static services:LocalizationService.Instance}, Path=Lingua, Converter={x:Static services:TraduciConverter.Instance}, ConverterParameter=EstaNotifTitolo}" Classes="SectionTitle"/>
+                            <TextBlock Text="{Binding Source={x:Static services:LocalizationService.Instance}, Path=Lingua, Converter={x:Static services:TraduciConverter.Instance}, ConverterParameter=EstaNotifAiuto}" Classes="Muted" TextWrapping="Wrap"/>
+                            <TextBlock Text="{Binding Source={x:Static services:LocalizationService.Instance}, Path=Lingua, Converter={x:Static services:TraduciConverter.Instance}, ConverterParameter=EstaGamme}" FontWeight="SemiBold"/>
                             <ItemsControl ItemsSource="{Binding PolarionGammeNotifiche}">
                                 <ItemsControl.ItemsPanel><ItemsPanelTemplate><WrapPanel/></ItemsPanelTemplate></ItemsControl.ItemsPanel>
                                 <ItemsControl.ItemTemplate><DataTemplate x:DataType="vm:FiltroOpzione"><CheckBox Content="{Binding Etichetta}" IsChecked="{Binding Selezionato}" Margin="0,0,14,4"/></DataTemplate></ItemsControl.ItemTemplate>
                             </ItemsControl>
-                            <TextBlock Text="Veicoli" FontWeight="SemiBold"/>
+                            <TextBlock Text="{Binding Source={x:Static services:LocalizationService.Instance}, Path=Lingua, Converter={x:Static services:TraduciConverter.Instance}, ConverterParameter=EstaVeicoli}" FontWeight="SemiBold"/>
                             <ItemsControl ItemsSource="{Binding PolarionVeicoliNotifiche}">
                                 <ItemsControl.ItemsPanel><ItemsPanelTemplate><WrapPanel/></ItemsPanelTemplate></ItemsControl.ItemsPanel>
                                 <ItemsControl.ItemTemplate><DataTemplate x:DataType="vm:FiltroOpzione"><CheckBox Content="{Binding Etichetta}" IsChecked="{Binding Selezionato}" Margin="0,0,14,4"/></DataTemplate></ItemsControl.ItemTemplate>
                             </ItemsControl>
-                            <CheckBox Content="Includi elementi non associati" IsChecked="{Binding PolarionIncludiNonAssociati}"
+                            <CheckBox Content="{Binding Source={x:Static services:LocalizationService.Instance}, Path=Lingua, Converter={x:Static services:TraduciConverter.Instance}, ConverterParameter=EstaNonAssociati}" IsChecked="{Binding PolarionIncludiNonAssociati}"
                                       AutomationProperties.AutomationId="PolarionNotification_Unassociated_CheckBox"/>
-                            <Button Content="Salva filtri TICKET su questo PC" Classes="Secondary" HorizontalAlignment="Left"
+                            <Button Content="{Binding Source={x:Static services:LocalizationService.Instance}, Path=Lingua, Converter={x:Static services:TraduciConverter.Instance}, ConverterParameter=EstaSalvaFiltri}" Classes="Secondary" HorizontalAlignment="Left"
                                     Command="{Binding SalvaFiltriNotifichePolarionCommand}"
                                     AutomationProperties.AutomationId="PolarionNotification_Save_Button"/>
                         </StackPanel>
@@ -240,22 +240,22 @@
                     <Border Classes="Card" AutomationProperties.AutomationId="PolarionApi_Settings_Card">
                         <StackPanel Spacing="8">
                             <TextBlock Text="TICKET / Ticketing REST API" Classes="SectionTitle"/>
-                            <TextBlock Text="Lettura e sincronizzazione TICKET tramite API. Le scritture REST sono disabilitate: creazione e modifica avvengono nel browser con la sessione Ticketing personale." Classes="Muted" TextWrapping="Wrap"/>
+                            <TextBlock Text="{Binding Source={x:Static services:LocalizationService.Instance}, Path=Lingua, Converter={x:Static services:TraduciConverter.Instance}, ConverterParameter=EstaApiAiuto}" Classes="Muted" TextWrapping="Wrap"/>
                             <TextBlock Text="API root (HTTPS)" Classes="Muted"/>
                             <TextBox Classes="Field" Text="{Binding PolarionApiRoot}" IsEnabled="{Binding EMaster}" AutomationProperties.AutomationId="PolarionApi_Root_TextBox"/>
                             <TextBlock Text="{Binding PolarionApiTokenIndicator}" Classes="Muted"/>
-                            <TextBlock Text="Nuovo token condiviso (lasciare vuoto per mantenerlo)" Classes="Muted" IsVisible="{Binding EMaster}"/>
+                            <TextBlock Text="{Binding Source={x:Static services:LocalizationService.Instance}, Path=Lingua, Converter={x:Static services:TraduciConverter.Instance}, ConverterParameter=EstaNuovoToken}" Classes="Muted" IsVisible="{Binding EMaster}"/>
                             <TextBox Classes="Field" Text="{Binding PolarionApiNewToken}" PasswordChar="●" IsVisible="{Binding EMaster}"
                                      AutomationProperties.AutomationId="PolarionApi_Token_TextBox"/>
-                            <TextBlock Text="Assegnatari Ticketing (max 2; non devono essere utenti RBG - QATRIVO)" Classes="Muted" TextWrapping="Wrap"/>
-                             <TextBox Classes="Field" PlaceholderText="ID utente Ticketing 1" Text="{Binding PolarionAssigneeOne}"
+                            <TextBlock Text="{Binding Source={x:Static services:LocalizationService.Instance}, Path=Lingua, Converter={x:Static services:TraduciConverter.Instance}, ConverterParameter=EstaAssegnatari}" Classes="Muted" TextWrapping="Wrap"/>
+                             <TextBox Classes="Field" PlaceholderText="{Binding Source={x:Static services:LocalizationService.Instance}, Path=Lingua, Converter={x:Static services:TraduciConverter.Instance}, ConverterParameter=EstaUtente1}" Text="{Binding PolarionAssigneeOne}"
                                       IsEnabled="{Binding EMaster}" AutomationProperties.AutomationId="PolarionApi_AssigneeOne"/>
-                             <TextBox Classes="Field" PlaceholderText="ID utente Ticketing 2" Text="{Binding PolarionAssigneeTwo}"
+                             <TextBox Classes="Field" PlaceholderText="{Binding Source={x:Static services:LocalizationService.Instance}, Path=Lingua, Converter={x:Static services:TraduciConverter.Instance}, ConverterParameter=EstaUtente2}" Text="{Binding PolarionAssigneeTwo}"
                                       IsEnabled="{Binding EMaster}" AutomationProperties.AutomationId="PolarionApi_AssigneeTwo"/>
                              <TextBlock Text="{Binding Source={x:Static services:LocalizationService.Instance}, Path=Lingua, Converter={x:Static services:TraduciConverter.Instance}, ConverterParameter=PolarionBrowserUrlHelp}" Classes="Muted" TextWrapping="Wrap"/>
                              <TextBox Classes="Field" Text="{Binding PolarionBrowserCreateUrl}"
                                       IsEnabled="{Binding EMaster}" AutomationProperties.AutomationId="PolarionApi_BrowserCreateUrl"/>
-                             <CheckBox Content="Abilita lettura TICKET" IsChecked="{Binding PolarionApiReadEnabled}" IsEnabled="{Binding EMaster}"
+                             <CheckBox Content="{Binding Source={x:Static services:LocalizationService.Instance}, Path=Lingua, Converter={x:Static services:TraduciConverter.Instance}, ConverterParameter=EstaAbilita}" IsChecked="{Binding PolarionApiReadEnabled}" IsEnabled="{Binding EMaster}"
                                       AutomationProperties.AutomationId="PolarionApi_Enable_CheckBox"/>
                             <!-- Progetti Ticketing per i collegamenti dei requisiti. L'TICKET resta il predefinito di Test/NC/CR. -->
                             <TextBlock Text="{Binding PolarionProgettiTitolo}" FontWeight="SemiBold" Margin="0,8,0,0"/>
@@ -294,17 +294,17 @@
                             <Button Content="{Binding PolarionProgettoAggiungiLabel}" Classes="Secondary" HorizontalAlignment="Left"
                                     Command="{Binding AggiungiProgettoPolarionCommand}" IsVisible="{Binding EMaster}"
                                     AutomationProperties.AutomationId="PolarionApi_Progetto_Aggiungi_Button"/>
-                            <TextBlock Text="Il token è offuscato, non cifrato. Usare soltanto se la condivisione è consentita dalle policy aziendali."
+                            <TextBlock Text="{Binding Source={x:Static services:LocalizationService.Instance}, Path=Lingua, Converter={x:Static services:TraduciConverter.Instance}, ConverterParameter=EstaTokenAvviso}"
                                        Classes="Muted" TextWrapping="Wrap"/>
                             <TextBlock Text="{Binding PolarionApiPendingStatus}" Classes="Muted" TextWrapping="Wrap"
                                        AutomationProperties.AutomationId="PolarionApi_Pending_Text"/>
-                            <Button Content="Salva configurazione TICKET" Classes="Secondary" HorizontalAlignment="Left"
+                            <Button Content="{Binding Source={x:Static services:LocalizationService.Instance}, Path=Lingua, Converter={x:Static services:TraduciConverter.Instance}, ConverterParameter=EstaSalvaConfig}" Classes="Secondary" HorizontalAlignment="Left"
                                     Command="{Binding SalvaConfigurazionePolarionApiCommand}" IsVisible="{Binding EMaster}"
                                     AutomationProperties.AutomationId="PolarionApi_Save_Button"/>
                             <Button Content="{Binding PolarionTestLabel}" Classes="Secondary" HorizontalAlignment="Left"
                                     IsEnabled="{Binding !PolarionRefreshInCorso}" Command="{Binding TestaConnessionePolarionCommand}"
                                     AutomationProperties.AutomationId="PolarionApi_Test_Button"/>
-                            <Button Content="Aggiorna TICKET ora" Classes="Secondary" HorizontalAlignment="Left"
+                            <Button Content="{Binding Source={x:Static services:LocalizationService.Instance}, Path=Lingua, Converter={x:Static services:TraduciConverter.Instance}, ConverterParameter=EstaAggiornaOra}" Classes="Secondary" HorizontalAlignment="Left"
                                     IsEnabled="{Binding !PolarionRefreshInCorso}"
                                     Command="{Binding AggiornaPolarionOraCommand}"
                                     AutomationProperties.AutomationId="PolarionApi_RefreshNow_Button"/>
@@ -428,6 +428,19 @@
 
                     </StackPanel></TabItem>
                     <TabItem Header="{Binding TabConflitti}"><StackPanel Spacing="16" Margin="0,12,0,0">
+                    <!-- Guida: chi decide puo' non conoscere il funzionamento interno (cosa fare, cosa si perde, si puo' aspettare). -->
+                    <Border Classes="Card" AutomationProperties.AutomationId="GuidaConflitti_Card">
+                        <StackPanel Spacing="8">
+                            <TextBlock Text="{Binding GuidaConflittiTitolo}" Classes="SectionTitle" AutomationProperties.AutomationId="GuidaConflitti_Titolo_Text" />
+                            <TextBlock Text="{Binding GuidaConflittiIntro}" TextWrapping="Wrap" AutomationProperties.AutomationId="GuidaConflitti_Intro_Text" />
+                            <StackPanel Spacing="6" IsVisible="{Binding MostraPassiGuidaConflitti}">
+                                <TextBlock Text="{Binding GuidaConflittiPasso1}" TextWrapping="Wrap" />
+                                <TextBlock Text="{Binding GuidaConflittiPasso2}" TextWrapping="Wrap" />
+                                <TextBlock Text="{Binding GuidaConflittiPasso3}" TextWrapping="Wrap" />
+                            </StackPanel>
+                        </StackPanel>
+                    </Border>
+
                     <Border Classes="Card" AutomationProperties.AutomationId="RecordFork_Card" services:Spotlight.TargetId="settings-conflicts">
                         <StackPanel Spacing="10">
                             <Grid ColumnDefinitions="*,Auto">
@@ -453,6 +466,7 @@
                                                     </StackPanel>
                                                     <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="8" VerticalAlignment="Center">
                                                         <Button Content="{Binding #Root.((vm:ImpostazioniViewModel)DataContext).ConfrontaERisolviTesto}" Classes="Primary"
+                                                                IsVisible="{Binding Confrontabile}"
                                                                 Command="{Binding #Root.((vm:ImpostazioniViewModel)DataContext).RisolviRecordForkConEditorCommand}"
                                                                 CommandParameter="{Binding}"
                                                                 IsEnabled="{Binding #Root.((vm:ImpostazioniViewModel)DataContext).PuoRisolvereRecordFork}"
@@ -472,7 +486,7 @@
                                                                     <TextBlock Text="{Binding Descrizione}" FontSize="12" />
                                                                     <TextBlock Text="{Binding Dettaglio}" Classes="Muted" FontSize="11" />
                                                                 </StackPanel>
-                                                                <Button Grid.Column="1" Content="{Binding Source={x:Static services:LocalizationService.Instance}, Path=Lingua, Converter={x:Static services:TraduciConverter.Instance}, ConverterParameter=ImpUsaQuestaVersione}" Classes="Secondary"
+                                                                <Button Grid.Column="1" Content="{Binding PulsanteTesto}" Classes="Secondary"
                                                                         Command="{Binding #Root.((vm:ImpostazioniViewModel)DataContext).ApplicaRamoRecordForkCommand}"
                                                                         CommandParameter="{Binding}"
                                                                         IsEnabled="{Binding #Root.((vm:ImpostazioniViewModel)DataContext).PuoRisolvereRecordFork}"
@@ -509,7 +523,7 @@
                                                     <TextBlock Text="{Binding Riepilogo}" Classes="Muted" FontSize="12" />
                                                     <TextBlock Text="{Binding RilevatoIl}" Classes="Muted" FontSize="11" />
                                                 </StackPanel>
-                                                <Button Grid.Column="1" Content="{Binding Source={x:Static services:LocalizationService.Instance}, Path=Lingua, Converter={x:Static services:TraduciConverter.Instance}, ConverterParameter=ForkSyncRisolvi}" Classes="Secondary" VerticalAlignment="Center"
+                                                <Button Grid.Column="1" Content="{Binding Source={x:Static services:LocalizationService.Instance}, Path=Lingua, Converter={x:Static services:TraduciConverter.Instance}, ConverterParameter=ForkSyncRisolvi}" Classes="Primary" VerticalAlignment="Center"
                                                         Command="{Binding #Root.((vm:ImpostazioniViewModel)DataContext).RisolviForkJournalCommand}"
                                                         CommandParameter="{Binding}"
                                                         IsEnabled="{Binding #Root.((vm:ImpostazioniViewModel)DataContext).PuoRisolvereFork}" />
@@ -609,7 +623,7 @@
                                                                     <TextBlock Text="{Binding Titolo}" FontSize="12" />
                                                                     <TextBlock Text="{Binding Dettaglio}" Classes="Muted" FontSize="11" TextWrapping="Wrap" />
                                                                 </StackPanel>
-                                                                <Button Grid.Column="1" Content="{Binding Source={x:Static services:LocalizationService.Instance}, Path=Lingua, Converter={x:Static services:TraduciConverter.Instance}, ConverterParameter=ImpUsaQuestaVersione}" Classes="Secondary" VerticalAlignment="Center"
+                                                                <Button Grid.Column="1" Content="{Binding PulsanteTesto}" Classes="Secondary" VerticalAlignment="Center"
                                                                         Command="{Binding #Root.((vm:ImpostazioniViewModel)DataContext).UsaVersioneConflittoMasterCommand}"
                                                                         CommandParameter="{Binding}"
                                                                         IsEnabled="{Binding #Root.((vm:ImpostazioniViewModel)DataContext).PuoRisolvereConflittoMaster}"
@@ -645,14 +659,14 @@
                         <StackPanel Spacing="8">
                             <TextBlock Text="{Binding Source={x:Static services:LocalizationService.Instance}, Path=Lingua, Converter={x:Static services:TraduciConverter.Instance}, ConverterParameter=LogDiagnosticoTitolo}" Classes="SectionTitle" />
                             <TextBlock Text="{Binding Source={x:Static services:LocalizationService.Instance}, Path=Lingua, Converter={x:Static services:TraduciConverter.Instance}, ConverterParameter=LogDiagnosticoDescrizione}" Classes="Muted" TextWrapping="Wrap" />
-                            <Grid ColumnDefinitions="Auto,Auto" ColumnSpacing="6">
+                            <Grid ColumnDefinitions="Auto,*" ColumnSpacing="6">
                                 <TextBlock Grid.Column="0" Text="{Binding Source={x:Static services:LocalizationService.Instance}, Path=Lingua, Converter={x:Static services:TraduciConverter.Instance}, ConverterParameter=LogDiagnosticoCartellaLabel}" Classes="Muted" FontSize="12" VerticalAlignment="Center" />
-                                <Button Grid.Column="1" Content="{Binding PercorsoCartellaLogDiagnostico}" Classes="Link" Padding="0" Command="{Binding ApriCartellaLogDiagnosticoCommand}" />
+                                <Button Grid.Column="1" Classes="Link" Padding="0" Command="{Binding ApriCartellaLogDiagnosticoCommand}"><TextBlock Text="{Binding PercorsoCartellaLogDiagnostico}" TextTrimming="PathSegmentEllipsis" ToolTip.Tip="{Binding PercorsoCartellaLogDiagnostico}" /></Button>
                             </Grid>
                             <StackPanel Orientation="Horizontal" Spacing="10">
                                 <Button Content="{Binding Source={x:Static services:LocalizationService.Instance}, Path=Lingua, Converter={x:Static services:TraduciConverter.Instance}, ConverterParameter=LogDiagnosticoEsporta}" Classes="Secondary" HorizontalAlignment="Left" Click="OnEsportaLogDiagnostico" IsEnabled="{Binding !EsportazioneInCorso}" />
-<Button Content="{Binding Source={x:Static services:LocalizationService.Instance}, Path=Lingua, Converter={x:Static services:TraduciConverter.Instance}, ConverterParameter=Annulla}" Classes="Secondary" HorizontalAlignment="Left" Command="{Binding AnnullaEsportazioneCommand}" IsVisible="{Binding EsportazioneInCorso}" AutomationProperties.AutomationId="Impostazioni_AnnullaEsportazione_Button" />
                                 <Button Content="{Binding Source={x:Static services:LocalizationService.Instance}, Path=Lingua, Converter={x:Static services:TraduciConverter.Instance}, ConverterParameter=DiagNcAgganciatePulsante}" Classes="Secondary" HorizontalAlignment="Left" Command="{Binding VerificaNcAgganciateCommand}" AutomationProperties.AutomationId="Impostazioni_VerificaNcAgganciate_Button" />
+                                <Button Content="{Binding Source={x:Static services:LocalizationService.Instance}, Path=Lingua, Converter={x:Static services:TraduciConverter.Instance}, ConverterParameter=Annulla}" Classes="Secondary" HorizontalAlignment="Left" Command="{Binding AnnullaEsportazioneCommand}" IsVisible="{Binding EsportazioneInCorso}" AutomationProperties.AutomationId="Impostazioni_AnnullaEsportazione_Button" />
                             </StackPanel>
                         </StackPanel>
                     </Border>
@@ -747,15 +761,16 @@
                     <Border Classes="Card" IsVisible="{Binding HaFileConProblemi}">
                         <StackPanel Spacing="8">
                             <TextBlock Text="{Binding Source={x:Static services:LocalizationService.Instance}, Path=Lingua, Converter={x:Static services:TraduciConverter.Instance}, ConverterParameter=FileConProblemiTitolo}" Classes="SectionTitle" />
-                            <TextBlock Text="{Binding Source={x:Static services:LocalizationService.Instance}, Path=Lingua, Converter={x:Static services:TraduciConverter.Instance}, ConverterParameter=QuestiFileSonoStatiSaltati}" Classes="Muted" TextWrapping="Wrap" />
+                            <TextBlock Text="{Binding FileConProblemiGuida}" TextWrapping="Wrap" AutomationProperties.AutomationId="FileConProblemi_Guida_Text" />
                             <ItemsControl ItemsSource="{Binding FileConProblemi}">
                                 <ItemsControl.ItemTemplate>
                                     <DataTemplate x:DataType="models:FileConProblemi">
                                         <StackPanel Margin="0,4" Spacing="1">
-                                            <TextBlock Text="{Binding Percorso}" FontWeight="SemiBold" FontSize="13" TextWrapping="Wrap" ToolTip.Tip="{Binding Percorso}" />
-                                            <TextBlock Text="{Binding Errore}" Classes="Muted" FontSize="12" TextWrapping="Wrap" ToolTip.Tip="{Binding Errore}" />
+                                            <TextBlock FontWeight="SemiBold" FontSize="13" TextWrapping="Wrap" ToolTip.Tip="{Binding Percorso}"><Run Text="{Binding CosaRiguarda, Mode=OneWay}" /><Run Text=": " /><Run Text="{Binding NomeFile, Mode=OneWay}" /></TextBlock>
+                                            <TextBlock Text="{Binding Percorso}" Classes="Muted" FontSize="12" TextWrapping="Wrap" ToolTip.Tip="{Binding Percorso}" />
+                                            <TextBlock Classes="Muted" FontSize="12" TextWrapping="Wrap" ToolTip.Tip="{Binding Errore}"><Run Text="{Binding Source={x:Static services:LocalizationService.Instance}, Path=Lingua, Converter={x:Static services:TraduciConverter.Instance}, ConverterParameter=FileConProblemiDettaglioFmt}" /><Run Text="{Binding Errore, Mode=OneWay}" /></TextBlock>
                                             <StackPanel Orientation="Horizontal" Spacing="8" Margin="0,2,0,0">
-                                                <Button Content="{Binding Source={x:Static services:LocalizationService.Instance}, Path=Lingua, Converter={x:Static services:TraduciConverter.Instance}, ConverterParameter=ApriFileBtn}" Classes="Link" Padding="0" FontSize="13" Command="{Binding #Root.((vm:ImpostazioniViewModel)DataContext).ApriFileConProblemiCommand}" CommandParameter="{Binding}" />
+                                                <Button Content="{Binding Source={x:Static services:LocalizationService.Instance}, Path=Lingua, Converter={x:Static services:TraduciConverter.Instance}, ConverterParameter=ApriFileBtn}" Classes="Link" Padding="0" FontSize="13" Command="{Binding #Root.((vm:ImpostazioniViewModel)DataContext).ApriFileConProblemiCommand}" CommandParameter="{Binding}" ToolTip.Tip="{Binding #Root.((vm:ImpostazioniViewModel)DataContext).ApriFileConProblemiTip}" />
                                                 <Button Content="{Binding Source={x:Static services:LocalizationService.Instance}, Path=Lingua, Converter={x:Static services:TraduciConverter.Instance}, ConverterParameter=ProvaRiparaBtn}" Classes="Link" Padding="0" FontSize="13" Command="{Binding #Root.((vm:ImpostazioniViewModel)DataContext).ProvaRiparaFileConProblemiCommand}" CommandParameter="{Binding}" />
                                             </StackPanel>
                                         </StackPanel>

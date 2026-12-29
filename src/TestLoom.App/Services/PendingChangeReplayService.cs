@@ -60,6 +60,8 @@ public sealed class PendingChangeReplayService : IDisposable
     public event Action<PendingChangeEntry, string>? ConflictDetected;
     public event Action<PendingChangeEntry, string>? Rejected;
     public event Action<PendingChangeEntry, string>? Applied;
+    /// <summary>Modifica ancora in coda dopo ripetuti errori transitori. Ripetuto a ogni tentativo: deduplica il destinatario.</summary>
+    public event Action<PendingChangeEntry, string>? AttentionNeeded;
 
     public PendingChangeReplayService(LocalPendingChangeQueue queue, IEnumerable<IPendingChangeApplier> appliers,
         Func<string, PendingAuthorization> authorize, Func<bool> canWrite, PendingReplayOptions? options = null)
@@ -100,8 +102,21 @@ public sealed class PendingChangeReplayService : IDisposable
                 if (ct.IsCancellationRequested) break;
                 if (blocked.Contains(entry.EntityUid)) { report.Deferred++; continue; }
 
-                var auth = SafeAuthorize(entry.Change.OperatorName);
-                if (!auth.Allowed)
+                var (auth, erroreTransitorio, motivoTransitorio) = SafeAuthorize(entry.Change.OperatorName);
+                if (erroreTransitorio)
+                {
+                    CrashLogService.Registra("Replay coda locale: verifica autorizzazione rinviata per errore transitorio",
+                        new IOException(motivoTransitorio ?? "I/O transitorio"));
+                    blocked.Add(entry.EntityUid);
+                    report.TransientFailure = true;
+                    // Anche la verifica autorizzazione che non riesce mai conta come tentativo fallito.
+                    var motivo = motivoTransitorio ?? "I/O";
+                    if (TryTransition(entry, PendingChangeState.Replaying, "", report, blocked, countAttempt: true) &&
+                        TryTransition(entry, PendingChangeState.Pending, motivo, report, blocked) && entry.RichiedeAttenzione)
+                        AttentionNeeded?.Invoke(entry, motivo);
+                    continue;
+                }
+                if (!auth!.Allowed)
                 {
                     var reason = string.Format(LocalizationService.Instance.Traduci("PendingRifiutataAutorizzazioneFmt"),
                         entry.Change.OperatorName, auth.Reason);
@@ -165,9 +180,10 @@ public sealed class PendingChangeReplayService : IDisposable
                         Rejected?.Invoke(entry, result.Reason);
                         break;
                     default:
-                        TryTransition(entry, PendingChangeState.Pending, result.Reason, report, blocked);
+                        var rimessa = TryTransition(entry, PendingChangeState.Pending, result.Reason, report, blocked);
                         blocked.Add(entry.EntityUid);
                         report.TransientFailure = true;
+                        if (rimessa && entry.RichiedeAttenzione) AttentionNeeded?.Invoke(entry, result.Reason);
                         break;
                 }
                 if (report.WorkspaceNotWritable) break;   // inutile insistere: si riprova col backoff
@@ -243,10 +259,17 @@ public sealed class PendingChangeReplayService : IDisposable
         }
     }
 
-    private PendingAuthorization SafeAuthorize(string operatorName)
+    private (PendingAuthorization? Auth, bool TransientError, string? Error) SafeAuthorize(string operatorName)
     {
-        try { return _authorize(operatorName); }
-        catch (Exception ex) { return new PendingAuthorization(false, "verifica non riuscita: " + ex.Message); }
+        try { return (_authorize(operatorName), false, null); }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or MasterDataReadException)
+        {
+            return (null, true, ex.Message);
+        }
+        catch (Exception ex)
+        {
+            return (new PendingAuthorization(false, "verifica non riuscita: " + ex.Message), false, null);
+        }
     }
 
     // ------------------------------------------------------------------ ciclo di sfondo

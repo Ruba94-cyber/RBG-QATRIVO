@@ -101,6 +101,7 @@ public static class AnomaliaAzioniService
         {
             using var tx = WorkflowTransactionService.Begin(state.Paths, $"delete-nc:{candidato.Uid:N}");
             var collegate = state.Segnalazioni.GetAll().Where(s => s.AnomaliaUid == candidato.Uid && s.Stato == StatoSegnalazione.Classificata).ToList();
+            if (collegate.Count > 0) WorkflowTransactionService.ProteggiUltimoFile(state.Paths.NonConformitaFile(candidato.Id));
             foreach (var s in collegate)
             {
                 var attuale = state.Segnalazioni.Get(s.Uid) ?? s;

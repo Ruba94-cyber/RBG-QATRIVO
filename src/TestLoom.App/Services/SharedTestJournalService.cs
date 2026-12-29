@@ -88,7 +88,7 @@ public sealed class SharedTestJournalService
         {
             DataSource = LocalDatabasePath,
             Mode = SqliteOpenMode.ReadWriteCreate,
-            Cache = SqliteCacheMode.Shared,
+            Cache = SqliteCacheMode.Private,
             Pooling = true
         }.ToString();
         InitializeLocalDatabase();
@@ -463,7 +463,7 @@ public sealed class SharedTestJournalService
 
     private void AppendEventCore(TestJournalEvent evt)
     {
-        Directory.CreateDirectory(_deviceDirectory);
+        WorkspaceRootGuard.CreateDirectoryUnderRoot(_deviceDirectory);
         // Riparazione della coda e append sotto il mutex cross-processo (stesso contratto di PhaseDMasterJournalService):
         // una coda parziale da crash viene spostata in current.ndjson.torn-*, mai troncata alla cieca.
         using var lockCrossProcesso = new NdjsonCodaRiparazione.LockCrossProcesso("TestJournal", _currentFile);
@@ -478,6 +478,7 @@ public sealed class SharedTestJournalService
         writer.Write(line);
         writer.Flush();
         stream.Flush(flushToDisk: true);
+        JsonIo.NotificaScritturaEsterna(_currentFile);
     }
 
     /// <summary>Riga del journal valida come evento dello schema corrente: usata solo dalla riparazione della coda parziale.</summary>
@@ -627,7 +628,7 @@ public sealed class SharedTestJournalService
                 var recoveryJson = LoadRecoveryJson(eventId);
                 if (string.IsNullOrWhiteSpace(recoveryJson)) continue;
                 var dir = Path.Combine(_paths.Root, "_ditm", "conflicts", fork.EntityUid.ToString("N"));
-                Directory.CreateDirectory(dir);
+                WorkspaceRootGuard.CreateDirectoryUnderRoot(dir);
                 var target = Path.Combine(dir, eventId + ".json.gz");
                 if (File.Exists(target)) continue;
                 var temp = target + "." + Guid.NewGuid().ToString("N") + ".tmp";
@@ -826,7 +827,7 @@ public sealed class SharedTestJournalService
         catch { return path; }
     }
 
-    private void EnsureSharedDirectory() => Directory.CreateDirectory(_deviceDirectory);
+    private void EnsureSharedDirectory() => WorkspaceRootGuard.CreateDirectoryUnderRoot(_deviceDirectory);
 
     private static IEnumerable<string> SafeFiles(string dir, string pattern)
     {

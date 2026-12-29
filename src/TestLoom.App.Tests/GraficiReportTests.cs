@@ -145,6 +145,10 @@ public class GraficiReportTests : IDisposable
             var chiuse = nc.Count(n => n.DataChiusura.HasValue && n.DataChiusura.Value.Date <= d);
             punti.Add((d, aperte, chiuse));
         }
+        // 919446f7: l'andamento termina sempre con il punto di oggi, anche se il passo non ci arriva esattamente.
+        if (punti[^1].Data < fine)
+            punti.Add((fine, nc.Count(n => n.DataApertura.Date <= fine && (n.DataChiusura == null || n.DataChiusura.Value.Date > fine)),
+                nc.Count(n => n.DataChiusura.HasValue && n.DataChiusura.Value.Date <= fine)));
         return punti;
     }
 

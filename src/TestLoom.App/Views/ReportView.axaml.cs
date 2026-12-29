@@ -218,11 +218,49 @@ public partial class ReportView : UserControl
     private void OnMatriceViewportPointerWheelChanged(object? sender, PointerWheelEventArgs e)
     {
         if (DataContext is not ReportViewModel vm) return;
-        // Ctrl+rotella: scorri la pagina. Senza Ctrl la matrice gestisce il suo
-        // viewport e lascia scorrere la pagina solo quando raggiunge il bordo.
+        // Ctrl+rotella: scorri la pagina. Senza Ctrl prima la pagina porta la matrice al centro, poi scorrono le righe,
+        // e al bordo la pagina prosegue: la matrice non scorre mai mentre e' visibile solo a meta'.
         if (e.KeyModifiers.HasFlag(KeyModifiers.Control)) return;
+        if (!e.KeyModifiers.HasFlag(KeyModifiers.Shift) && Math.Abs(e.Delta.Y) >= Math.Abs(e.Delta.X)
+            && vm.RigheMatriceScorribili(e.Delta.Y) && ScorriPrimaLaPagina(e)) return;
         e.Handled = vm.ScorriMatriceDaRotella(e.Delta.X, e.Delta.Y,
             spostaSoloColonne: e.KeyModifiers.HasFlag(KeyModifiers.Shift));
+    }
+
+    private const double PassoRotellaPagina = 50; // lo stesso dello ScrollViewer di Avalonia
+    private const ulong PausaDopoCentraturaMs = 300;
+    private ulong? _matriceCentrataIl;
+
+    /// <summary>True se la rotella riguarda la pagina: finche' la matrice non e' al centro (o in cima, se e' piu' alta della
+    /// pagina) si muove la pagina e si ferma li'. Una breve pausa evita che lo stesso gesto prosegua dentro la matrice.</summary>
+    private bool ScorriPrimaLaPagina(PointerWheelEventArgs e)
+    {
+        if (this.FindControl<ScrollViewer>("PaginaScroll") is not { } pagina
+            || MatriceViewport.TranslatePoint(default, pagina) is not { } inizio) return false;
+        var altezza = MatriceViewport.Bounds.Height;
+        var visibile = pagina.Viewport.Height;
+        var attuale = pagina.Offset.Y;
+        var centro = Math.Clamp(attuale + inizio.Y - Math.Max(0, (visibile - altezza) / 2), 0, Math.Max(0, pagina.Extent.Height - visibile));
+        var distanza = centro - attuale;
+        var passo = -e.Delta.Y * PassoRotellaPagina;
+
+        if (Math.Abs(distanza) > 1 && Math.Sign(distanza) == Math.Sign(passo))
+        {
+            var arrivata = Math.Abs(passo) >= Math.Abs(distanza);
+            pagina.Offset = pagina.Offset.WithY(arrivata ? centro : attuale + passo);
+            _matriceCentrataIl = arrivata ? e.Timestamp : null;
+            e.Handled = true;
+            return true;
+        }
+        if (_matriceCentrataIl is { } quando && e.Timestamp >= quando && e.Timestamp - quando < PausaDopoCentraturaMs)
+        {
+            e.Handled = true;
+            return true;
+        }
+        _matriceCentrataIl = null;
+        // Superato il centro e tagliata: chi scorre si sta allontanando, prosegue la pagina.
+        var intera = inizio.Y >= -1 && inizio.Y + altezza <= visibile + 1;
+        return Math.Abs(distanza) > 1 && !intera;
     }
 
     private async void OnOrdinaValori(object? sender, RoutedEventArgs e)
@@ -479,7 +517,86 @@ public partial class ReportView : UserControl
             var percorso = file?.TryGetLocalPath();
             if (!string.IsNullOrEmpty(percorso)) await vm.EsportaPdfVerso(percorso);
         }
-        catch (Exception ex) { CrashLogService.Registra("Esportazione report PDF", ex); }
+        catch (Exception ex)
+        {
+            CrashLogService.Registra("Esportazione report PDF", ex);
+            SegnalaErroreExportReport(vm, ex);
+        }
+    }
+
+    private async Task EsportaExcelDedicatoAsync(string chiaveTitolo, string prefissoNome, string contestoLog,
+        Func<ReportViewModel, string, Task> esporta)
+    {
+        if (DataContext is not ReportViewModel vm) return;
+        var topLevel = TopLevel.GetTopLevel(this);
+        if (topLevel == null) return;
+        try
+        {
+            var file = await topLevel.StorageProvider.SaveFilePickerAsync(new FilePickerSaveOptions
+            {
+                Title = LocalizationService.Instance.Traduci(chiaveTitolo),
+                SuggestedFileName = $"{prefissoNome}{vm.SuffissoNomeFilePerContesto()}_{DateTime.Now:yyyyMMdd_HHmmss}",
+                DefaultExtension = "xlsx",
+                FileTypeChoices = new[] { new FilePickerFileType("Excel") { Patterns = new[] { "*.xlsx" } } }
+            });
+            var percorso = file?.TryGetLocalPath();
+            if (!string.IsNullOrEmpty(percorso)) await esporta(vm, percorso);
+        }
+        catch (Exception ex)
+        {
+            CrashLogService.Registra(contestoLog, ex);
+            SegnalaErroreExportReport(vm, ex);
+        }
+    }
+
+    private async void OnEsportaDiagnosiDfc(object? sender, RoutedEventArgs e) =>
+        await EsportaExcelDedicatoAsync("EsportaDiagnosiDfcTitolo", "TestLoom_Diagnosi_DFC", "Esportazione Diagnosi DFC",
+            (vm, percorso) => vm.EsportaDiagnosiDfcVerso(percorso));
+
+    private async void OnEsportaPianoBanco(object? sender, RoutedEventArgs e) =>
+        await EsportaGuidatoAsync(TipoExportVeicolo.Banco, "EsportaPianoBancoTitolo", "TestLoom_Validazione_Banco", "Esportazione Validazione banco",
+            (vm, percorso, scelta) => vm.EsportaPianoBancoVerso(percorso, scelta));
+
+    private async void OnEsportaPianoVeicolo(object? sender, RoutedEventArgs e) =>
+        await EsportaGuidatoAsync(TipoExportVeicolo.Veicolo, "EsportaPianoVeicoloTitolo", "TestLoom_Validazione_Veicolo", "Esportazione Validazione veicolo",
+            (vm, percorso, scelta) => vm.EsportaPianoVeicoloVerso(percorso, scelta));
+
+    private async void OnEsportaPacchettoVeicolo(object? sender, RoutedEventArgs e) =>
+        await EsportaGuidatoAsync(TipoExportVeicolo.Pacchetto, "EsportaPacchettoVeicoloTitolo", "TestLoom_Pacchetto_Veicolo", "Esportazione Pacchetto Report Veicolo",
+            (vm, percorso, scelta) => vm.EsportaPacchettoVeicoloVerso(percorso, scelta), "zip");
+
+    private bool _exportGuidatoAperto;
+
+    /// <summary>Export per veicolo: scelta del veicolo e degli ambienti, poi salvataggio.</summary>
+    private async Task EsportaGuidatoAsync(TipoExportVeicolo tipo, string chiaveTitolo, string prefissoNome, string contestoLog,
+        Func<ReportViewModel, string, SceltaExportVeicolo, Task> esporta, string estensione = "xlsx")
+    {
+        if (DataContext is not ReportViewModel vm || vm.GenerazioneInCorso || _exportGuidatoAperto) return;
+        if (TopLevel.GetTopLevel(this) is not Window finestra) return;
+        _exportGuidatoAperto = true;
+        try
+        {
+            var veicoli = await vm.CaricaVeicoliEsportabiliAsync(tipo);
+            var scelta = await ExportVeicoloDialogo.Apri(finestra, tipo, veicoli, vm.VeicoloPerExportGuidato, vm.AmbientiPerExportGuidato, vm.RiepilogoFiltriPerExportGuidato);
+            if (scelta == null) return;
+            // Il nome dice subito quale veicolo e quali ambienti contiene il file.
+            var ambienti = scelta.Ambienti is { Count: > 0 } a ? ReportViewModel.SuffissoNomeFile(string.Join("+", a.Select(x => x.Trim('(', ')', '.')))) : "";
+            var file = await finestra.StorageProvider.SaveFilePickerAsync(new FilePickerSaveOptions
+            {
+                Title = LocalizationService.Instance.Traduci(chiaveTitolo),
+                SuggestedFileName = $"{prefissoNome}{ReportViewModel.SuffissoNomeFile(scelta.NomeVeicolo)}{ambienti}_{DateTime.Now:yyyyMMdd_HHmmss}",
+                DefaultExtension = estensione,
+                FileTypeChoices = new[] { new FilePickerFileType(estensione == "zip" ? "ZIP" : "Excel") { Patterns = new[] { "*." + estensione } } }
+            });
+            var percorso = file?.TryGetLocalPath();
+            if (!string.IsNullOrEmpty(percorso)) await esporta(vm, percorso, scelta);
+        }
+        catch (Exception ex)
+        {
+            CrashLogService.Registra(contestoLog, ex);
+            SegnalaErroreExportReport(vm, ex);
+        }
+        finally { _exportGuidatoAperto = false; }
     }
 }
 

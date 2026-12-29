@@ -207,10 +207,25 @@ public sealed class TestCaseListBulkActionsTests : IDisposable
         var conSegnalazione = state.TestCases.GetAll().First();
         state.Segnalazioni.Save(new SegnalazioneDaClassificare { TestId = conSegnalazione.Id, TestUid = conSegnalazione.Uid, Stato = StatoSegnalazione.DaClassificare });
 
-        await vm.CambiaStatoSelezionatiCommand.ExecuteAsync(StatoLavoroTest.InCorso);
+        await vm.CambiaStatoSelezionatiCommand.ExecuteAsync(StatoLavoroTest.Concluso);
 
         var ricaricato = state.TestCases.GetAll().First(tc => tc.Id == conSegnalazione.Id);
         Assert.Equal(StatoLavoroTest.Pianificato, ricaricato.StatoLavoro); // stessa regola del salvataggio singolo (Valida())
+        Assert.Equal(StatoLavoroTest.Concluso, state.TestCases.GetAll().First(tc => tc.Id != conSegnalazione.Id).StatoLavoro);
+    }
+
+    [Fact]
+    public async Task CambiaStatoSelezionati_InCorsoConSegnalazionePendente_ConsenteTransizione()
+    {
+        var state = CreaStatoComeMaster();
+        var vm = CreaListaConTest(state, 2);
+        var conSegnalazione = state.TestCases.GetAll().First();
+        state.Segnalazioni.Save(new SegnalazioneDaClassificare { TestId = conSegnalazione.Id, TestUid = conSegnalazione.Uid, Stato = StatoSegnalazione.DaClassificare });
+
+        await vm.CambiaStatoSelezionatiCommand.ExecuteAsync(StatoLavoroTest.InCorso);
+
+        var ricaricato = state.TestCases.GetAll().First(tc => tc.Id == conSegnalazione.Id);
+        Assert.Equal(StatoLavoroTest.InCorso, ricaricato.StatoLavoro);
         Assert.Equal(StatoLavoroTest.InCorso, state.TestCases.GetAll().First(tc => tc.Id != conSegnalazione.Id).StatoLavoro);
     }
 

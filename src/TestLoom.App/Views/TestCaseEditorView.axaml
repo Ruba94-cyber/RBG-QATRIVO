@@ -105,7 +105,7 @@
                 <StackPanel Orientation="Horizontal" Spacing="8">
                     <Button Content="{Binding Source={x:Static svc:LocalizationService.Instance}, Path=Lingua, Converter={x:Static svc:TraduciConverter.Instance}, ConverterParameter=ScegliFileBtn}" Classes="Link" Padding="0" FontSize="13" Click="OnScegliFileCampoStrumento" Tag="{Binding}" AutomationProperties.AutomationId="{Binding Nome, StringFormat='Editor_Campo_{0}_ScegliFile'}" />
                     <Button Content="{Binding Source={x:Static svc:LocalizationService.Instance}, Path=Lingua, Converter={x:Static svc:TraduciConverter.Instance}, ConverterParameter=ApriFileBtn}" Classes="Link" Padding="0" FontSize="13" IsVisible="{Binding Valore, Converter={x:Static conv:StringConverters.IsNotNullOrEmpty}}" Command="{Binding #Root.((vm:TestCaseEditorViewModel)DataContext).ApriFileCampoStrumentoCommand}" CommandParameter="{Binding}" />
-                    <Button Content="✕" Classes="Link" Padding="0" FontSize="13" IsVisible="{Binding Valore, Converter={x:Static conv:StringConverters.IsNotNullOrEmpty}}" Command="{Binding #Root.((vm:TestCaseEditorViewModel)DataContext).RimuoviFileCampoStrumentoCommand}" CommandParameter="{Binding}" />
+                    <Button Content="✕" ToolTip.Tip="{Binding Source={x:Static svc:LocalizationService.Instance}, Path=Lingua, Converter={x:Static svc:TraduciConverter.Instance}, ConverterParameter=RimuoviVoceTip}" Classes="Link" Padding="0" FontSize="13" IsVisible="{Binding Valore, Converter={x:Static conv:StringConverters.IsNotNullOrEmpty}}" Command="{Binding #Root.((vm:TestCaseEditorViewModel)DataContext).RimuoviFileCampoStrumentoCommand}" CommandParameter="{Binding}" />
                 </StackPanel>
             </StackPanel>
         </DataTemplate>
@@ -157,7 +157,7 @@
                         <TextBlock FontSize="11" Foreground="{DynamicResource TextMutedBrush}" IsVisible="{Binding MostraEtichettaDefaultPersonale}" Text="{Binding Source={x:Static svc:LocalizationService.Instance}, Path=Lingua, Converter={x:Static svc:TraduciConverter.Instance}, ConverterParameter=DefaultPersonaleEtichetta}" />
                         <TextBlock FontSize="11" Foreground="{DynamicResource TextMutedBrush}" IsVisible="{Binding EDefaultMaster}" Text="{Binding Source={x:Static svc:LocalizationService.Instance}, Path=Lingua, Converter={x:Static svc:TraduciConverter.Instance}, ConverterParameter=DefaultMasterEtichetta}" />
                         <Button Content="{Binding Source={x:Static svc:LocalizationService.Instance}, Path=Lingua, Converter={x:Static svc:TraduciConverter.Instance}, ConverterParameter=RicordaComeMioDefaultBtn}" Classes="Link" Padding="0" FontSize="12"
-                                IsVisible="{Binding MostraRicordaDefault}"
+                                IsVisible="{Binding MostraRicordaDefault}" Opacity="{Binding $self.IsEffectivelyEnabled, Converter={x:Static local:AttivoOpacitaConverter.Instance}}"
                                 Command="{Binding #Root.((vm:TestCaseEditorViewModel)DataContext).SalvaValoreComeMioDefaultCommand}" CommandParameter="{Binding CampoPerRicordareDefault}"
                                 AutomationProperties.AutomationId="{Binding AutomationIdRicordaDefault}"
                                 ToolTip.Tip="{Binding Source={x:Static svc:LocalizationService.Instance}, Path=Lingua, Converter={x:Static svc:TraduciConverter.Instance}, ConverterParameter=RicordaComeMioDefaultTooltip}" />
@@ -181,7 +181,7 @@
                         <TextBlock FontSize="11" Foreground="{DynamicResource TextMutedBrush}" IsVisible="{Binding MostraEtichettaDefaultPersonale}" Text="{Binding Source={x:Static svc:LocalizationService.Instance}, Path=Lingua, Converter={x:Static svc:TraduciConverter.Instance}, ConverterParameter=DefaultPersonaleEtichetta}" />
                         <TextBlock FontSize="11" Foreground="{DynamicResource TextMutedBrush}" IsVisible="{Binding EDefaultMaster}" Text="{Binding Source={x:Static svc:LocalizationService.Instance}, Path=Lingua, Converter={x:Static svc:TraduciConverter.Instance}, ConverterParameter=DefaultMasterEtichetta}" />
                         <Button Content="{Binding Source={x:Static svc:LocalizationService.Instance}, Path=Lingua, Converter={x:Static svc:TraduciConverter.Instance}, ConverterParameter=RicordaComeMioDefaultBtn}" Classes="Link" Padding="0" FontSize="12"
-                                IsVisible="{Binding MostraRicordaDefault}"
+                                IsVisible="{Binding MostraRicordaDefault}" Opacity="{Binding $self.IsEffectivelyEnabled, Converter={x:Static local:AttivoOpacitaConverter.Instance}}"
                                 Command="{Binding #Root.((vm:TestCaseEditorViewModel)DataContext).SalvaValoreComeMioDefaultCommand}" CommandParameter="{Binding CampoPerRicordareDefault}"
                                 AutomationProperties.AutomationId="{Binding AutomationIdRicordaDefault}"
                                 ToolTip.Tip="{Binding Source={x:Static svc:LocalizationService.Instance}, Path=Lingua, Converter={x:Static svc:TraduciConverter.Instance}, ConverterParameter=RicordaComeMioDefaultTooltip}" />
@@ -205,7 +205,7 @@
                         <TextBlock FontSize="11" Foreground="{DynamicResource TextMutedBrush}" IsVisible="{Binding MostraEtichettaDefaultPersonale}" Text="{Binding Source={x:Static svc:LocalizationService.Instance}, Path=Lingua, Converter={x:Static svc:TraduciConverter.Instance}, ConverterParameter=DefaultPersonaleEtichetta}" />
                         <TextBlock FontSize="11" Foreground="{DynamicResource TextMutedBrush}" IsVisible="{Binding EDefaultMaster}" Text="{Binding Source={x:Static svc:LocalizationService.Instance}, Path=Lingua, Converter={x:Static svc:TraduciConverter.Instance}, ConverterParameter=DefaultMasterEtichetta}" />
                         <Button Content="{Binding Source={x:Static svc:LocalizationService.Instance}, Path=Lingua, Converter={x:Static svc:TraduciConverter.Instance}, ConverterParameter=RicordaComeMioDefaultBtn}" Classes="Link" Padding="0" FontSize="12"
-                                IsVisible="{Binding MostraRicordaDefault}"
+                                IsVisible="{Binding MostraRicordaDefault}" Opacity="{Binding $self.IsEffectivelyEnabled, Converter={x:Static local:AttivoOpacitaConverter.Instance}}"
                                 Command="{Binding #Root.((vm:TestCaseEditorViewModel)DataContext).SalvaValoreComeMioDefaultCommand}" CommandParameter="{Binding CampoPerRicordareDefault}"
                                 AutomationProperties.AutomationId="{Binding AutomationIdRicordaDefault}"
                                 ToolTip.Tip="{Binding Source={x:Static svc:LocalizationService.Instance}, Path=Lingua, Converter={x:Static svc:TraduciConverter.Instance}, ConverterParameter=RicordaComeMioDefaultTooltip}" />
@@ -229,7 +229,7 @@
                         <TextBlock FontSize="11" Foreground="{DynamicResource TextMutedBrush}" IsVisible="{Binding MostraEtichettaDefaultPersonale}" Text="{Binding Source={x:Static svc:LocalizationService.Instance}, Path=Lingua, Converter={x:Static svc:TraduciConverter.Instance}, ConverterParameter=DefaultPersonaleEtichetta}" />
                         <TextBlock FontSize="11" Foreground="{DynamicResource TextMutedBrush}" IsVisible="{Binding EDefaultMaster}" Text="{Binding Source={x:Static svc:LocalizationService.Instance}, Path=Lingua, Converter={x:Static svc:TraduciConverter.Instance}, ConverterParameter=DefaultMasterEtichetta}" />
                         <Button Content="{Binding Source={x:Static svc:LocalizationService.Instance}, Path=Lingua, Converter={x:Static svc:TraduciConverter.Instance}, ConverterParameter=RicordaComeMioDefaultBtn}" Classes="Link" Padding="0" FontSize="12"
-                                IsVisible="{Binding MostraRicordaDefault}"
+                                IsVisible="{Binding MostraRicordaDefault}" Opacity="{Binding $self.IsEffectivelyEnabled, Converter={x:Static local:AttivoOpacitaConverter.Instance}}"
                                 Command="{Binding #Root.((vm:TestCaseEditorViewModel)DataContext).SalvaValoreComeMioDefaultCommand}" CommandParameter="{Binding CampoPerRicordareDefault}"
                                 AutomationProperties.AutomationId="{Binding AutomationIdRicordaDefault}"
                                 ToolTip.Tip="{Binding Source={x:Static svc:LocalizationService.Instance}, Path=Lingua, Converter={x:Static svc:TraduciConverter.Instance}, ConverterParameter=RicordaComeMioDefaultTooltip}" />
@@ -327,9 +327,9 @@
                                                             <TextBlock Text="{Binding Guasto}" FontWeight="SemiBold" AutomationProperties.AutomationId="{Binding Uid, StringFormat='Editor_Condizione_{0}_DtcGestito_Text'}" />
                                                             <TextBlock Text="{Binding DtcPasso, Converter={x:Static local:PassoDtcLabelConverter.Instance}}" Classes="Muted" />
                                                         </StackPanel>
-                                                        <Button Classes="Secondary" Content="+ Devalidazione (facoltativa)" Padding="8,2" FontSize="12" HorizontalAlignment="Left"
+                                                        <Button Classes="Secondary" Content="{Binding Source={x:Static svc:LocalizationService.Instance}, Path=Lingua, Converter={x:Static svc:TraduciConverter.Instance}, ConverterParameter=DevalFacoltativaBtn}" Padding="8,2" FontSize="12" HorizontalAlignment="Left"
                                                                 IsVisible="{Binding HaDevalidazioneInseribile}" Click="OnInserisciDevalidazioneFacoltativa"
-                                                                ToolTip.Tip="La validazione non è conforme: la devalidazione non è richiesta, ma puoi inserirla comunque."
+                                                                ToolTip.Tip="{Binding Source={x:Static svc:LocalizationService.Instance}, Path=Lingua, Converter={x:Static svc:TraduciConverter.Instance}, ConverterParameter=DevalFacoltativaTip}"
                                                                 AutomationProperties.AutomationId="{Binding Uid, StringFormat='Editor_Condizione_{0}_Devalidazione_Aggiungi_Button'}" />
                                                         <TextBlock Text="{Binding DtcStatoTesto}" Classes="Muted" FontSize="12" IsVisible="{Binding RiguardaDtc}" TextWrapping="Wrap"
                                                                    AutomationProperties.AutomationId="{Binding Uid, StringFormat='Editor_Condizione_{0}_DtcStato_Text'}" />
@@ -361,13 +361,13 @@
                                                            Text="{Binding Source={x:Static svc:LocalizationService.Instance}, Path=Lingua, Converter={x:Static svc:TraduciConverter.Instance}, ConverterParameter=DurataNonValidaMsg}"
                                                            AutomationProperties.AutomationId="{Binding Uid, StringFormat='Editor_Condizione_{0}_Durata_Errore'}" />
                                                     <StackPanel Orientation="Horizontal" Spacing="4" AutomationProperties.AutomationId="{Binding Uid, StringFormat='Editor_Condizione_{0}_Durata_Pannello'}">
-                                                        <Button Classes="Secondary" Content="-5" Width="48" CommandParameter="{Binding}"
+                                                        <Button Classes="Secondary" Content="-5" ToolTip.Tip="{Binding Source={x:Static svc:LocalizationService.Instance}, Path=Lingua, Converter={x:Static svc:TraduciConverter.Instance}, ConverterParameter=DurataMeno5Tip}" Width="48" CommandParameter="{Binding}"
                                                                 Command="{Binding #Root.((vm:TestCaseEditorViewModel)DataContext).DecrementaDurataOperazioneCommand}"
                                                                 AutomationProperties.AutomationId="{Binding Uid, StringFormat='Editor_Condizione_{0}_DurataMeno5_Button'}" />
                                                         <TextBox Classes="Field" Width="96" Text="{Binding DurataTesto.Testo, Mode=TwoWay}"
                                                                  PlaceholderText="{Binding Source={x:Static svc:LocalizationService.Instance}, Path=Lingua, Converter={x:Static svc:TraduciConverter.Instance}, ConverterParameter=DurataPlaceholder}"
                                                                  AutomationProperties.AutomationId="{Binding Uid, StringFormat='Editor_Condizione_{0}_Durata_TextBox'}" />
-                                                        <Button Classes="Secondary" Content="+5" Width="48" CommandParameter="{Binding}"
+                                                        <Button Classes="Secondary" Content="+5" ToolTip.Tip="{Binding Source={x:Static svc:LocalizationService.Instance}, Path=Lingua, Converter={x:Static svc:TraduciConverter.Instance}, ConverterParameter=DurataPiu5Tip}" Width="48" CommandParameter="{Binding}"
                                                                 Command="{Binding #Root.((vm:TestCaseEditorViewModel)DataContext).IncrementaDurataOperazioneCommand}"
                                                                 AutomationProperties.AutomationId="{Binding Uid, StringFormat='Editor_Condizione_{0}_DurataPiu5_Button'}" />
                                                     </StackPanel>
@@ -618,7 +618,7 @@
     </DataTemplate>
 </UserControl.Resources>
 
-    <Grid RowDefinitions="Auto,*" IsEnabled="{Binding InterazioneEditorAbilitata}">
+    <Grid RowDefinitions="Auto,*,Auto" IsEnabled="{Binding InterazioneEditorAbilitata}">
     <!-- Barra sempre visibile: stato del documento, salto alle sezioni e azioni principali restano
          raggiungibili anche nei test molto lunghi. -->
     <Border Grid.Row="0" Background="{DynamicResource SurfaceBrush}" BorderBrush="{DynamicResource BorderSubtleBrush}" BorderThickness="0,0,0,1" Padding="20,10" ZIndex="10">
@@ -701,7 +701,7 @@
                        ToolTip.Tip="{Binding Source={x:Static svc:LocalizationService.Instance}, Path=Lingua, Converter={x:Static svc:TraduciConverter.Instance}, ConverterParameter=ModificheNonSalvateTitolo}" />
             <StackPanel Grid.Column="2" Orientation="Horizontal" Spacing="8">
                 <Button Content="{Binding Source={x:Static svc:LocalizationService.Instance}, Path=Lingua, Converter={x:Static svc:TraduciConverter.Instance}, ConverterParameter=TornaAllaLista}" Classes="Secondary" Command="{Binding AnnullaCommand}" AutomationProperties.AutomationId="Editor_Cancel_Button" />
-                <ToggleButton Classes="Link" IsChecked="{Binding ParametriApertiInLettura, Mode=TwoWay}" IsVisible="{Binding !InModifica}"
+                <ToggleButton Classes="Scelta" IsChecked="{Binding ParametriApertiInLettura, Mode=TwoWay}" IsVisible="{Binding !InModifica}"
                               Content="{Binding Source={x:Static svc:LocalizationService.Instance}, Path=Lingua, Converter={x:Static svc:TraduciConverter.Instance}, ConverterParameter=EditorParametriStrumentoLetturaToggle}"
                               AutomationProperties.AutomationId="Editor_ParametriStrumento_Lettura_Toggle" />
                 <Button Content="{Binding Source={x:Static svc:LocalizationService.Instance}, Path=Lingua, Converter={x:Static svc:TraduciConverter.Instance}, ConverterParameter=Modifica}" Classes="Secondary" Command="{Binding IniziaModificaCommand}" IsVisible="{Binding MostraPulsanteModifica}" IsEnabled="{Binding PuoModificare}" AutomationProperties.AutomationId="Editor_EditMode_Button" />
@@ -719,12 +719,15 @@
                     <StackPanel Orientation="Horizontal" Spacing="8">
                         <TextBlock Classes="PageTitle" Text="{Binding TitoloPagina}" AutomationProperties.AutomationId="Editor_Title_Text" />
                     </StackPanel>
-                    <TextBlock Classes="Muted" IsVisible="{Binding !IsNew}">
+                    <TextBlock Classes="Muted" TextWrapping="Wrap" Margin="0,0,12,0" IsVisible="{Binding !IsNew}">
                         <Run Text="{Binding Source={x:Static svc:LocalizationService.Instance}, Path=Lingua, Converter={x:Static svc:TraduciConverter.Instance}, ConverterParameter=UltimaModificaPrefix}" /><Run Text="{Binding TestCase.UltimaModifica, StringFormat={}{0:dd/MM/yyyy HH:mm}}" />
                         <Run Text="{Binding Source={x:Static svc:LocalizationService.Instance}, Path=Lingua, Converter={x:Static svc:TraduciConverter.Instance}, ConverterParameter=DaSuffix}" /><Run Text="{Binding TestCase.ModificatoDa}" />
                     </TextBlock>
                 </StackPanel>
                 <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="8">
+                    <Border Classes="Banner BannerAvviso" Margin="0" Padding="8,4" VerticalAlignment="Center" IsVisible="{Binding VisualizzaStorico}">
+                        <TextBlock Text="{Binding Source={x:Static svc:LocalizationService.Instance}, Path=Lingua, Converter={x:Static svc:TraduciConverter.Instance}, ConverterParameter=RevisioneStoricaSolaLettura}" FontSize="12" />
+                    </Border>
                     <Button Classes="Secondary" Padding="8,4"
                             Content="{Binding Source={x:Static svc:LocalizationService.Instance}, Path=Lingua, Converter={x:Static svc:TraduciConverter.Instance}, ConverterParameter=EditorQuickMode}"
                             Command="{Binding AttivaModalitaRapidaCommand}" IsVisible="{Binding !ModoEditorRapido}"
@@ -736,16 +739,13 @@
                     <!-- Menu REV (Addendum §6, feedback QA): naviga qualunque revisione, non solo un'etichetta
                          statica — Dettagli/Operazioni sotto si aggiornano di conseguenza (in sola lettura se
                          non è la revisione corrente). -->
-                    <ComboBox controls:ElencoConRicerca.Attivo="True" ItemsSource="{Binding RevisioniPerMenu}" SelectedItem="{Binding RevisioneVisualizzata}" IsVisible="{Binding HaRevisioneCorrente}" MinWidth="200" AutomationProperties.AutomationId="Editor_MenuRev_Combo">
+                    <ComboBox controls:ElencoConRicerca.Attivo="True" ItemsSource="{Binding RevisioniPerMenu}" SelectedItem="{Binding RevisioneVisualizzata}" IsVisible="{Binding HaRevisioneCorrente}" VerticalAlignment="Center" MinWidth="200" AutomationProperties.AutomationId="Editor_MenuRev_Combo">
                         <ComboBox.ItemTemplate>
                             <DataTemplate x:DataType="models:Esecuzione">
                                 <TextBlock Text="{Binding Converter={x:Static local:EsecuzioneRevLabelConverter.Instance}}" FontSize="13" />
                             </DataTemplate>
                         </ComboBox.ItemTemplate>
                     </ComboBox>
-                    <Border Classes="Banner BannerAvviso" Padding="8,4" IsVisible="{Binding VisualizzaStorico}">
-                        <TextBlock Text="{Binding Source={x:Static svc:LocalizationService.Instance}, Path=Lingua, Converter={x:Static svc:TraduciConverter.Instance}, ConverterParameter=RevisioneStoricaSolaLettura}" FontSize="12" />
-                    </Border>
                     <Button Content="{Binding Source={x:Static svc:LocalizationService.Instance}, Path=Lingua, Converter={x:Static svc:TraduciConverter.Instance}, ConverterParameter=DuplicaComeNuovoTest}" Classes="Secondary" Command="{Binding DuplicaTestCommand}" IsVisible="{Binding !IsNew}" IsEnabled="{Binding PuoModificare}" ToolTip.Tip="{Binding Source={x:Static svc:LocalizationService.Instance}, Path=Lingua, Converter={x:Static svc:TraduciConverter.Instance}, ConverterParameter=DuplicaTooltip}" />
                     <Button Content="{Binding Source={x:Static svc:LocalizationService.Instance}, Path=Lingua, Converter={x:Static svc:TraduciConverter.Instance}, ConverterParameter=Archivia}" Classes="Danger" Command="{Binding EliminaTestCaseCommand}" AutomationProperties.AutomationId="Editor_Archivia_Button" IsVisible="{Binding !IsNew}" IsEnabled="{Binding PuoModificare}" />
                 </StackPanel>
@@ -787,7 +787,7 @@
                                AutomationProperties.AutomationId="Editor_Quick_EstaStatus_Text" />
                     <!-- Coda di lavoro della Rapida: filtro, prossima da eseguire, chiusura delle restanti. Stessi esiti rapidi delle righe. -->
                     <WrapPanel Orientation="Horizontal" IsVisible="{Binding HaOperazioniRapide}">
-                        <ToggleButton Margin="0,0,8,4" IsChecked="{Binding SoloDaEseguireRapido, Mode=TwoWay}" Content="{Binding Source={x:Static svc:LocalizationService.Instance}, Path=Lingua, Converter={x:Static svc:TraduciConverter.Instance}, ConverterParameter=EditorQuickOnlyTodo}"
+                        <ToggleButton Classes="Scelta" Margin="0,0,8,4" IsChecked="{Binding SoloDaEseguireRapido, Mode=TwoWay}" Content="{Binding Source={x:Static svc:LocalizationService.Instance}, Path=Lingua, Converter={x:Static svc:TraduciConverter.Instance}, ConverterParameter=EditorQuickOnlyTodo}"
                                       AutomationProperties.AutomationId="Editor_Quick_OnlyTodo_Toggle" />
                         <Button Classes="Secondary" Margin="0,0,8,4" Click="OnProssimaDaEseguire" Content="{Binding Source={x:Static svc:LocalizationService.Instance}, Path=Lingua, Converter={x:Static svc:TraduciConverter.Instance}, ConverterParameter=EditorQuickNextTodo}"
                                 ToolTip.Tip="{Binding Source={x:Static svc:LocalizationService.Instance}, Path=Lingua, Converter={x:Static svc:TraduciConverter.Instance}, ConverterParameter=EditorQuickNextTodoHelp}"
@@ -798,7 +798,7 @@
                     </WrapPanel>
                     <!-- Rapida = solo i campi obbligatori; questo interruttore riapre tutti i campi opzionali. -->
                     <StackPanel Orientation="Horizontal" Spacing="10" IsVisible="{Binding HaCampiOpzionaliRapido}">
-                        <ToggleButton IsChecked="{Binding MostraTuttiICampiRapido, Mode=TwoWay}"
+                        <ToggleButton Classes="Scelta" IsChecked="{Binding MostraTuttiICampiRapido, Mode=TwoWay}"
                                       Content="{Binding Source={x:Static svc:LocalizationService.Instance}, Path=Lingua, Converter={x:Static svc:TraduciConverter.Instance}, ConverterParameter=EditorQuickAllFields}"
                                       AutomationProperties.AutomationId="Editor_Quick_AllFields_Toggle" />
                         <TextBlock Classes="Muted" VerticalAlignment="Center" IsVisible="{Binding !MostraTuttiICampiRapido}"
@@ -874,51 +874,7 @@
                 </ItemsControl.ItemTemplate>
             </ItemsControl>
 
-            <!-- Errori validazione -->
-            <ItemsControl ItemsSource="{Binding ErroriValidazione}" AutomationProperties.AutomationId="Editor_ValidationErrors_List">
-                <ItemsControl.ItemTemplate>
-                    <DataTemplate x:DataType="x:String">
-                        <Border Classes="Banner BannerErrore"><Grid ColumnDefinitions="*,Auto"><TextBlock Text="{Binding}" TextWrapping="Wrap" /><Button Grid.Column="1" Content="×" Classes="Link" VerticalAlignment="Top" Command="{Binding #Root.((vm:TestCaseEditorViewModel)DataContext).RimuoviErroreValidazioneCommand}" CommandParameter="{Binding}" ToolTip.Tip="{Binding Source={x:Static svc:LocalizationService.Instance}, Path=Lingua, Converter={x:Static svc:TraduciConverter.Instance}, ConverterParameter=ChiudiMessaggioTooltip}" AutomationProperties.AutomationId="Editor_ErroreValidazione_Chiudi_Button" /></Grid></Border>
-                    </DataTemplate>
-                </ItemsControl.ItemTemplate>
-            </ItemsControl>
-            <Border Classes="Banner BannerErrore" IsVisible="{Binding RilascioLockInAttesa}" Margin="0,8,0,0">
-                <Grid ColumnDefinitions="*,Auto" ColumnSpacing="8">
-                    <TextBlock Text="{Binding MessaggioRilascioLock}" TextWrapping="Wrap" AutomationProperties.AutomationId="Editor_RilascioLock_Text" />
-                    <Button Grid.Column="1" Content="{Binding Source={x:Static svc:LocalizationService.Instance}, Path=Lingua, Converter={x:Static svc:TraduciConverter.Instance}, ConverterParameter=RiprovaIndice}" Classes="Link" Command="{Binding RiprovaRilascioLockCommand}" AutomationProperties.AutomationId="Editor_RiprovaRilascioLock_Button" />
-                </Grid>
-            </Border>
-            <Border Classes="Banner BannerErrore" IsVisible="{Binding RilascioLockCatalogoInAttesa}" Margin="0,8,0,0">
-                <Grid ColumnDefinitions="*,Auto" ColumnSpacing="8">
-                    <TextBlock Text="{Binding MessaggioRilascioLockCatalogo}" TextWrapping="Wrap" AutomationProperties.AutomationId="Editor_RilascioLockCatalogo_Text" />
-                    <Button Grid.Column="1" Content="{Binding Source={x:Static svc:LocalizationService.Instance}, Path=Lingua, Converter={x:Static svc:TraduciConverter.Instance}, ConverterParameter=RiprovaIndice}" Classes="Link" Command="{Binding RiprovaRilascioLockCatalogoCommand}" AutomationProperties.AutomationId="Editor_RiprovaRilascioLockCatalogo_Button" />
-                </Grid>
-            </Border>
-
             <!-- Conferma fuori categoria -->
-            <!-- Candidati iterazione -->
-            <Border Classes="Banner BannerInfo" IsVisible="{Binding HaCandidatiIterazione}">
-                <StackPanel Spacing="8">
-                    <TextBlock Text="{Binding Source={x:Static svc:LocalizationService.Instance}, Path=Lingua, Converter={x:Static svc:TraduciConverter.Instance}, ConverterParameter=TrovatiTestSimili}" FontWeight="SemiBold" TextWrapping="Wrap" />
-                    <ItemsControl ItemsSource="{Binding CandidatiIterazione}">
-                        <ItemsControl.ItemTemplate>
-                            <DataTemplate x:DataType="svc:TestCaseCandidato">
-                                <Grid ColumnDefinitions="*,Auto" Margin="0,3">
-                                    <StackPanel Grid.Column="0" Spacing="1" VerticalAlignment="Center">
-                                        <TextBlock Text="{Binding Etichetta}" FontWeight="SemiBold" />
-                                        <TextBlock Text="{Binding TestCase.DescrizioneBreve}" Classes="Muted" FontSize="12" TextWrapping="Wrap"
-                                                   IsVisible="{Binding TestCase.DescrizioneBreve, Converter={x:Static conv:StringConverters.IsNotNullOrEmpty}}" />
-                                    </StackPanel>
-                                    <Button Grid.Column="1" Content="{Binding Source={x:Static svc:LocalizationService.Instance}, Path=Lingua, Converter={x:Static svc:TraduciConverter.Instance}, ConverterParameter=ApriTestBtn}" Classes="Link"
-                                            Tag="{Binding TestCase.Id}" Click="OnApriTestCorrelatoInFinestra" />
-                                </Grid>
-                            </DataTemplate>
-                        </ItemsControl.ItemTemplate>
-                    </ItemsControl>
-                    <TextBlock Text="{Binding Source={x:Static svc:LocalizationService.Instance}, Path=Lingua, Converter={x:Static svc:TraduciConverter.Instance}, ConverterParameter=PuoiIgnorareContinua}" Classes="Muted" />
-                </StackPanel>
-            </Border>
-
             <!-- Candidati correlati -->
             <Border Classes="Banner BannerInfo" IsVisible="{Binding HaCandidatiCorrelati}">
                 <StackPanel Spacing="8">
@@ -1133,7 +1089,7 @@
                             </Grid>
                             <ItemsControl ItemsSource="{Binding VeicoliSelezionatiVisual}" AutomationProperties.AutomationId="Editor_VeicoliChip_List">
                                 <ItemsControl.ItemsPanel><ItemsPanelTemplate><WrapPanel /></ItemsPanelTemplate></ItemsControl.ItemsPanel>
-                                <ItemsControl.ItemTemplate><DataTemplate x:DataType="x:String"><Border Classes="Badge" Background="{DynamicResource InfoBackgroundBrush}" Margin="0,4,6,0"><StackPanel Orientation="Horizontal" Spacing="5"><TextBlock Text="{Binding}"/><Button Content="x" Classes="Link" Padding="0" Command="{Binding #Root.((vm:TestCaseEditorViewModel)DataContext).RimuoviVeicoloCommand}" CommandParameter="{Binding}" AutomationProperties.AutomationId="{Binding StringFormat='Editor_VeicoloChip_{0}_Rimuovi_Button'}"/></StackPanel></Border></DataTemplate></ItemsControl.ItemTemplate>
+                                <ItemsControl.ItemTemplate><DataTemplate x:DataType="x:String"><Border Classes="Badge" Background="{DynamicResource InfoBackgroundBrush}" Margin="0,4,6,0"><StackPanel Orientation="Horizontal" Spacing="5"><TextBlock Text="{Binding}"/><Button Content="x" ToolTip.Tip="{Binding Source={x:Static svc:LocalizationService.Instance}, Path=Lingua, Converter={x:Static svc:TraduciConverter.Instance}, ConverterParameter=RimuoviVoceTip}" Classes="Link" Padding="0" Command="{Binding #Root.((vm:TestCaseEditorViewModel)DataContext).RimuoviVeicoloCommand}" CommandParameter="{Binding}" AutomationProperties.AutomationId="{Binding StringFormat='Editor_VeicoloChip_{0}_Rimuovi_Button'}"/></StackPanel></Border></DataTemplate></ItemsControl.ItemTemplate>
                             </ItemsControl>
                             <ComboBox controls:ElencoConRicerca.Attivo="True" x:Name="GammaMultiSelect" Classes="Field" AutomationProperties.AutomationId="Editor_Gamma_ComboBox" PlaceholderText="{Binding Source={x:Static services:LocalizationService.Instance}, Path=Lingua, Converter={x:Static services:TraduciConverter.Instance}, ConverterParameter=TcSelezionaTuttaGammaPlaceholder}" ItemsSource="{Binding GammeDisponibili}" SelectionChanged="OnSelezionaGamma" />
                         </StackPanel>
@@ -1144,7 +1100,7 @@
                             </StackPanel>
                             <ItemsControl ItemsSource="{Binding EcuVisual}">
                                 <ItemsControl.ItemsPanel><ItemsPanelTemplate><WrapPanel /></ItemsPanelTemplate></ItemsControl.ItemsPanel>
-                                <ItemsControl.ItemTemplate><DataTemplate x:DataType="x:String"><Border Classes="Badge" Background="{DynamicResource IndigoSoftBrush}" Margin="0,0,6,4"><StackPanel Orientation="Horizontal" Spacing="5"><TextBlock Text="{Binding}"/><Button Content="✕" Classes="Link" Padding="0" Command="{Binding #Root.((vm:TestCaseEditorViewModel)DataContext).RimuoviEcuCommand}" CommandParameter="{Binding}"/></StackPanel></Border></DataTemplate></ItemsControl.ItemTemplate>
+                                <ItemsControl.ItemTemplate><DataTemplate x:DataType="x:String"><Border Classes="Badge" Background="{DynamicResource IndigoSoftBrush}" Margin="0,0,6,4"><StackPanel Orientation="Horizontal" Spacing="5"><TextBlock Text="{Binding}"/><Button Content="✕" ToolTip.Tip="{Binding Source={x:Static svc:LocalizationService.Instance}, Path=Lingua, Converter={x:Static svc:TraduciConverter.Instance}, ConverterParameter=RimuoviVoceTip}" Classes="Link" Padding="0" Command="{Binding #Root.((vm:TestCaseEditorViewModel)DataContext).RimuoviEcuCommand}" CommandParameter="{Binding}"/></StackPanel></Border></DataTemplate></ItemsControl.ItemTemplate>
                             </ItemsControl>
                             <Button Classes="Field" Content="{Binding Source={x:Static svc:LocalizationService.Instance}, Path=Lingua, Converter={x:Static svc:TraduciConverter.Instance}, ConverterParameter=ScegliEcuPlaceholder}" Command="{Binding ScegliEcuCommand}" AutomationProperties.AutomationId="Editor_ScegliEcu_Button" />
                             <Grid ColumnDefinitions="*,Auto" IsVisible="{Binding PuoAggiungereCampiSistemaRapidi}">
@@ -1180,7 +1136,7 @@
                                     <Border Classes="Badge" Background="{DynamicResource SuccessBackgroundBrush}" Margin="0,0,6,6">
                                         <StackPanel Orientation="Horizontal" Spacing="6">
                                             <TextBlock Text="{Binding}" />
-                                            <Button Content="✕" Classes="Link" Padding="0" FontSize="11"
+                                            <Button Content="✕" ToolTip.Tip="{Binding Source={x:Static svc:LocalizationService.Instance}, Path=Lingua, Converter={x:Static svc:TraduciConverter.Instance}, ConverterParameter=RimuoviVoceTip}" Classes="Link" Padding="0" FontSize="11"
                                                     Command="{Binding #Root.((vm:TestCaseEditorViewModel)DataContext).RimuoviFunzionalitaCommand}" CommandParameter="{Binding}" />
                                         </StackPanel>
                                     </Border>
@@ -1459,6 +1415,32 @@
                             </DataTemplate>
                         </ItemsControl.ItemTemplate>
                     </ItemsControl>
+                </StackPanel>
+            </Border>
+
+            <!-- Test da riusare: qui, sotto le scelte di veicolo/componente/funzionalità e prima di avviare l'esecuzione, è il momento in cui
+                 l'operatore decide se continuare un Test esistente o crearne uno nuovo. -->
+            <Border Classes="Banner BannerInfo" IsVisible="{Binding HaCandidatiIterazione}" BorderThickness="2" AutomationProperties.AutomationId="Editor_TestDaRiusare_Banner">
+                <StackPanel Spacing="8">
+                    <TextBlock Text="{Binding Source={x:Static svc:LocalizationService.Instance}, Path=Lingua, Converter={x:Static svc:TraduciConverter.Instance}, ConverterParameter=SuggTestTitolo}" FontWeight="SemiBold" TextWrapping="Wrap" />
+                    <ItemsControl ItemsSource="{Binding CandidatiIterazione}" AutomationProperties.AutomationId="Editor_TestDaRiusare_List">
+                        <ItemsControl.ItemTemplate>
+                            <DataTemplate x:DataType="svc:TestCaseCandidato">
+                                <StackPanel Spacing="2" Margin="0,3">
+                                    <TextBlock Text="{Binding Etichetta}" FontWeight="SemiBold" TextWrapping="Wrap" />
+                                    <TextBlock Text="{Binding Motivo}" TextWrapping="Wrap" />
+                                    <WrapPanel>
+                                        <Button Content="{Binding Source={x:Static svc:LocalizationService.Instance}, Path=Lingua, Converter={x:Static svc:TraduciConverter.Instance}, ConverterParameter=SuggTestContinuaBtn}" Margin="0,2,8,0"
+                                                Command="{Binding #Root.((vm:TestCaseEditorViewModel)DataContext).ContinuaCandidatoCommand}" CommandParameter="{Binding}"
+                                                ToolTip.Tip="{Binding Source={x:Static svc:LocalizationService.Instance}, Path=Lingua, Converter={x:Static svc:TraduciConverter.Instance}, ConverterParameter=SuggTestContinuaTip}" AutomationProperties.AutomationId="Editor_TestDaRiusare_Continua_Button" />
+                                        <Button Content="{Binding Source={x:Static svc:LocalizationService.Instance}, Path=Lingua, Converter={x:Static svc:TraduciConverter.Instance}, ConverterParameter=ApriTestBtn}" Classes="Link" Margin="0,2,0,0"
+                                                Tag="{Binding TestCase.Id}" Click="OnApriTestCorrelatoInFinestra" />
+                                    </WrapPanel>
+                                </StackPanel>
+                            </DataTemplate>
+                        </ItemsControl.ItemTemplate>
+                    </ItemsControl>
+                    <TextBlock Text="{Binding Source={x:Static svc:LocalizationService.Instance}, Path=Lingua, Converter={x:Static svc:TraduciConverter.Instance}, ConverterParameter=PuoiIgnorareContinua}" Classes="Muted" TextWrapping="Wrap" />
                 </StackPanel>
             </Border>
 
@@ -1928,7 +1910,7 @@
                                         <Button Content="⛓" Classes="Link" IsVisible="{Binding EtichettaOperazione, Converter={x:Static StringConverters.IsNotNullOrEmpty}}"
                                                 ToolTip.Tip="{Binding Source={x:Static svc:LocalizationService.Instance}, Path=Lingua, Converter={x:Static svc:TraduciConverter.Instance}, ConverterParameter=EvidenzaOperazioneScollega}"
                                                 Command="{Binding #Root.((vm:TestCaseEditorViewModel)DataContext).ScollegaEvidenzaOperazioneCommand}" AutomationProperties.AutomationId="{Binding Uid, StringFormat='Editor_Allegato_{0}_Scollega_Button'}" CommandParameter="{Binding}" />
-                                        <Button Content="✕" Classes="Link"
+                                        <Button Content="✕" ToolTip.Tip="{Binding Source={x:Static svc:LocalizationService.Instance}, Path=Lingua, Converter={x:Static svc:TraduciConverter.Instance}, ConverterParameter=RimuoviVoceTip}" Classes="Link"
                                                 Command="{Binding #Root.((vm:TestCaseEditorViewModel)DataContext).RimuoviAllegatoCommand}" AutomationProperties.AutomationId="{Binding Uid, StringFormat='Editor_Allegato_{0}_Rimuovi_Button'}" CommandParameter="{Binding}" />
                                     </StackPanel>
                                 </Grid>
@@ -1962,14 +1944,14 @@
                                     <Border Classes="Badge" Background="{DynamicResource SuccessBackgroundBrush}" Margin="0,0,6,6">
                                         <StackPanel Orientation="Horizontal" Spacing="6">
                                             <TextBlock Text="{Binding}" />
-                                            <Button Tag="{Binding}" Click="OnApriRequisitoPolarion" Padding="6,0" FontSize="11" Foreground="White"
+                                            <Button Classes="Colorato" Tag="{Binding}" Click="OnApriRequisitoPolarion" Padding="6,0" FontSize="11" Foreground="White"
                                                     AutomationProperties.AutomationId="{Binding, StringFormat='Editor_Requisito_{0}_Ticketing_Button'}">
                                                 <Button.IsVisible><MultiBinding Converter="{x:Static local:RequisitoPolarionBadgeConverter.Instance}" ConverterParameter="visibile"><Binding Path="." /><Binding Path="#Root.((vm:TestCaseEditorViewModel)DataContext).PolarionPaths" /><Binding Path="#Root.((vm:TestCaseEditorViewModel)DataContext).PolarionRequisitiVersione" /></MultiBinding></Button.IsVisible>
                                                 <Button.Background><MultiBinding Converter="{x:Static local:RequisitoPolarionBadgeConverter.Instance}" ConverterParameter="pennello"><Binding Path="." /><Binding Path="#Root.((vm:TestCaseEditorViewModel)DataContext).PolarionPaths" /><Binding Path="#Root.((vm:TestCaseEditorViewModel)DataContext).PolarionRequisitiVersione" /></MultiBinding></Button.Background>
                                                 <ToolTip.Tip><MultiBinding Converter="{x:Static local:RequisitoPolarionBadgeConverter.Instance}" ConverterParameter="tooltip"><Binding Path="." /><Binding Path="#Root.((vm:TestCaseEditorViewModel)DataContext).PolarionPaths" /><Binding Path="#Root.((vm:TestCaseEditorViewModel)DataContext).PolarionRequisitiVersione" /></MultiBinding></ToolTip.Tip>
                                                 <Button.Content><MultiBinding Converter="{x:Static local:RequisitoPolarionBadgeConverter.Instance}" ConverterParameter="testo"><Binding Path="." /><Binding Path="#Root.((vm:TestCaseEditorViewModel)DataContext).PolarionPaths" /><Binding Path="#Root.((vm:TestCaseEditorViewModel)DataContext).PolarionRequisitiVersione" /></MultiBinding></Button.Content>
                                             </Button>
-                                            <Button Content="✕" Classes="Link" Padding="0" FontSize="11"
+                                            <Button Content="✕" ToolTip.Tip="{Binding Source={x:Static svc:LocalizationService.Instance}, Path=Lingua, Converter={x:Static svc:TraduciConverter.Instance}, ConverterParameter=RimuoviVoceTip}" Classes="Link" Padding="0" FontSize="11"
                                                     Command="{Binding #Root.((vm:TestCaseEditorViewModel)DataContext).RimuoviRequisitoCommand}" CommandParameter="{Binding}" AutomationProperties.AutomationId="{Binding, StringFormat='Editor_Requisito_{0}_Rimuovi_Button'}" />
                                         </StackPanel>
                                     </Border>
@@ -1991,7 +1973,7 @@
                                             <TextBlock Text="{Binding}" />
                                             <Button Content="{Binding Source={x:Static svc:LocalizationService.Instance}, Path=Lingua, Converter={x:Static svc:TraduciConverter.Instance}, ConverterParameter=ApriTestCorrelatoBtn}" Classes="Link" Padding="0" FontSize="11"
                                                     Tag="{Binding}" Click="OnApriTestCorrelatoInFinestra" />
-                                            <Button Content="✕" Classes="Link" Padding="0" FontSize="11"
+                                            <Button Content="✕" ToolTip.Tip="{Binding Source={x:Static svc:LocalizationService.Instance}, Path=Lingua, Converter={x:Static svc:TraduciConverter.Instance}, ConverterParameter=RimuoviVoceTip}" Classes="Link" Padding="0" FontSize="11"
                                                     Command="{Binding #Root.((vm:TestCaseEditorViewModel)DataContext).RimuoviTestCorrelatoCommand}" CommandParameter="{Binding}" />
                                         </StackPanel>
                                     </Border>
@@ -2020,7 +2002,7 @@
                                             <Button Grid.Column="1" Content="{Binding Source={x:Static svc:LocalizationService.Instance}, Path=Lingua, Converter={x:Static svc:TraduciConverter.Instance}, ConverterParameter=ApriInPolarionBtn}" Classes="Link" HorizontalAlignment="Left"
                                                     Command="{Binding #Root.((vm:TestCaseEditorViewModel)DataContext).ApriTicketCommand}" CommandParameter="{Binding}" IsVisible="{Binding Url, Converter={x:Static conv:StringConverters.IsNotNullOrEmpty}}"
                                                     AutomationProperties.AutomationId="{Binding Riferimento, StringFormat='Editor_Ticket_{0}_Apri_Button'}" />
-                                            <Button Grid.Column="2" Content="✕" Classes="Link" Padding="0" FontSize="11"
+                                            <Button Grid.Column="2" Content="✕" ToolTip.Tip="{Binding Source={x:Static svc:LocalizationService.Instance}, Path=Lingua, Converter={x:Static svc:TraduciConverter.Instance}, ConverterParameter=RimuoviVoceTip}" Classes="Link" Padding="0" FontSize="11"
                                                     IsEnabled="{Binding #Root.((vm:TestCaseEditorViewModel)DataContext).InModifica}"
                                                     Command="{Binding #Root.((vm:TestCaseEditorViewModel)DataContext).RimuoviTicketCommand}" CommandParameter="{Binding}"
                                                     AutomationProperties.AutomationId="{Binding Riferimento, StringFormat='Editor_Ticket_{0}_Rimuovi_Button'}" />
@@ -2082,7 +2064,7 @@
                                     AutomationProperties.AutomationId="Test_PreparaPacchettoPolarion_Button"
                                     IsEnabled="{Binding !TestRichiedeEcu}" ToolTip.Tip="{Binding PreparaPolarionTooltip}" Click="OnCreaTicket" />
                         </Grid>
-                        <Button Content="Prepara o collega un nuovo TICKET da questo Test (NC/CR)"
+                        <Button Content="{Binding Source={x:Static svc:LocalizationService.Instance}, Path=Lingua, Converter={x:Static svc:TraduciConverter.Instance}, ConverterParameter=EstaPreparaDaTestNcCr}"
                                 Classes="Secondary" HorizontalAlignment="Left" IsEnabled="{Binding InModifica}"
                                 AutomationProperties.AutomationId="Test_Ticket_BrowserHandoff_Button"
                                 Click="OnPreparaEstaDaTest"/>
@@ -2143,7 +2125,7 @@
                                             IsVisible="{Binding #Root.((vm:TestCaseEditorViewModel)DataContext).PuoPromuovereCampiCustom}"
                                             ToolTip.Tip="{Binding Source={x:Static svc:LocalizationService.Instance}, Path=Lingua, Converter={x:Static svc:TraduciConverter.Instance}, ConverterParameter=PromuoviCampoTooltip}"
                                             Command="{Binding #Root.((vm:TestCaseEditorViewModel)DataContext).PromuoviCampoCustomCommand}" CommandParameter="{Binding Chiave}" />
-                                    <Button Grid.Column="3" Content="✕" Classes="Link"
+                                    <Button Grid.Column="3" Content="✕" ToolTip.Tip="{Binding Source={x:Static svc:LocalizationService.Instance}, Path=Lingua, Converter={x:Static svc:TraduciConverter.Instance}, ConverterParameter=RimuoviVoceTip}" Classes="Link"
                                             Command="{Binding #Root.((vm:TestCaseEditorViewModel)DataContext).RimuoviCampoCustomCommand}" CommandParameter="{Binding Chiave}" />
                                 </Grid>
                             </DataTemplate>
@@ -2206,7 +2188,7 @@
                                             <Grid ColumnDefinitions="Auto,Auto,*" ColumnSpacing="8" IsVisible="{Binding !Esclusa}" IsEnabled="{Binding #Root.((vm:TestCaseEditorViewModel)DataContext).InModifica}">
                                                 <ComboBox Grid.Column="0" Classes="Field" MinWidth="150" ItemsSource="{Binding #Root.((vm:TestCaseEditorViewModel)DataContext).SeveritaDisponibili}" SelectedItem="{Binding Severita}" PlaceholderText="{Binding Source={x:Static svc:LocalizationService.Instance}, Path=Lingua, Converter={x:Static svc:TraduciConverter.Instance}, ConverterParameter=SeveritaObbligatoria}" AutomationProperties.AutomationId="{Binding Segnalazione.Uid, StringFormat='Editor_Segnalazione_{0}_Severita_Combo'}"><ComboBox.ItemTemplate><DataTemplate><TextBlock Text="{Binding Converter={x:Static local:WorkflowLabelConverter.Instance}}" /></DataTemplate></ComboBox.ItemTemplate></ComboBox>
                                                 <Button Grid.Column="1" Classes="Primary" Content="{Binding EtichettaAzionePrimaria}" Command="{Binding #Root.((vm:TestCaseEditorViewModel)DataContext).AzionePrimariaSegnalazioneCommand}" CommandParameter="{Binding}" AutomationProperties.AutomationId="{Binding Segnalazione.Uid, StringFormat='Editor_Segnalazione_{0}_Primaria_Button'}" />
-                                                <ToggleButton Grid.Column="2" Classes="Secondary" HorizontalAlignment="Right" Content="{Binding Source={x:Static svc:LocalizationService.Instance}, Path=Lingua, Converter={x:Static svc:TraduciConverter.Instance}, ConverterParameter=AltreAzioniBtn}" IsChecked="{Binding AltreAzioniAperte, Mode=TwoWay}" AutomationProperties.AutomationId="{Binding Segnalazione.Uid, StringFormat='Editor_Segnalazione_{0}_AltreAzioni_Toggle'}" />
+                                                <ToggleButton Grid.Column="2" Classes="Scelta" HorizontalAlignment="Right" Content="{Binding Source={x:Static svc:LocalizationService.Instance}, Path=Lingua, Converter={x:Static svc:TraduciConverter.Instance}, ConverterParameter=AltreAzioniBtn}" IsChecked="{Binding AltreAzioniAperte, Mode=TwoWay}" AutomationProperties.AutomationId="{Binding Segnalazione.Uid, StringFormat='Editor_Segnalazione_{0}_AltreAzioni_Toggle'}" />
                                             </Grid>
                                             <!-- Azioni secondarie, chiuse di default: scegliere un'altra NC, creare comunque una NC nuova, escludere con motivazione. -->
                                             <StackPanel Spacing="8" IsVisible="{Binding AltreAzioniAperte}" IsEnabled="{Binding #Root.((vm:TestCaseEditorViewModel)DataContext).InModifica}">
@@ -2241,7 +2223,7 @@
                     <Button Classes="Secondary" HorizontalAlignment="Left"
                             IsVisible="{Binding HaAnomalieTestAperte}"
                             AutomationProperties.AutomationId="Test_Anomalie_CreaEstaBrowser_Button"
-                            Content="Prepara / collega nuovo TICKET dalla NC o CR"
+                            Content="{Binding Source={x:Static svc:LocalizationService.Instance}, Path=Lingua, Converter={x:Static svc:TraduciConverter.Instance}, ConverterParameter=EstaPreparaDaNcCr}"
                             Click="OnPreparaEstaDaTest"/>
                     <Button Classes="Primary" HorizontalAlignment="Left" IsVisible="{Binding HaAnomalieTestAperte}" IsEnabled="{Binding !PacchettoInCorso}" Click="OnCreaTicket" AutomationProperties.AutomationId="Test_Anomalie_GeneraPacchettoEsta_Button"
                             Content="{Binding Source={x:Static svc:LocalizationService.Instance}, Path=Lingua, Converter={x:Static svc:TraduciConverter.Instance}, ConverterParameter=GeneraPacchettoEstaBtn}" />
@@ -2374,6 +2356,32 @@
 
             </StackPanel>
 
+        </StackPanel>
+    </ScrollViewer>
+
+    <!-- Sotto il modulo: si vedono a qualunque punto dello scorrimento e, comparendo, non spostano i campi. -->
+    <ScrollViewer Grid.Row="2" MaxHeight="170" Padding="28,0" IsVisible="{Binding TipoTestScelto}">
+        <StackPanel x:Name="EsitoSalvataggio">
+            <!-- Errori validazione -->
+            <ItemsControl ItemsSource="{Binding ErroriValidazione}" AutomationProperties.AutomationId="Editor_ValidationErrors_List">
+                <ItemsControl.ItemTemplate>
+                    <DataTemplate x:DataType="x:String">
+                        <Border Classes="Banner BannerErrore"><Grid ColumnDefinitions="*,Auto"><TextBlock Text="{Binding}" TextWrapping="Wrap" /><Button Grid.Column="1" Content="×" Classes="Link" VerticalAlignment="Top" Command="{Binding #Root.((vm:TestCaseEditorViewModel)DataContext).RimuoviErroreValidazioneCommand}" CommandParameter="{Binding}" ToolTip.Tip="{Binding Source={x:Static svc:LocalizationService.Instance}, Path=Lingua, Converter={x:Static svc:TraduciConverter.Instance}, ConverterParameter=ChiudiMessaggioTooltip}" AutomationProperties.AutomationId="Editor_ErroreValidazione_Chiudi_Button" /></Grid></Border>
+                    </DataTemplate>
+                </ItemsControl.ItemTemplate>
+            </ItemsControl>
+            <Border Classes="Banner BannerErrore" IsVisible="{Binding RilascioLockInAttesa}" Margin="0,8,0,0">
+                <Grid ColumnDefinitions="*,Auto" ColumnSpacing="8">
+                    <TextBlock Text="{Binding MessaggioRilascioLock}" TextWrapping="Wrap" AutomationProperties.AutomationId="Editor_RilascioLock_Text" />
+                    <Button Grid.Column="1" Content="{Binding Source={x:Static svc:LocalizationService.Instance}, Path=Lingua, Converter={x:Static svc:TraduciConverter.Instance}, ConverterParameter=RiprovaIndice}" Classes="Link" Command="{Binding RiprovaRilascioLockCommand}" AutomationProperties.AutomationId="Editor_RiprovaRilascioLock_Button" />
+                </Grid>
+            </Border>
+            <Border Classes="Banner BannerErrore" IsVisible="{Binding RilascioLockCatalogoInAttesa}" Margin="0,8,0,0">
+                <Grid ColumnDefinitions="*,Auto" ColumnSpacing="8">
+                    <TextBlock Text="{Binding MessaggioRilascioLockCatalogo}" TextWrapping="Wrap" AutomationProperties.AutomationId="Editor_RilascioLockCatalogo_Text" />
+                    <Button Grid.Column="1" Content="{Binding Source={x:Static svc:LocalizationService.Instance}, Path=Lingua, Converter={x:Static svc:TraduciConverter.Instance}, ConverterParameter=RiprovaIndice}" Classes="Link" Command="{Binding RiprovaRilascioLockCatalogoCommand}" AutomationProperties.AutomationId="Editor_RiprovaRilascioLockCatalogo_Button" />
+                </Grid>
+            </Border>
         </StackPanel>
     </ScrollViewer>
     </Grid>

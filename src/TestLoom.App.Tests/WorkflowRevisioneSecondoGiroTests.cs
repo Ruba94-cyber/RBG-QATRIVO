@@ -60,6 +60,7 @@ public sealed class WorkflowRevisioneSecondoGiroTests : IDisposable
     [Fact]
     public void P2_NessunAltroPeerAttivo_SoloConHandshakeRecenteSenzaPostazioniAttive()
     {
+        SyncHandshake.ImpostaReportPerTest(null, null);   // un altro test dello stesso processo puo' aver lasciato un report
         Assert.False(SharedWorkflowTransactionGuard.NessunAltroPeerAttivo());   // nessun report: non si sa
 
         SyncHandshake.ImpostaReportPerTest(new HandshakeReport(StatoHandshake.NessunaPostazione, 3, []), DateTime.UtcNow);

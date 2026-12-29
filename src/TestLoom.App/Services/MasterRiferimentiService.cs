@@ -105,6 +105,13 @@ public static class MasterRiferimentiService
         new(typeof(ValutazioneRequisitoEcuVeicolo), nameof(ValutazioneRequisitoEcuVeicolo.Veicolo), "Veicolo", "ValutazioneRequisitoEcuVeicolo.Veicolo"),
         new(typeof(ValutazioneRequisitoEcuVeicolo), nameof(ValutazioneRequisitoEcuVeicolo.SorgenteVeicolo), "Veicolo", "ValutazioneRequisitoEcuVeicolo.SorgenteVeicolo"),
 
+        // --- StatoFunzionalitaEcuVeicolo: decisioni del Master sullo stato (esito, "Non rilasciato", "Da eseguire" con motivo). Senza queste voci
+        // una rinomina o un'unione le lasciava legate al nome vecchio, quindi sparivano dal Report. ---
+        new(typeof(StatoFunzionalitaEcuVeicolo), nameof(StatoFunzionalitaEcuVeicolo.Funzionalita), "Funzionalita", "StatoFunzionalitaEcuVeicolo.Funzionalita"),
+        new(typeof(StatoFunzionalitaEcuVeicolo), nameof(StatoFunzionalitaEcuVeicolo.Componente), "Componente", "StatoFunzionalitaEcuVeicolo.Componente"),
+        new(typeof(StatoFunzionalitaEcuVeicolo), nameof(StatoFunzionalitaEcuVeicolo.Veicolo), "Veicolo", "StatoFunzionalitaEcuVeicolo.Veicolo"),
+        new(typeof(StatoFunzionalitaEcuVeicolo), nameof(StatoFunzionalitaEcuVeicolo.SorgenteVeicolo), "Veicolo", "StatoFunzionalitaEcuVeicolo.SorgenteVeicolo"),
+
         // Attivata (release/6.3.0, feat/funzionalita-componente 04adbae): Funzionalita.EcuAssociate esiste ora
         // davvero. La sostituzione generica per riflessione basta a mantenere coerente la lista quando il componente
         // referenziata viene unita/rinominata/divisa; l'invariante "TutteLeEcu=false richiede EcuAssociate non
@@ -354,6 +361,7 @@ public static class MasterRiferimentiService
         // invece di lasciar fallire il Save con PhaseDMasterBusinessKeyConflictException (review indipendente
         // 2026-09-24 — un'unione componente/Veicolo/Requisito legittima non deve bloccarsi per questo).
         totale += ApplicaSuValutazioniConConsolidamento(master.ValutazioniRequisitoEcuVeicolo, catalogo, vecchio, nuovi, operatore, avvisi);
+        totale += ApplicaSuStatiFunzionalita(master.StatiFunzionalitaEcuVeicolo, catalogo, vecchio, nuovi, operatore, avvisi);
         totale += ApplicaSuVociDtc(master, catalogo, vecchio, nuovi, operatore, avvisi);
         totale += ApplicaSuRequisitiVeicoliEcu(master, catalogo, vecchio, nuovi);
         return totale;
@@ -500,6 +508,30 @@ public static class MasterRiferimentiService
         if (consolidate > 0)
             avvisi.Add($"ValutazioneRequisitoEcuVeicolo: {consolidate} valutazione/i risultavano sulla stessa cella dopo l'operazione e sono state consolidate automaticamente (vince la più recente; nota/origine/punteggio della voce sostituita riportati nella vincente).");
 
+        repo.Save(elementi, atteso);
+        return toccati;
+    }
+
+    /// <summary>Come ApplicaSuValutazioniConConsolidamento, per le decisioni del Master sullo stato delle combinazioni.</summary>
+    private static int ApplicaSuStatiFunzionalita(MasterDataRepository<StatoFunzionalitaEcuVeicolo> repo, string catalogo, string vecchio,
+        IReadOnlyList<string> nuovi, string operatore, List<string> avvisi)
+    {
+        var campi = Registro.Where(r => r.TipoNodo == typeof(StatoFunzionalitaEcuVeicolo) && r.Catalogo == catalogo && r.Proprieta != null).ToList();
+        if (campi.Count == 0) return 0;
+        var elementi = repo.Load();
+        var atteso = EntityStateFingerprint.Clone(elementi);
+        var toccati = 0;
+        foreach (var elemento in elementi)
+            foreach (var campo in campi)
+                if (SostituisciInProprieta(elemento, campo.Proprieta!, vecchio, nuovi, out var limitato))
+                {
+                    toccati++;
+                    if (limitato) avvisi.Add($"Stato deciso dal Master '{StatoFunzionaleManualeService.ChiaveCombinazione(elemento)}': '{campo.Descrizione}' limitato al primo nuovo valore dopo una divisione.");
+                }
+        if (toccati == 0) return 0;
+        var consolidate = StatoFunzionaleManualeService.ConsolidaCollisioni(elementi, operatore);
+        if (consolidate > 0)
+            avvisi.Add($"Stati decisi dal Master: {consolidate} riguardavano la stessa combinazione dopo l'operazione; resta la decisione più recente, le altre sono annotate nel suo storico.");
         repo.Save(elementi, atteso);
         return toccati;
     }

@@ -24,7 +24,7 @@ public sealed class ChaosCrashTests(ITestOutputHelper output)
     public static IEnumerable<object[]> PhaseSeeds() =>
         from seed in new[] { 20261211, 7 } from ph in Phases select new object[] { ph, seed };
     /// <summary>Fasi torn in cui il marker prova lo stato misto (un file allo stato finale e uno alla before-image): ripristinabili da un altro PC.</summary>
-    public static readonly string[] RestorablePhases = ["afterCapture2", "duringRollback"];
+    public static readonly string[] RestorablePhases = ["afterWrite1", "afterCapture2", "duringRollback"];
 
     public static IEnumerable<object[]> TornPhaseSeeds() =>
         from seed in new[] { 20261211, 7 } from ph in RestorablePhases select new object[] { ph, seed };
@@ -163,13 +163,11 @@ public sealed class ChaosCrashTests(ITestOutputHelper output)
         });
 
     /// <summary>
-    /// LIMITE NOTO D4 (non risolto): un crash dopo la scrittura del solo primo file lascia nel marker UNA sola entry, interamente allo stato finale.
-    /// Il marker non puo' sapere che il secondo file sarebbe seguito: e' indistinguibile da una transazione completa a cui manca solo la ricevuta
-    /// (Chaos13, contratto "commit de facto" con prova per hash). Ripristinare qui significherebbe annullare transazioni complete: non si fa.
+    /// D4 risolto: un crash dopo la scrittura del solo primo file. L'operazione dichiara nel marker, prima di scrivere, il file che
+    /// scrivera' per ultimo: lo stato risulta misto e viene ripristinato come negli altri casi (Chaos05c).
     /// </summary>
-    [Trait("KnownDefect","D4")]
     [Theory, MemberData(nameof(ChaosSeeds.Three), MemberType = typeof(ChaosSeeds))]
-    public void Chaos05d_OwnerNeverReturns_AfterFirstWriteOnly_SingleEntryIndistinguishableFromComplete(int seed) =>
+    public void Chaos05d_OwnerNeverReturns_AfterFirstWriteOnly_IsRestored(int seed) =>
         ChaosRun.Execute(output, "Chaos05d[afterWrite1]", seed, env =>
         {
             env.SeedForeignLedger();
@@ -177,6 +175,25 @@ public sealed class ChaosCrashTests(ITestOutputHelper output)
             env.MakeOwnerForeign(id, 30);
             env.DriveGuardUntilClear();
             env.AssertIntegrity("coppia a meta' dopo perdita proprietario (afterWrite1)");
+            Assert.True(Directory.Exists(Path.Combine(env.Root, "_ditm", "quarantine", "transactions", $"{id:N}.restored")));
+        });
+
+    /// <summary>
+    /// Marker lasciato da una versione fino alla 7.9.5 nella stessa fase: contiene una sola entry gia' allo stato finale ed e'
+    /// indistinguibile da un salvataggio completo senza ricevuta. Non si annulla mai: il file scritto resta e il blocco si scioglie.
+    /// </summary>
+    [Theory, MemberData(nameof(ChaosSeeds.Three), MemberType = typeof(ChaosSeeds))]
+    public void Chaos05e_MarkerDiVersionePrecedente_NonVieneMaiAnnullato(int seed) =>
+        ChaosRun.Execute(output, "Chaos05e[afterWrite1]", seed, env =>
+        {
+            env.ProteggiUltimoFile = false;
+            env.SeedForeignLedger();
+            var id = Fabricate(env, "afterWrite1");
+            var scritto = File.ReadAllBytes(env.TcPath(0));
+            env.MakeOwnerForeign(id, 30);
+            env.DriveGuardUntilClear();
+            Assert.Equal(scritto, File.ReadAllBytes(env.TcPath(0)));
+            Assert.False(env.GuardBlocks(out var m), m);
         });
 
     // ---------------------------------------------------------------------------------------------------------------

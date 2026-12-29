@@ -63,4 +63,11 @@ public class WindowSizeClampTests
     [Fact]
     public void Minimo_maggiore_dell_area_vince_sul_limite_per_non_violare_MinWidth() =>
         Assert.Equal(900, WindowSizeClamp.Dimensione(1400, 900, 800, 1.0));
+
+    [Theory]
+    [InlineData(1000, 1366, 1.5, 862.67)] // 1366 px al 150%: il minimo scende sotto lo schermo
+    [InlineData(560, 720, 1.5, 432)]
+    [InlineData(1000, 1366, 1.0, 1000)]
+    public void Minimo_NonSuperaLoSchermoIngrandito(double minimo, int area, double scala, double atteso) =>
+        Assert.Equal(atteso, WindowSizeClamp.Minimo(minimo, area, scala), 1);
 }

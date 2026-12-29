@@ -1,4 +1,5 @@
 using Avalonia.Controls;
+using Avalonia.Input;
 using Avalonia.Interactivity;
 using Avalonia.Platform.Storage;
 using TestLoom.App.Models;
@@ -25,6 +26,8 @@ public partial class TestCaseListView : UserControl
         InitializeComponent();
         CollegaFiltroData(ListaDataDa, nameof(TestCaseListViewModel.FiltroDataDa));
         CollegaFiltroData(ListaDataA, nameof(TestCaseListViewModel.FiltroDataA));
+        // Tunnel: in bubble la DataGrid ha gia' consumato Invio (passa alla riga successiva).
+        TabellaTest.AddHandler(KeyDownEvent, OnGrigliaKeyDown, RoutingStrategies.Tunnel);
 
         // Ponte VM -> View per azzerare davvero la selezione visiva della griglia (Addendum: correzione
         // post-collaudo). Il VM non ha un riferimento alla DataGrid: quando pulisce Selezionati, avvisa da
@@ -66,7 +69,7 @@ public partial class TestCaseListView : UserControl
     {
         _vmSottoscritto = vm;
         vm.CollegaCachePolarion();
-        _handlerAzzeramentoSelezione = () => TabellaTest.SelectedItems.Clear();
+        _handlerAzzeramentoSelezione = () => { GrigliaStabile.DimenticaSelezione(TabellaTest); TabellaTest.SelectedItems.Clear(); };
         vm.RichiestaAzzeramentoSelezioneGriglia += _handlerAzzeramentoSelezione;
     }
 
@@ -108,6 +111,32 @@ public partial class TestCaseListView : UserControl
         vm.Selezionati.Clear();
         foreach (var tc in selezionateOra) vm.Selezionati.Add(tc);
         vm.NotificaSelezioneCambiata();
+    }
+
+    private void OnRigaDoppioClick(object? sender, Avalonia.Input.TappedEventArgs e)
+    {
+        if (DataContext is not TestCaseListViewModel vm || sender is not DataGrid grid) return;
+        for (var visual = e.Source as Avalonia.Visual; visual != null && !ReferenceEquals(visual, grid); visual = Avalonia.VisualTree.VisualExtensions.GetVisualParent(visual))
+        {
+            if (visual is Button) return;
+            if (visual is DataGridRow { DataContext: TestCase riga })
+            {
+                e.Handled = true;
+                vm.ApriCommand.Execute(riga);
+                return;
+            }
+        }
+    }
+
+    private void OnGrigliaKeyDown(object? sender, Avalonia.Input.KeyEventArgs e)
+    {
+        if (e.Handled || e.Key != Avalonia.Input.Key.Enter || e.KeyModifiers != Avalonia.Input.KeyModifiers.None) return;
+        if (DataContext is not TestCaseListViewModel vm || sender is not DataGrid grid) return;
+        for (var visual = e.Source as Avalonia.Visual; visual != null && !ReferenceEquals(visual, grid); visual = Avalonia.VisualTree.VisualExtensions.GetVisualParent(visual))
+            if (visual is Button or TextBox or DataGridColumnHeader) return;
+        if (grid.SelectedItem is not TestCase riga) return;
+        e.Handled = true;
+        vm.ApriCommand.Execute(riga);
     }
 
     /// <summary>"Verifica anomalie": apre l'elenco compatto; ogni riga apre lo stesso pop-up della pagina Anomalie. Dopo una modifica la lista
@@ -158,6 +187,7 @@ public partial class TestCaseListView : UserControl
     {
         if (sender is not MenuItem { Tag: string statoTesto } || DataContext is not TestCaseListViewModel vm) return;
         if (!Enum.TryParse<StatoLavoroTest>(statoTesto, out var stato)) return;
-        vm.CambiaStatoSelezionatiCommand.Execute(stato);
+        if (vm.CambiaStatoSelezionatiCommand.CanExecute(stato))
+            vm.CambiaStatoSelezionatiCommand.Execute(stato);
     }
 }

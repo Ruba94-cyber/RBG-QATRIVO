@@ -29,9 +29,9 @@ public partial class MergeConflittoDialog : Window
         {
             dialog._scelte[campo.Nome] = SceltaMerge.Mia;
             var mia = new RadioButton { Content = loc.Traduci("MergeMantieniMia"), GroupName = campo.Nome, IsChecked = true };
-            mia.IsCheckedChanged += (_, _) => { if (mia.IsChecked == true) dialog._scelte[campo.Nome] = SceltaMerge.Mia; };
+            mia.IsCheckedChanged += (_, _) => { if (mia.IsChecked == true) dialog._scelte[campo.Nome] = SceltaMerge.Mia; dialog.AggiornaRiepilogo(); };
             var loro = new RadioButton { Content = loc.Traduci("MergeMantieniSalvata"), GroupName = campo.Nome };
-            loro.IsCheckedChanged += (_, _) => { if (loro.IsChecked == true) dialog._scelte[campo.Nome] = SceltaMerge.Loro; };
+            loro.IsCheckedChanged += (_, _) => { if (loro.IsChecked == true) dialog._scelte[campo.Nome] = SceltaMerge.Loro; dialog.AggiornaRiepilogo(); };
             var colonna = new Grid { ColumnDefinitions = new ColumnDefinitions("*,*"), ColumnSpacing = 10 };
             colonna.Children.Add(new TextBox { Text = campo.MioTesto, IsReadOnly = true, AcceptsReturn = true, TextWrapping = TextWrapping.Wrap, MinHeight = 90 });
             var testoLoro = new TextBox { Text = campo.LoroTesto, IsReadOnly = true, AcceptsReturn = true, TextWrapping = TextWrapping.Wrap, MinHeight = 90 };
@@ -43,6 +43,11 @@ public partial class MergeConflittoDialog : Window
             panel.Children.Add(opzioni); panel.Children.Add(colonna);
             dialog.CampiPanel.Children.Add(new Border { Classes = { "Card" }, Padding = new Avalonia.Thickness(12), Child = panel });
         }
+        dialog.AggiornaRiepilogo();
         return dialog;
     }
+
+    /// <summary>La bozza e' preselezionata: senza questo riepilogo confermare scarterebbe il lavoro altrui senza dirlo.</summary>
+    private void AggiornaRiepilogo() => RiepilogoText.Text = string.Format(LocalizationService.Instance.Traduci("MergeRiepilogoFmt"),
+        _scelte.Values.Count(s => s == SceltaMerge.Mia), _scelte.Values.Count(s => s == SceltaMerge.Loro));
 }

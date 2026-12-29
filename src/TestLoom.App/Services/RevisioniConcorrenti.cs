@@ -252,7 +252,7 @@ public static class RevisioniConcorrenti
 
     private static string Identita(Condizione c) => string.Join("\u001f",
         string.Join(",", c.Componente.Select(e => e.Trim()).OrderBy(e => e, StringComparer.OrdinalIgnoreCase)),
-        c.Funzionalita, c.Guasto, c.DtcRequisitoId, c.DtcPasso?.ToString(CultureInfo.InvariantCulture), c.DtcVeicolo, c.Strumento).ToUpperInvariant();
+        c.Funzionalita, c.Guasto, c.DtcRequisitoId, c.DtcPasso?.ToString(), c.DtcVeicolo, c.Strumento).ToUpperInvariant();
 
     /// <summary>Propone all'utente l'unione della prima coppia aperta del Test e la salva. Null se non c'e' nulla da unire
     /// o l'utente annulla (nessuna scrittura). Senza interfaccia vale "annullato".</summary>

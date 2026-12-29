@@ -108,12 +108,12 @@ public sealed class LowEndPcAndMultiUserReadSafetyTests : IDisposable
             loc.Lingua = "it";
             Assert.False(loc.EInglese);
             var itTitolo = loc.Traduci("FileConProblemiTitolo");
-            Assert.Equal("File con problemi", itTitolo);
+            Assert.Equal("File che RBG - QATRIVO non riesce a leggere", itTitolo);
 
             loc.Lingua = "en";
             Assert.True(loc.EInglese);
             var enTitolo = loc.Traduci("FileConProblemiTitolo");
-            Assert.Equal("Files with problems", enTitolo);
+            Assert.Equal("Files RBG - QATRIVO cannot read", enTitolo);
         }
         finally
         {

@@ -552,6 +552,7 @@ public partial class ReportViewModel
             NascondiDaEseguireMatrice = nascosti.Contains(nameof(StatoCellaMatrice.DaEseguire));
             NascondiNonTestatoMatrice = nascosti.Contains(nameof(StatoCellaMatrice.NonTestato));
             NascondiDaDecidereMatrice = nascosti.Contains(nameof(StatoCellaMatrice.DaDecidere));
+            NascondiNonRilasciatoMatrice = nascosti.Contains(nameof(StatoCellaMatrice.NonRilasciato));
             SoloCelleConDaDecidere = Val(KSoloDaDecidere) == "1";
 
             TestoFiltroTempoOperazione = Val(KTempoOperazione) ?? "";

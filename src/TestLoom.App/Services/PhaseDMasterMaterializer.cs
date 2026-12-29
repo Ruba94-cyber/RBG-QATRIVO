@@ -115,7 +115,7 @@ public sealed class PhaseDMasterMaterializer
         {
             DataSource = DatabasePath,
             Mode = SqliteOpenMode.ReadWriteCreate,
-            Cache = SqliteCacheMode.Shared,
+            Cache = SqliteCacheMode.Private,
             Pooling = true
         };
         _connectionString = builder.ToString();

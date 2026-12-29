@@ -169,7 +169,7 @@ public sealed class PolarionGridLifecycleConverterTests
     public void StatusBrushEvidenziaLoStatoEsta(string stato, string atteso)
     {
         var row = new PolarionReportService.Row { TicketId = "TICKET-1", Status = stato };
-        var brush = Assert.IsType<Avalonia.Media.SolidColorBrush>(PolarionGridLifecycleConverter.StatusBrush([row]));
+        var brush = Assert.IsAssignableFrom<Avalonia.Media.ISolidColorBrush>(PolarionGridLifecycleConverter.StatusBrush([row]));
         Assert.Equal(atteso, brush.Color.ToString().ToUpperInvariant());
     }
 
@@ -178,7 +178,7 @@ public sealed class PolarionGridLifecycleConverterTests
     {
         var chiuso = new PolarionReportService.Row { TicketId = "TICKET-1", Status = "closed" };
         var aperto = new PolarionReportService.Row { TicketId = "TICKET-2", Status = "open" };
-        var brush = Assert.IsType<Avalonia.Media.SolidColorBrush>(PolarionGridLifecycleConverter.StatusBrush([chiuso, aperto]));
+        var brush = Assert.IsAssignableFrom<Avalonia.Media.ISolidColorBrush>(PolarionGridLifecycleConverter.StatusBrush([chiuso, aperto]));
         Assert.Equal("#FFD97706", brush.Color.ToString().ToUpperInvariant());
     }
 }

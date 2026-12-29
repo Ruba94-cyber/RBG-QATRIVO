@@ -145,7 +145,7 @@ public sealed class TableLayoutPersonalizationHeadlessTests
                     .Single(r => ReferenceEquals(r.DataContext, primaRiga));
                 var rigaRidimensionata = grigliaNc.GetVisualDescendants().OfType<DataGridRow>()
                     .Single(r => ReferenceEquals(r.DataContext, secondaRiga));
-                VerificaAzioniCentrate(grigliaNc, rigaBreve,
+                VerificaAzioniAllineateASinistra(grigliaNc, rigaBreve,
                     "Anomalie_Riga_Dettaglio_Button", "Anomalie_Riga_ModificaRapida_Button");
                 var testoBreve = grigliaNc.GetVisualDescendants().OfType<TextBlock>()
                     .Single(t => t.Text == "Sintesi obbligatoria");
@@ -487,7 +487,7 @@ public sealed class TableLayoutPersonalizationHeadlessTests
         return griglia;
     }
 
-    private static void VerificaAzioniCentrate(DataGrid griglia, DataGridRow riga, string automationIdPrimo, string automationIdSecondo)
+    private static void VerificaAzioniAllineateASinistra(DataGrid griglia, DataGridRow riga, string automationIdPrimo, string automationIdSecondo)
     {
         var primo = riga.GetVisualDescendants().OfType<Button>()
             .Single(b => AutomationProperties.GetAutomationId(b) == automationIdPrimo);
@@ -501,9 +501,8 @@ public sealed class TableLayoutPersonalizationHeadlessTests
         Assert.True(primoPos.X + primo.Bounds.Width <= secondoPos.X + 0.5, "le azioni della riga si sovrappongono");
         Assert.True(primoPos.X >= cella.X - 0.5 && secondoPos.X + secondo.Bounds.Width <= cella.X + cellaAzioni.Bounds.Width + 0.5,
             "le azioni della riga devono rimanere dentro la colonna");
-        var centroGruppo = (primoPos.X + secondoPos.X + secondo.Bounds.Width) / 2;
-        var centroCella = cella.X + cellaAzioni.Bounds.Width / 2;
-        Assert.InRange(Math.Abs(centroGruppo - centroCella), 0, 2);
+        // Allineamento a sinistra voluto (a64d604e): stessa ascissa in ogni riga, qualunque sia il numero di azioni visibili.
+        Assert.InRange(primoPos.X - cella.X, 0, 16);
     }
 
     private static void SimulaRidimensionamentoRiga(DataGridRow riga, Window finestra, double deltaY, bool perdiCattura = false)

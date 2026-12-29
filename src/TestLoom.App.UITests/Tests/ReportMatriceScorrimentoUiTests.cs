@@ -96,6 +96,39 @@ public sealed class ReportMatriceScorrimentoUiTests : UiTestBase
         }
     }
 
+    [Fact]
+    public void RotellaVera_CentraLaMatriceNellaPagina_PoiScorreLeRighe()
+    {
+        try
+        {
+            var window = App.WaitForMainWindow();
+            new MainShellPage(window, App).GoToReport();
+            var pagina = ElementFinders.WaitById(window, "Report_Page_ScrollViewer");
+            var matrice = ElementFinders.WaitById(window, "Report_Matrice_Contenuto_ScrollViewer");
+            var righe = ElementFinders.WaitById(window, "Report_Matrice_ScrollRighe_ScrollBar").Patterns.RangeValue.Pattern;
+            Wait.ForCondition(() => righe.Maximum > 0, "la matrice ha righe da scorrere");
+            var area = pagina.BoundingRectangle;
+            FlaUI.Core.Input.Mouse.LeftClick(new System.Drawing.Point(window.BoundingRectangle.Left + window.BoundingRectangle.Width / 2, window.BoundingRectangle.Top + 12));
+
+            // Puntatore fermo al centro della pagina, come chi scorre: la matrice gli arriva sotto.
+            FlaUI.Core.Input.Mouse.MoveTo(new System.Drawing.Point(area.Left + area.Width / 2, area.Top + area.Height / 2));
+            for (var i = 0; i < 120 && righe.Value == 0; i++)
+            {
+                FlaUI.Core.Input.Mouse.Scroll(-1);
+                Thread.Sleep(60);
+            }
+            Assert.True(righe.Value > 0, "dopo il centramento la rotella scorre le righe");
+
+            var m = matrice.BoundingRectangle;
+            Assert.True(m.Top >= area.Top - 2, $"l'inizio della matrice e' visibile: matrice {m}, pagina {area}");
+            Assert.True(m.Height > area.Height || m.Bottom <= area.Bottom + 2, $"la matrice e' tutta visibile: matrice {m}, pagina {area}");
+        }
+        catch (Exception ex)
+        {
+            CaptureFailureAndRethrow(nameof(RotellaVera_CentraLaMatriceNellaPagina_PoiScorreLeRighe), ex);
+        }
+    }
+
     private static bool ContieneTesto(AutomationElement root, string testo) =>
         root.FindAllDescendants(cf => cf.ByControlType(FlaUI.Core.Definitions.ControlType.Text))
             .Any(elemento => elemento.BoundingRectangle.Height > 0

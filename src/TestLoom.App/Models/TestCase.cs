@@ -37,6 +37,9 @@ public class TestCase
     /// <summary>Identità tecnica collision-resistant. L'ID leggibile resta un'etichetta operativa.</summary>
     public Guid Uid { get; set; } = Guid.NewGuid();
     /// <summary>Incrementata a ogni salvataggio e verificata prima della scrittura per evitare lost update.</summary>
+    /// <summary>Solo sui Test sintetici della matrice: decisione "Non rilasciato"/"Da eseguire" che rappresentano. Mai salvata.</summary>
+    internal StatoFunzionalitaEcuVeicolo? DecisioneRilascio { get; init; }
+
     public long RevisioneDati { get; set; }
     public string Id { get; set; } = "";
     public DateTime DataCreazione { get; set; }

@@ -1,5 +1,6 @@
 using Avalonia;
 using Avalonia.Controls;
+using Avalonia.Controls.Primitives;
 using Avalonia.Input;
 using Avalonia.Input.Platform;
 using TestLoom.App.Services;
@@ -10,6 +11,7 @@ namespace TestLoom.App.Views;
 public partial class MainWindow : Window
 {
     private bool _chiusuraConfermata;
+    private bool _chiusuraInCorso;
     public bool RiduciInTrayAllaChiusura { get; init; }
 
     /// <summary>Ultimo modo di layout applicato: evita di riapplicare classi e token a ogni ridimensionamento.</summary>
@@ -20,6 +22,8 @@ public partial class MainWindow : Window
         InitializeComponent();
         // Dimensione predefinita (1400x860) limitata all'area di lavoro dello schermo: su 1024x700 / 1366x768 non esce dal monitor.
         WindowSizeClamp.Applica(this);
+        PaginaHostScroll.SizeChanged += (_, e) => AdattaAltezzaPagina(e.NewSize);
+        PaginaCorrenteHost.PropertyChanged += (_, e) => { if (e.Property == ContentControl.ContentProperty) PaginaHostScroll.Offset = default; };
         // Layout adattivo (6.6.1): il modo segue la dimensione client reale, con isteresi (LayoutAdattivo). Ogni cambio
         // aggiorna le classi di questa finestra (Window.compatto / Window.minimo) e i token DynamicResource; i dialoghi
         // leggono LayoutAdattivo.ModoCorrente all'apertura. Resized arriva prima del layout della finestra.
@@ -59,7 +63,7 @@ public partial class MainWindow : Window
         TextEditService.Handler = async (titolo, valoreCorrente) =>
         {
             var dialog = TextEditDialog.Crea(titolo, valoreCorrente);
-            return await dialog.ShowDialog<string?>(this);
+            return await dialog.ShowDialog<string?>(DialogoPiuInAlto());
         };
 
         // Stessa idea di ConfirmService/TextEditService: picker generico dietro un servizio, usato al posto
@@ -80,16 +84,25 @@ public partial class MainWindow : Window
         MergeConflittoDialogService.Handler = async conflitti =>
         {
             var dialog = MergeConflittoDialog.Crea(conflitti);
-            return await dialog.ShowDialog<IReadOnlyDictionary<string, SceltaMerge>?>(this);
+            return await dialog.ShowDialog<IReadOnlyDictionary<string, SceltaMerge>?>(DialogoPiuInAlto());
         };
 
         // Creazione guidata dall'editor test con suggerimento duplicati (feedback 2026-11-27 §4).
-        CreazioneGuidataDialogService.Handler = richiesta => CreazioneVoceGuidataDialog.MostraAsync(this, richiesta);
+        CreazioneGuidataDialogService.Handler = richiesta => CreazioneVoceGuidataDialog.MostraAsync(DialogoPiuInAlto(), richiesta);
 
         // Risoluzione conflitti sul record reale: confronto campo per campo e scelta della versione intera (mai JSON).
-        ConflictResolverUi.MergeHandler = richiesta => RecordMergeWindow.MostraAsync(this, richiesta);
-        ConflictResolverUi.WholeVersionHandler = richiesta => WholeVersionWindow.MostraAsync(this, richiesta);
-        ConflictResolverUi.UnioneRevisioniHandler = richiesta => TestMergeDecisionsWindow.MostraAsync(this, richiesta);
+        ConflictResolverUi.MergeHandler = richiesta => RecordMergeWindow.MostraAsync(DialogoPiuInAlto(), richiesta);
+        ConflictResolverUi.WholeVersionHandler = richiesta => WholeVersionWindow.MostraAsync(DialogoPiuInAlto(), richiesta);
+        ConflictResolverUi.UnioneRevisioniHandler = richiesta => TestMergeDecisionsWindow.MostraAsync(DialogoPiuInAlto(), richiesta);
+    }
+
+    /// <summary>Le pagine sono disegnate per la finestra minima al 100% (1000x560): piu' strette vanno a capo e serve piu' altezza.</summary>
+    private void AdattaAltezzaPagina(Size disponibile)
+    {
+        var minima = disponibile.Width < 930 ? 680 : 560;
+        var bassa = disponibile.Height > 0 && disponibile.Height < minima - 4;
+        PaginaHostScroll.VerticalScrollBarVisibility = bassa ? ScrollBarVisibility.Auto : ScrollBarVisibility.Disabled;
+        PaginaCorrenteHost.Height = bassa ? minima : double.NaN;
     }
 
     private void AggiornaLayout(Size dimensione)
@@ -126,7 +139,8 @@ public partial class MainWindow : Window
     private Window DialogoPiuInAlto()
     {
         Window corrente = this;
-        while (corrente.OwnedWindows.Count > 0 && corrente.OwnedWindows[^1] is { IsVisible: true } successivo) corrente = successivo;
+        while (corrente.OwnedWindows.LastOrDefault(w => w.IsVisible && w is not CampiMancantiDialog) is { } successivo)
+            corrente = successivo;
         return corrente;
     }
 
@@ -237,7 +251,8 @@ public partial class MainWindow : Window
     private void OnEscOverlayTunnel(object? sender, KeyEventArgs e)
     {
         if (e.Key != Key.Escape || e.Handled || DataContext is not MainViewModel vm) return;
-        if (vm.ChiudiOverlayDaTastiera()) e.Handled = true;
+        // Il riquadro dei campi mancanti sta sopra a tutto: un livello per pressione, si chiude per primo.
+        if (CampiMancantiDialog.ChiudiAperto() || vm.ChiudiOverlayDaTastiera()) e.Handled = true;
     }
 
     private void PortaInPrimoPiano()
@@ -275,6 +290,11 @@ public partial class MainWindow : Window
             ChiusuraDiagnostica.Registra("finestra: nascosta nella tray");
             return;
         }
+        if (_chiusuraInCorso)
+        {
+            e.Cancel = true;
+            return;
+        }
         if (DataContext is not MainViewModel vm) return;
         if (!vm.HaModificheNonSalvate())
         {
@@ -284,29 +304,45 @@ public partial class MainWindow : Window
             // Closing è un async void: annulliamo subito l'evento, prima del primo await, altrimenti Avalonia
             // può chiudere la finestra mentre il rilascio del lock sta ancora aspettando l'I/O.
             e.Cancel = true;
-            if (!await vm.RilasciaLockEditorAttivoAsync())
+            _chiusuraInCorso = true;
+            try
             {
-                ChiusuraDiagnostica.Registra("finestra: chiusura annullata, rilascio lock in attesa di retry");
-                return;
+                if (!await vm.RilasciaLockEditorAttivoAsync())
+                {
+                    ChiusuraDiagnostica.Registra("finestra: chiusura annullata, rilascio lock in attesa di retry");
+                    return;
+                }
+                ChiusuraDiagnostica.Registra("finestra: lock editor rilasciato, chiusura confermata");
+                await SincronizzaOneDrivePrimaDiUscireAsync();
+                _chiusuraConfermata = true;
+                Close(); // il secondo Closing dispone il ViewModel e lascia terminare il ciclo UI normalmente.
             }
-            ChiusuraDiagnostica.Registra("finestra: lock editor rilasciato, chiusura confermata");
-            await SincronizzaOneDrivePrimaDiUscireAsync();
-            _chiusuraConfermata = true;
-            Close(); // il secondo Closing dispone il ViewModel e lascia terminare il ciclo UI normalmente.
+            finally
+            {
+                if (!_chiusuraConfermata) _chiusuraInCorso = false;
+            }
             return;
         }
 
         e.Cancel = true;
-        ChiusuraDiagnostica.Registra("finestra: modifiche non salvate, dialogo di conferma");
-        await UiExceptionGuard.Esegui(async () =>
+        _chiusuraInCorso = true;
+        try
         {
-            if (await vm.PreparaUscitaDefinitivaAsync())
+            ChiusuraDiagnostica.Registra("finestra: modifiche non salvate, dialogo di conferma");
+            await UiExceptionGuard.Esegui(async () =>
             {
-                await SincronizzaOneDrivePrimaDiUscireAsync();
-                _chiusuraConfermata = true;
-                Close();
-            }
-        }, LocalizationService.Instance.Traduci("ConfermaChiusuraFinestraTitolo"));
+                if (await vm.PreparaUscitaDefinitivaAsync())
+                {
+                    await SincronizzaOneDrivePrimaDiUscireAsync();
+                    _chiusuraConfermata = true;
+                    Close();
+                }
+            }, LocalizationService.Instance.Traduci("ConfermaChiusuraFinestraTitolo"));
+        }
+        finally
+        {
+            if (!_chiusuraConfermata) _chiusuraInCorso = false;
+        }
     }
 
     public void MostraDaTray() => PortaInPrimoPiano();

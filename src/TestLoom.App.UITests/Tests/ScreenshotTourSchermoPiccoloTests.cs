@@ -62,7 +62,6 @@ public sealed class ScreenshotTourSchermoPiccoloTests
         public int Bottom;
     }
 
-    private const int SwRestore = 9;
     private const uint SwpNoZOrder = 0x0004;
     private const uint SwpNoActivate = 0x0010;
     private const uint SpiGetWorkArea = 0x0030;
@@ -74,9 +73,7 @@ public sealed class ScreenshotTourSchermoPiccoloTests
         var hwnd = Hwnd(finestra);
         if (hwnd == IntPtr.Zero) throw new InvalidOperationException("handle nativo della finestra principale non disponibile");
         var scala = GetDpiForWindow(hwnd) / 96.0;
-        ShowWindow(hwnd, SwRestore);
-        if (!Wait.TryForCondition(() => !IsZoomed(hwnd), TimeSpan.FromSeconds(10)))
-            throw new TimeoutException("la finestra non esce dallo stato massimizzato");
+        FinestraNativa.Ripristina(hwnd);
 
         SetWindowPos(hwnd, IntPtr.Zero, 0, 0, (int)Math.Round(larghezzaLogica * scala), (int)Math.Round(altezzaLogica * scala), SwpNoZOrder | SwpNoActivate);
         var ultima = (Larghezza: -1, Altezza: -1);

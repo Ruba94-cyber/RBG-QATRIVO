@@ -175,7 +175,7 @@ public partial class MainViewModel
             case "WuDaDecidere":
                 break;
             case "ConflittoSincronizzazione":
-                await VaiAImpostazioniGenerale();
+                await VaiAiConflitti();
                 break;
         }
     }

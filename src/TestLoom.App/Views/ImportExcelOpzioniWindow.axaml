@@ -20,7 +20,7 @@
         </StackPanel>
 
         <StackPanel Orientation="Horizontal" HorizontalAlignment="Right" Spacing="10">
-            <Button x:Name="AnnullaButton" Classes="Secondary" AutomationProperties.AutomationId="ImportExcel_Annulla_Button" Content="{Binding Source={x:Static services:LocalizationService.Instance}, Path=Lingua, Converter={x:Static services:TraduciConverter.Instance}, ConverterParameter=Annulla}" />
+            <Button x:Name="AnnullaButton" IsCancel="True" Classes="Secondary" AutomationProperties.AutomationId="ImportExcel_Annulla_Button" Content="{Binding Source={x:Static services:LocalizationService.Instance}, Path=Lingua, Converter={x:Static services:TraduciConverter.Instance}, ConverterParameter=Annulla}" />
             <Button x:Name="ImportaButton" Classes="Primary" AutomationProperties.AutomationId="ImportExcel_Importa_Button" Content="{Binding Source={x:Static services:LocalizationService.Instance}, Path=Lingua, Converter={x:Static services:TraduciConverter.Instance}, ConverterParameter=ImportaExcelBtn}" />
         </StackPanel>
     </StackPanel>

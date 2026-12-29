@@ -16,7 +16,7 @@ namespace TestLoom.App.Tests;
 [Trait("Category", "Chaos")]
 public sealed class ChaosStressTests(ITestOutputHelper output)
 {
-    private const string ResultsDir = @"C:\Users\tester\Desktop\TestLoom\incident\02_FORENSIC_ANALYSIS\chaos_results";
+    private static readonly string ResultsDir = Path.Combine(AppContext.BaseDirectory, "chaos_results");
 
     [Theory]
     [InlineData(20261211)]

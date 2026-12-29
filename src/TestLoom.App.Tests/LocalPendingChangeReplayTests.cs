@@ -281,6 +281,24 @@ public sealed class LocalPendingChangeReplayTests : IDisposable
     // ------------------------------------------------------------------ revisione avversariale: punti 7, 8, 16
 
     /// <summary>Applier finto che esegue un'azione arbitraria: serve a simulare errori del condiviso o del disco durante Apply.</summary>
+    [Fact]
+    public void Replay_ErroriRipetuti_SegnalaSoloOltreSoglia_EConservaLaModifica()
+    {
+        var baseTc = Seed(NewTest());
+        var q = Queue();
+        var id = q.Enqueue(Edit(baseTc, t => t.Descrizione = "locale")).ChangeId;
+        var svc = FakeService(q, new FakeApplier(_ => throw new InvalidDataException("ledger illeggibile")));
+        var segnalati = new List<Guid>();
+        svc.AttentionNeeded += (e, _) => segnalati.Add(e.ChangeId);
+
+        for (var i = 1; i < LocalPendingChangeQueue.RetryAttentionThreshold; i++) svc.ReplayOnce();
+        Assert.Empty(segnalati);
+        svc.ReplayOnce();
+
+        Assert.Equal(id, Assert.Single(segnalati));
+        Assert.Equal(PendingChangeState.Pending, q.Get(id)!.State);
+    }
+
     private sealed class FakeApplier(Func<PendingChangeEntry, PendingApplyResult> apply, Func<PendingChangeEntry, string?>? validate = null) : IPendingChangeApplier
     {
         public PendingChangeEntityType EntityType => PendingChangeEntityType.Test;
@@ -504,5 +522,31 @@ public sealed class LocalPendingChangeReplayTests : IDisposable
         Assert.Equal(0, q.PendingCount);
         Assert.True(sw.Elapsed < TimeSpan.FromSeconds(30), $"Replay di {n} modifiche in {sw.Elapsed.TotalSeconds:0.0}s");
         Assert.Equal("modifica T-BD-0500", _repoA.LoadCurrent(tests[499])!.Descrizione);
+    }
+
+    [Theory]
+    [InlineData("io")]
+    [InlineData("master")]
+    [InlineData("unauth")]
+    public void Replay_TransientAuthorizeError_KeepsEntryPending(string kind)
+    {
+        var t1 = Seed(NewTest("T-AUTH-RETRY"));
+        var q = Queue("auth_" + kind);
+        q.Enqueue(Edit(t1, t => t.Descrizione = "dopo"));
+
+        PendingAuthorization Authorize(string _) => kind switch
+        {
+            "io" => throw new IOException("errore transitorio lettura operatori"),
+            "master" => throw new MasterDataReadException("operatori.json", "file in aggiornamento"),
+            _ => throw new UnauthorizedAccessException("accesso temporaneamente negato")
+        };
+
+        var svc = new PendingChangeReplayService(q, new IPendingChangeApplier[] { new TestPendingChangeApplier(_repoA) }, Authorize, () => true);
+        var report = svc.ReplayOnce();
+
+        Assert.True(report.TransientFailure);
+        Assert.Equal(0, report.Rejected);
+        Assert.Equal(1, q.PendingCount);
+        Assert.Equal(PendingChangeState.Pending, Assert.Single(q.Snapshot()).State);
     }
 }

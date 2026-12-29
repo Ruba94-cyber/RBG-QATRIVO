@@ -98,6 +98,67 @@ public sealed class ChaosConcurrencyTests(ITestOutputHelper output)
         env.AssertIntegrity("difetto in-process");
     });
 
+    /// <summary>La recovery di un altro thread, nell'istante in cui la transazione nuova diventa visibile su disco, non deve toccarla (senza ripetizioni né attese).</summary>
+    [Theory, MemberData(nameof(ChaosSeeds.One), MemberType = typeof(ChaosSeeds))]
+    public void RecoveryDuranteLaCreazione_NonToccaLaTransazioneNuova(int seed) => ChaosRun.Execute(output, "ChaosDefect01Creazione", seed, env =>
+    {
+        var visti = 0; var toccata = false; Exception? errore = null;
+        WorkflowTransactionService.TransazioneVisibileTestHook = root =>
+        {
+            if (root != env.Paths.Root) return;
+            visti++;
+            var t = new Thread(() => { try { WorkflowTransactionService.RecoverPending(env.Paths); } catch (Exception ex) { errore = ex; } });
+            var prima = WorkflowTransactionService.TransactionDirectoriesForRecovery(root);
+            t.Start(); t.Join();
+            toccata = prima.Count != 1 || !Directory.Exists(prima[0]);
+        };
+        try
+        {
+            var r = env.PairSave(0, "nuova", env.ReadTc(0)!.RevisioneDati);
+            Assert.True(r.Committed, r.Error);
+        }
+        finally { WorkflowTransactionService.TransazioneVisibileTestHook = null; }
+        Assert.Equal(1, visti);
+        Assert.False(toccata, "la recovery ha chiuso la transazione viva di un altro thread");
+        Assert.Null(errore);
+        env.AssertIntegrity("recovery durante la creazione");
+    });
+
+    /// <summary>Un altro programma (antivirus, seconda finestra) che legge il manifest per un attimo non deve far fallire il salvataggio.</summary>
+    [Theory, MemberData(nameof(ChaosSeeds.One), MemberType = typeof(ChaosSeeds))]
+    public void ManifestLettoPerUnAttimoDaUnAltroProgramma_IlSalvataggioRiesce(int seed) => ChaosRun.Execute(output, "ManifestOccupato", seed, env =>
+    {
+        Thread? lettore = null;
+        var r = env.PairSave(0, "occupato", env.ReadTc(0)!.RevisioneDati, passo =>
+        {
+            if (passo != "afterMarker") return;
+            var manifest = Path.Combine(Assert.Single(WorkflowTransactionService.TransactionDirectoriesForRecovery(env.Paths.Root)), "manifest.json");
+            var aperto = new FileStream(manifest, FileMode.Open, FileAccess.Read, FileShare.Read);
+            lettore = new Thread(() => { Thread.Sleep(80); aperto.Dispose(); });
+            lettore.Start();
+        });
+        lettore!.Join();
+        Assert.True(r.Committed, r.Error);
+        env.AssertIntegrity("manifest occupato");
+    });
+
+    /// <summary>Una transazione che finisce mentre un altro thread ne elenca la cartella non è un "salvataggio interrotto".</summary>
+    [Theory, MemberData(nameof(ChaosSeeds.One), MemberType = typeof(ChaosSeeds))]
+    public void RecoveryDuranteLaFine_NonSegnalaUnFalsoSalvataggioInterrotto(int seed) => ChaosRun.Execute(output, "ChaosDefect01Fine", seed, env =>
+    {
+        var stop = false; Exception? errore = null;
+        var altri = Enumerable.Range(0, 3).Select(_ => new Thread(() =>
+        {
+            while (!Volatile.Read(ref stop))
+                try { WorkflowTransactionService.RecoverPending(env.Paths); }
+                catch (Exception ex) { Interlocked.CompareExchange(ref errore, ex, null); return; }
+        })).ToList();
+        altri.ForEach(t => t.Start());
+        try { for (var i = 0; i < 300 && Volatile.Read(ref errore) == null; i++) using (WorkflowTransactionService.Begin(env.Paths, $"vuota-{i}")) { } }
+        finally { Volatile.Write(ref stop, true); altri.ForEach(t => t.Join()); }
+        Assert.Null(errore);
+    });
+
     // ---- 19-21: due PC con repository reali -----------------------------------------------------------------------------
 
     private static TestCaseRepository Repo(ChaosEnv env, string name) =>

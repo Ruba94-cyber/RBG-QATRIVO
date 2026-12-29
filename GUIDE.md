@@ -38,7 +38,12 @@ Nothing is created in a folder that already holds data.
 - **Executions:** recorded per operation with a fast, keyboard-driven editor, evidence files and history.
 - **Anomalies and change requests:** classification, links to tests, a recovery bin for deleted items.
 - **Audit and coverage:** coverage matrices, dashboards and charts.
-- **Reports:** interactive Excel export of lists, matrices and reports.
+- **Reports:** interactive Excel export of lists, matrices and reports; matrices with saved views, personal or shared
+  with the team. The **ready-made reports** (bench validation, product validation, fault diagnosis, or all three in one
+  .zip archive) ask for the product first.
+- **Lists:** the test search also finds the fault codes of the operations; the actions on the selected tests are below
+  the table. When you return to a list you find the row where you were. The mouse wheel scrolls the page and never
+  changes the value of a closed field.
 - **Backup and archive** of the workspace data.
 - **Languages:** English, Italian and French; change it in the settings.
 
@@ -48,12 +53,14 @@ Nothing is created in a folder that already holds data.
   same time do not corrupt each other's work.
 - A local SQLite index on every PC keeps large archives fast. It is rebuilt from the shared files and never replaces
   them: the files in the folder are the authoritative data.
-- If a sync client produces conflicting copies, RBG - QATRIVO merges them instead of losing changes.
+- If a sync client produces conflicting copies, RBG - QATRIVO merges them instead of losing changes. When a
+  decision is needed, it explains what happened and what each choice means.
 - Use a folder that is reliably available. Avoid pulling the cable on a PC while it is saving, and keep regular backups.
 
 ## 5. Good practice
 
 - Make a backup before updating RBG - QATRIVO, and update every PC that shares the folder to the same version.
+  After a change of the data format, a PC with an older version can open the folder in read-only mode only.
 - Everyone with access to the folder can read what is stored there: tester and owner names, notes, evidence files and
   the audit trail.
 - This is an early public release: treat it as a preview and keep backups.

@@ -656,7 +656,7 @@ public sealed class LocalHomeDashboardQueryService
         // apertura pagina (feedback utente 2026-09-17, volumi 100k: misurato ~800-1200ms per singola
         // query di aggregazione altrimenti banale). mmap_size affida la cache all'OS, che la mantiene
         // tra le connessioni; sola lettura, nessuna implicazione sulla durabilità dei dati condivisi.
-        command.CommandText = $"PRAGMA busy_timeout={BusyTimeoutMs}; PRAGMA query_only=ON; PRAGMA cache_size=-131072; PRAGMA mmap_size=536870912;";
+        command.CommandText = $"PRAGMA busy_timeout={BusyTimeoutMs}; PRAGMA query_only=ON; PRAGMA cache_size=-32768; PRAGMA mmap_size=268435456;";
         command.ExecuteNonQuery();
         return connection;
     }

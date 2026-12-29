@@ -64,7 +64,7 @@ public sealed class LocalMasterIndexStore
         {
             DataSource = DatabasePath,
             Mode = SqliteOpenMode.ReadWriteCreate,
-            Cache = SqliteCacheMode.Shared,
+            Cache = SqliteCacheMode.Private,
             Pooling = true
         };
         _connectionString = builder.ToString();

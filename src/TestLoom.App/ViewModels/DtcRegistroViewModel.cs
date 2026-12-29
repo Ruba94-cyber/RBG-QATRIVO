@@ -145,6 +145,12 @@ public partial class DtcRegistroViewModel : ViewModelBase, IPaginaAggiornabile, 
     }
 
     [RelayCommand]
+    private void PrimaPagina()
+    {
+        if (PuoPaginaPrecedente) PaginaCorrente = 1;
+    }
+
+    [RelayCommand]
     private void PaginaPrecedente()
     {
         if (PuoPaginaPrecedente) PaginaCorrente--;
@@ -154,6 +160,13 @@ public partial class DtcRegistroViewModel : ViewModelBase, IPaginaAggiornabile, 
     private void PaginaSuccessiva()
     {
         if (PuoPaginaSuccessiva) PaginaCorrente++;
+    }
+
+    [RelayCommand]
+    private void UltimaPagina()
+    {
+        var ultima = (int)Math.Min(int.MaxValue, PagineTotali);
+        if (PaginaCorrente < ultima) PaginaCorrente = ultima;
     }
 
     [RelayCommand]
@@ -497,6 +510,39 @@ public partial class DtcRegistroViewModel : ViewModelBase, IPaginaAggiornabile, 
                 MessaggioExport = string.Format(LocalizationService.Instance.Traduci("DtcRegistroErroreExportFmt"), risultato.Errore?.Message ?? "");
             else if (risultato.Stato == StatoEsportazione.Completata)
                 MessaggioExport = LocalizationService.Instance.Traduci("DtcRegistroExportCompletato");
+            return risultato;
+        }
+        finally { EsportazioneInCorso = false; }
+    }
+
+    public async Task<EsitoEsportazione> EsportaDiagnosiDfcVerso(string percorso)
+    {
+        if (_disposed || EsportazioneInCorso)
+            return new EsitoEsportazione(StatoEsportazione.Fallita, new InvalidOperationException("Esportazione già in corso."));
+        EsportazioneInCorso = true;
+        MessaggioExport = null;
+        MessaggioAssociazione = null;
+        try
+        {
+            var filtro = new ReportFilter();
+            if (!string.IsNullOrWhiteSpace(VeicoloSelezionato?.Valore))
+                filtro.Veicoli.Add(VeicoloSelezionato.Valore.Trim());
+            var operatore = _state.Config.OperatoreAttivo;
+            var soloProb = SoloProblemi;
+            var testo = FiltroTesto;
+            var passo = PassoSelezionato?.Valore;
+            var soloSenzaReq = SoloSenzaRequisito;
+            var risultato = await _esportazione.EseguiAsync(percorso, (temporaneo, ct) =>
+            {
+                using var stream = new FileStream(temporaneo, FileMode.CreateNew, FileAccess.Write, FileShare.None);
+                DiagnosiDfcReportService.ScriviExcel(stream, filtro, _state, operatore,
+                    gamme: null, soloProblemi: soloProb, filtroTesto: testo,
+                    passoFiltro: passo, soloSenzaRequisito: soloSenzaReq, ct: ct);
+            });
+            if (risultato.Stato == StatoEsportazione.Fallita)
+                MessaggioExport = string.Format(LocalizationService.Instance.Traduci("DtcRegistroErroreExportFmt"), risultato.Errore?.Message ?? "");
+            else if (risultato.Stato == StatoEsportazione.Completata)
+                MessaggioExport = string.Format(LocalizationService.Instance.Traduci("ReportDiagnosiDfcSalvatoFmt"), Path.GetFileName(percorso));
             return risultato;
         }
         finally { EsportazioneInCorso = false; }

@@ -28,6 +28,33 @@ public class MainWindowPortaInPrimoPianoHeadlessTests
             Assert.Equal(WindowState.Normal, finestra.WindowState);
         }));
 
+    /// <summary>Il riquadro dei campi mancanti non e' modale: Esc nella finestra principale chiude lui, non la pagina in modifica, e
+    /// quando la pagina esce dallo schermo il riquadro non resta orfano sopra la lista.</summary>
+    [Fact]
+    public void RiquadroCampiMancanti_EscChiudePrimaLui_EUscendoDallaPaginaSiChiude() => LayoutHeadlessSessione.Esegui(() =>
+        EseguiConFinestra(finestra =>
+        {
+            var vm = (MainViewModel)finestra.DataContext!;
+            var pagina = vm.CurrentPage;
+            var ospite = new Avalonia.Controls.Border();
+            var radice = (Avalonia.Controls.Panel)finestra.Content!;
+            radice.Children.Add(ospite);
+            bool Aperto() => finestra.OwnedWindows.OfType<CampiMancantiDialog>().Any(w => w.IsVisible);
+            void Apri() => CampiMancantiDialog.Mostra(finestra, ospite, new[] { new CampoMancante("Indica almeno una matricola", "Matricola") }, _ => { });
+
+            Apri();
+            Assert.True(Aperto());
+            finestra.RaiseEvent(new Avalonia.Input.KeyEventArgs { RoutedEvent = Avalonia.Input.InputElement.KeyDownEvent, Key = Avalonia.Input.Key.Escape, Source = finestra });
+            Avalonia.Threading.Dispatcher.UIThread.RunJobs();
+            Assert.False(Aperto());
+            Assert.Same(pagina, vm.CurrentPage);
+
+            Apri();
+            radice.Children.Remove(ospite);
+            Avalonia.Threading.Dispatcher.UIThread.RunJobs();
+            Assert.False(Aperto());
+        }));
+
     private static void EseguiConFinestra(Action<MainWindow> verifica)
     {
         var stato = MasterHeadless.StatoConCartella(out var dir);

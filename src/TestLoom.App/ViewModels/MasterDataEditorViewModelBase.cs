@@ -610,7 +610,11 @@ public abstract partial class MasterDataEditorViewModelBase<T> : ViewModelBase, 
     {
         var percorso = _filePath;
         var operatore = _state.Config.OperatoreAttivo;
-        return Task.Run(() => _state.Locks.GetForeignActiveLock(percorso, operatore));
+        return Task.Run(async () =>
+        {
+            await LockGate.AttendiRilasciPropriAsync(percorso);
+            return _state.Locks.GetForeignActiveLock(percorso, operatore);
+        });
     }
 
     /// <summary>Acquisizione del lock fuori dal thread UI. Separata come metodo virtuale interno solo per poter

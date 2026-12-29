@@ -110,7 +110,13 @@ public partial class TestCaseEditorViewModel
     {
         var indice = AllegatiVisual.IndexOf(allegato);
         if (indice < 0) return;
-        AllegatiVisual.RemoveAt(indice);
-        AllegatiVisual.Insert(indice, allegato);
+        var eraPronto = _attachmentTrackingReady;
+        _attachmentTrackingReady = false;
+        try
+        {
+            AllegatiVisual.RemoveAt(indice);
+            AllegatiVisual.Insert(indice, allegato);
+        }
+        finally { _attachmentTrackingReady = eraPronto; }
     }
 }

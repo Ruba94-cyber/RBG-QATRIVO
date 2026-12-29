@@ -100,8 +100,8 @@ public static class ReportOrigineExportService
         ct.ThrowIfCancellationRequested();
         var marcature = marcatureSnapshot ?? MatriceNonApplicabileService.Leggi(state.Config, configurazione.CampiX, configurazione.CampiY);
         var (righe, mostrate, totale) = ReportMatriceService.OrigineConLimiteRigheAggiuntive(testCases, configurazione,
-            veicoliSnapshot ?? state.Master.Veicoli.Load(), funzionalitaSnapshot ?? state.Master.Funzionalita.Load(), templatesSnapshot ?? state.Master.TestTemplate.Load(), limite, marcature,
-            configurazione.ModalitaCella != ModalitaCellaMatrice.TestPercentuale ? manualiSnapshot ?? state.Master.StatiFunzionalitaEcuVeicolo.Load() : null, ct);
+            veicoliSnapshot ?? state.Master.Veicoli.LoadSnapshot(), funzionalitaSnapshot ?? state.Master.Funzionalita.LoadSnapshot(), templatesSnapshot ?? state.Master.TestTemplate.LoadSnapshot(), limite, marcature,
+            configurazione.ModalitaCella != ModalitaCellaMatrice.TestPercentuale ? manualiSnapshot ?? ReportMatriceService.DecisioniInVigore(state) : null, ct);
         var selezionate = righe.ToList();
         return new OriginePreparata(selezionate, Selezione(selezionate, selezionate.Count, ct), mostrate) { TotaleCompleto = totale };
     }
@@ -115,10 +115,10 @@ public static class ReportOrigineExportService
         ct.ThrowIfCancellationRequested();
         var marcature = marcatureSnapshot ?? MatriceNonApplicabileService.Leggi(state.Config, configurazione.CampiX, configurazione.CampiY);
         var (righe, _, totale) = ReportMatriceService.OrigineConLimiteRigheAggiuntive(testCases, configurazione,
-            veicoliSnapshot ?? state.Master.Veicoli.Load(), funzionalitaSnapshot ?? state.Master.Funzionalita.Load(),
-            templatesSnapshot ?? state.Master.TestTemplate.Load(), int.MaxValue,
+            veicoliSnapshot ?? state.Master.Veicoli.LoadSnapshot(), funzionalitaSnapshot ?? state.Master.Funzionalita.LoadSnapshot(),
+            templatesSnapshot ?? state.Master.TestTemplate.LoadSnapshot(), int.MaxValue,
             marcature, configurazione.ModalitaCella != ModalitaCellaMatrice.TestPercentuale
-                ? manualiSnapshot ?? state.Master.StatiFunzionalitaEcuVeicolo.Load() : null, ct);
+                ? manualiSnapshot ?? ReportMatriceService.DecisioniInVigore(state) : null, ct);
         var tutte = righe.ToList();
         return new OriginePreparata(tutte, Selezione(tutte, totale, ct), tutte.Count) { TotaleCompleto = tutte.Count };
     }
@@ -128,9 +128,9 @@ public static class ReportOrigineExportService
     {
         ct.ThrowIfCancellationRequested();
         var marcature = MatriceNonApplicabileService.Leggi(state.Config, configurazione.CampiX, configurazione.CampiY);
-        var (_, _, totale) = ReportMatriceService.OrigineConLimiteRigheAggiuntive(testCases, configurazione, state.Master.Veicoli.Load(),
-            state.Master.Funzionalita.Load(), state.Master.TestTemplate.Load(), 0, marcature,
-            configurazione.ModalitaCella != ModalitaCellaMatrice.TestPercentuale ? state.Master.StatiFunzionalitaEcuVeicolo.Load() : null, ct);
+        var (_, _, totale) = ReportMatriceService.OrigineConLimiteRigheAggiuntive(testCases, configurazione, state.Master.Veicoli.LoadSnapshot(),
+            state.Master.Funzionalita.LoadSnapshot(), state.Master.TestTemplate.LoadSnapshot(), 0, marcature,
+            configurazione.ModalitaCella != ModalitaCellaMatrice.TestPercentuale ? ReportMatriceService.DecisioniInVigore(state) : null, ct);
         return totale;
     }
 
@@ -143,10 +143,10 @@ public static class ReportOrigineExportService
         ct.ThrowIfCancellationRequested();
         var marcature = marcatureSnapshot ?? MatriceNonApplicabileService.Leggi(state.Config, configurazione.CampiX, configurazione.CampiY);
         var (righe, _, _) = ReportMatriceService.OrigineConLimiteRigheAggiuntive(testCases, configurazione,
-            veicoliSnapshot ?? state.Master.Veicoli.Load(), funzionalitaSnapshot ?? state.Master.Funzionalita.Load(),
-            templatesSnapshot ?? state.Master.TestTemplate.Load(), 0, marcature,
+            veicoliSnapshot ?? state.Master.Veicoli.LoadSnapshot(), funzionalitaSnapshot ?? state.Master.Funzionalita.LoadSnapshot(),
+            templatesSnapshot ?? state.Master.TestTemplate.LoadSnapshot(), 0, marcature,
             configurazione.ModalitaCella != ModalitaCellaMatrice.TestPercentuale
-                ? manualiSnapshot ?? state.Master.StatiFunzionalitaEcuVeicolo.Load() : null, ct);
+                ? manualiSnapshot ?? ReportMatriceService.DecisioniInVigore(state) : null, ct);
         var count = 0;
         foreach (var riga in righe.ConAnnullamento(ct)) if (riga.DeterminaStato) count++;
         return count;

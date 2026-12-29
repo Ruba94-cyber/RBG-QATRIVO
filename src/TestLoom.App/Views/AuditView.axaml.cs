@@ -97,6 +97,13 @@ public partial class AuditView : UserControl
     {
         InitializeComponent();
         MatriceScroll.ScrollChanged += (_, _) => AllineaIntestazione();
+        // La vista resta in cache: al ritorno sulla pagina l'elenco virtualizzato ricalcola le altezze e sposterebbe la matrice.
+        Vector? posizione = null;
+        MatriceScroll.DetachedFromVisualTree += (_, _) => posizione = MatriceScroll.Offset;
+        MatriceScroll.AttachedToVisualTree += (_, _) =>
+        {
+            if (posizione is { } p) Avalonia.Threading.Dispatcher.UIThread.Post(() => MatriceScroll.Offset = p, Avalonia.Threading.DispatcherPriority.Loaded);
+        };
         DataContextChanged += OnDataContextChanged;
         AttachedToVisualTree += OnAttachedToVisualTree;
         DetachedFromVisualTree += OnDetachedFromVisualTree;
@@ -1609,7 +1616,7 @@ public partial class AuditView : UserControl
         {
             var file = await topLevel.StorageProvider.SaveFilePickerAsync(new FilePickerSaveOptions
             {
-                Title = "Dettaglio guasto Extra (CSV)", SuggestedFileName = $"TestLoom_Audit_guasto_Extra_{DateTime.Now:yyyyMMdd_HHmmss}",
+                Title = TestLoom.App.Services.LocalizationService.Instance.Scegli("Dettaglio guasto Extra (CSV)", "Extra guasto detail (CSV)", "Détail guasto Extra (CSV)"), SuggestedFileName = $"TestLoom_Audit_guasto_Extra_{DateTime.Now:yyyyMMdd_HHmmss}",
                 DefaultExtension = "csv", FileTypeChoices = new[] { new FilePickerFileType("CSV") { Patterns = new[] { "*.csv" } } }
             });
             var percorso = file?.TryGetLocalPath();

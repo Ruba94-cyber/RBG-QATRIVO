@@ -59,6 +59,7 @@ public partial class TestCaseEditorView : UserControl
     // legame iniziale dei dati avviene in modo sincrono in questo stesso ciclo, mentre un'interazione reale
     // dell'utente può avvenire solo dopo che la pagina è già visibile.
     private bool _prontoPerModifiche;
+    private TestCaseEditorViewModel? _vmCollegato;
 
     public TestCaseEditorView()
     {
@@ -92,21 +93,60 @@ public partial class TestCaseEditorView : UserControl
         {
             // Altro test nella stessa vista (o vista nuova): l'evidenziazione del campo mancante del test precedente non vale piu.
             SpotlightCampi.Rilascia();
+            ScollegaVmEventi();
             if (DataContext is TestCaseEditorViewModel vm)
             {
-                vm.PropertyChanged += (_, _) => { if (ReferenceEquals(DataContext, vm)) SpotlightCampi.RilasciaSeCompilato(vm.CampoSistemaCompilato); };
-                vm.RichiestaMostraCampiMancanti += () =>
-                {
-                    if (TopLevel.GetTopLevel(this) is not Window proprietario) return;
-                    CampiMancantiDialog.Mostra(proprietario, vm.CampiObbligatoriMancanti, VaiAlCampo);
-                };
+                _vmCollegato = vm;
+                vm.PropertyChanged += OnVmPropertyChanged;
+                vm.RichiestaMostraCampiMancanti += OnVmRichiestaMostraCampiMancanti;
                 // "Torna indietro" dal pop-up della Funzionalita mancante: stesso salto/Spotlight del popup campi mancanti.
                 vm.RichiestaVaiAlCampo += VaiAlCampo;
             }
             InstradaComandoSalvaSicuro();
         };
-        AttachedToVisualTree += (_, _) => { InstradaComandoSalvaSicuro(); (DataContext as TestCaseEditorViewModel)?.CollegaCachePolarion(); };
-        DetachedFromVisualTree += (_, _) => { SpotlightCampi.Rilascia(); (DataContext as TestCaseEditorViewModel)?.ScollegaCachePolarion(); };
+        AttachedToVisualTree += (_, _) =>
+        {
+            InstradaComandoSalvaSicuro();
+            if (DataContext is TestCaseEditorViewModel vm)
+            {
+                if (!ReferenceEquals(_vmCollegato, vm))
+                {
+                    ScollegaVmEventi();
+                    _vmCollegato = vm;
+                    vm.PropertyChanged += OnVmPropertyChanged;
+                    vm.RichiestaMostraCampiMancanti += OnVmRichiestaMostraCampiMancanti;
+                    vm.RichiestaVaiAlCampo += VaiAlCampo;
+                }
+                vm.CollegaCachePolarion();
+            }
+        };
+        DetachedFromVisualTree += (_, _) =>
+        {
+            SpotlightCampi.Rilascia();
+            ScollegaVmEventi();
+            (DataContext as TestCaseEditorViewModel)?.ScollegaCachePolarion();
+        };
+    }
+
+    private void ScollegaVmEventi()
+    {
+        if (_vmCollegato == null) return;
+        _vmCollegato.PropertyChanged -= OnVmPropertyChanged;
+        _vmCollegato.RichiestaMostraCampiMancanti -= OnVmRichiestaMostraCampiMancanti;
+        _vmCollegato.RichiestaVaiAlCampo -= VaiAlCampo;
+        _vmCollegato = null;
+    }
+
+    private void OnVmPropertyChanged(object? sender, System.ComponentModel.PropertyChangedEventArgs e)
+    {
+        if (sender is TestCaseEditorViewModel vm && ReferenceEquals(DataContext, vm))
+            SpotlightCampi.RilasciaSeCompilato(vm.CampoSistemaCompilato);
+    }
+
+    private void OnVmRichiestaMostraCampiMancanti()
+    {
+        if (_vmCollegato == null || TopLevel.GetTopLevel(this) is not Window proprietario) return;
+        CampiMancantiDialog.Mostra(proprietario, this, _vmCollegato.CampiObbligatoriMancanti, VaiAlCampo);
     }
 
     /// <summary>Clic sul badge Ticketing di un requisito collegato: dettaglio con stato, risoluzione e commenti.</summary>
@@ -186,8 +226,18 @@ public partial class TestCaseEditorView : UserControl
     /// classico che qui avrebbe reso il fix silenziosamente inerte (sender non è mai un TextBox).</summary>
     private void OnCampoTestoModificato(object? sender, TextChangedEventArgs e)
     {
-        if (e.Source is TextBox { IsFocused: true } && DataContext is TestCaseEditorViewModel { PuoModificareContenuto: true } vm)
-            vm.ModificheNonSalvate = true;
+        if (e.Source is not TextBox { IsFocused: true } tb || DataContext is not TestCaseEditorViewModel { PuoModificareContenuto: true } vm)
+            return;
+        // Esclude i campi di ricerca/aggiunta rapida a catalogo e il codice guasto manuale (bozza finché non si clicca Aggiungi).
+        var aid = AutomationProperties.GetAutomationId(tb) ?? string.Empty;
+        if (aid is "Editor_Strumenti_Ricerca_Input" or "Editor_NuovoVeicolo_TextBox" or "Editor_NuovoEcu_TextBox"
+                or "Editor_NuovaFunzionalita_TextBox" or "Editor_DtcInjection_Manuale_Text")
+            return;
+        if (tb.PlaceholderText is { Length: > 0 } &&
+            ReferenceEquals(tb.DataContext, vm) &&
+            string.Equals(tb.PlaceholderText, LocalizationService.Instance.Traduci("AltroStrumentoPlaceholder"), StringComparison.Ordinal))
+            return;
+        vm.ModificheNonSalvate = true;
     }
 
     /// <summary>Gli eventi SelectionChanged possono essere generati da Avalonia anche durante il semplice
@@ -200,6 +250,10 @@ public partial class TestCaseEditorView : UserControl
     private async Task GestisciCampoSelezioneModificato(object? sender, SelectionChangedEventArgs e)
     {
         if (!_prontoPerModifiche || e.Source is not SelectingItemsControl source || DataContext is not TestCaseEditorViewModel vm)
+            return;
+
+        // La ListBox virtualizzata degli strumenti azzera subito la selezione visuale: la scelta reale vive in StrumentoOption.Selezionato.
+        if (source is ListBox && ReferenceEquals(source, ListaStrumentiUsati))
             return;
 
         // Il refresh periodico sostituisce gli ItemsSource mentre il form può essere aperto. Le ComboBox
@@ -220,23 +274,23 @@ public partial class TestCaseEditorView : UserControl
         // Il blocco guasto Injection prepara una bozza che viene copiata nel Test solo dal comando Aggiungi.
         // Ricalcolare ItemsSource o applicare i default personali può cambiare SelectedItem senza intervento
         // dell'utente; marcarlo dirty impedirebbe di annullare o navigare via da un Test appena aperto.
-        if (source is ComboBox && (AutomationProperties.GetAutomationId(source) ?? string.Empty)
-                .StartsWith("Editor_DtcInjection_", StringComparison.Ordinal))
+        var automationId = AutomationProperties.GetAutomationId(source) ?? string.Empty;
+        if (source is ComboBox && automationId.StartsWith("Editor_DtcInjection_", StringComparison.Ordinal))
             return;
 
         // I pulsanti esito Rapido aggiornano il POCO via command, quindi il ComboBox tradizionale
         // emette anche SelectionChanged per il nuovo valore ricevuto dal binding. Questa eco NON
         // è una seconda scelta dell'operatore e non deve riaprire il dialogo/ricreare NC due volte.
-        if (source is ComboBox combo && combo.DataContext is Condizione sceltaRapida &&
-            (AutomationProperties.GetAutomationId(combo) ?? string.Empty)
-                .EndsWith("_Esito_Combo", StringComparison.Ordinal) &&
+        var eComboEsito = source is ComboBox && automationId.EndsWith("_Esito_Combo", StringComparison.Ordinal);
+        if (eComboEsito && source.DataContext is Condizione sceltaRapida &&
             (vm.ConsumaEcoEsitoRapido(sceltaRapida) ||
              vm.ECambioEsitoRapidoInCorso(sceltaRapida)))
             return;
 
         vm.ModificheNonSalvate = true;
-        // Il ViewModel ricostruisce il pannello Anomalie sia subito sia dopo l'eventuale dialogo "Cambio esito" (vedi lì).
-        if (source.DataContext is Condizione condizione)
+        // Il ViewModel ricostruisce il pannello Anomalie sia subito sia dopo l'eventuale dialogo "Cambio esito" (vedi lì):
+        // solo sul ComboBox Esito, mai cambiando Funzionalità/guasto/PassoDTC.
+        if (eComboEsito && source.DataContext is Condizione condizione)
             await vm.GestisciCambioEsitoCondizione(condizione);
     }
 
@@ -299,6 +353,7 @@ public partial class TestCaseEditorView : UserControl
         if (sender is not Button { DataContext: Condizione { DevalidazioneInseribile: { } devalidazione } }) return;
         if (DataContext is not TestCaseEditorViewModel { PuoModificareContenuto: true } vm) return;
         devalidazione.DevalidazioneForzata = true;
+        vm.ModificheNonSalvate = true;
         vm.SincronizzaEsitoCondizioni();
     }
 
@@ -813,7 +868,9 @@ public partial class TestCaseEditorView : UserControl
             }
             temporaneo = System.IO.Path.Combine(System.IO.Path.GetTempPath(),
                 "testloom-screenshot-" + Guid.NewGuid().ToString("N") + ".png");
+#pragma warning disable CS0618 // Avalonia Bitmap.Save(path) conserva codifica PNG predefinita
             bitmap.Save(temporaneo);
+#pragma warning restore CS0618
             if (operazione is null) await vm.AggiungiAllegatoSicuro(temporaneo);
             else await vm.AggiungiEvidenzaOperazioneSicura(operazione, temporaneo);
         }
@@ -1036,14 +1093,14 @@ public partial class TestCaseEditorView : UserControl
                 DiagnosticTraceService.Registra("Test.TICKET", "multiple-sources count=" + sources.Count);
                 var chooser = new Window
                 {
-                    Title = "Seleziona NC/CR per il nuovo TICKET", Width = 570, Height = 225,
+                    Title = LocalizationService.Instance.Scegli("Seleziona NC/CR per il nuovo TICKET", "Select NC/CR for the new TICKET", "Sélectionner NC/CR pour le nouvel TICKET"), Width = 570, Height = 225,
                     WindowStartupLocation = WindowStartupLocation.CenterOwner
                 };
                 UiInteractionTraceService.Attach(chooser, "Test.TICKET.SourcePicker");
                 var panel = new StackPanel { Margin = new Avalonia.Thickness(18), Spacing = 12 };
                 panel.Children.Add(new TextBlock
                 {
-                    Text = "Seleziona l'elemento TestLoom da collegare al ticket. Nessun ticket verrà creato nel Test.",
+                    Text = LocalizationService.Instance.Scegli("Seleziona l'elemento TestLoom da collegare al ticket. Nessun ticket verrà creato nel Test.", "Select the TestLoom item to link to the ticket. No ticket is created in the Test.", "Sélectionnez l'élément TestLoom à lier au ticket. Aucun ticket n'est créé dans le Test."),
                     TextWrapping = Avalonia.Media.TextWrapping.Wrap
                 });
                 var options = new ComboBox { ItemsSource = sources, SelectedIndex = 0 };
@@ -1052,8 +1109,8 @@ public partial class TestCaseEditorView : UserControl
                 panel.Children.Add(options);
                 var row = new StackPanel { Orientation = Avalonia.Layout.Orientation.Horizontal,
                     Spacing = 10, HorizontalAlignment = Avalonia.Layout.HorizontalAlignment.Right };
-                var cancel = new Button { Content = "Annulla", Classes = { "Secondary" } };
-                var proceed = new Button { Content = "Continua", Classes = { "Primary" } };
+                var cancel = new Button { Content = LocalizationService.Instance.Scegli("Annulla", "Cancel", "Annuler"), IsCancel = true, Classes = { "Secondary" } };
+                var proceed = new Button { Content = LocalizationService.Instance.Scegli("Continua", "Continue", "Continuer"), IsDefault = true, Classes = { "Primary" } };
                 cancel.Click += (_, _) => chooser.Close(null);
                 proceed.Click += (_, _) => chooser.Close(options.SelectedItem as PolarionTestSourceResolver.Source);
                 row.Children.Add(cancel); row.Children.Add(proceed); panel.Children.Add(row);
@@ -1077,7 +1134,7 @@ public partial class TestCaseEditorView : UserControl
         catch (Exception ex)
         {
             CrashLogService.Registra("Preparazione TICKET dal Test", ex);
-            await ShowEstaTestMessage(owner, "Impossibile aprire la preparazione TICKET. Consultare il log diagnostico.");
+            await ShowEstaTestMessage(owner, LocalizationService.Instance.Scegli("Impossibile aprire la preparazione TICKET. Consultare il log diagnostico.", "Could not open TICKET preparation. See the diagnostic log.", "Impossible d'ouvrir la préparation TICKET. Consultez le journal de diagnostic."));
         }
         finally
         {
@@ -1097,7 +1154,7 @@ public partial class TestCaseEditorView : UserControl
         UiInteractionTraceService.Attach(dialog, "Test.TICKET.Message");
         var panel = new StackPanel { Margin = new Avalonia.Thickness(18), Spacing = 14 };
         panel.Children.Add(new TextBlock { Text = text, TextWrapping = Avalonia.Media.TextWrapping.Wrap });
-        var ok = new Button { Content = "OK", HorizontalAlignment = Avalonia.Layout.HorizontalAlignment.Right };
+        var ok = new Button { Content = "OK", IsDefault = true, IsCancel = true, HorizontalAlignment = Avalonia.Layout.HorizontalAlignment.Right };
         ok.Click += (_, _) => dialog.Close();
         panel.Children.Add(ok);
         dialog.Content = panel;

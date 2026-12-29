@@ -1,4 +1,6 @@
 using Avalonia.Controls;
+using Avalonia.Input;
+using Avalonia.Interactivity;
 using TestLoom.App.Services;
 using TestLoom.App.ViewModels;
 
@@ -20,6 +22,27 @@ public partial class TestCaseEditWindow : Window
         AdattamentoDialogo.Registra(this, grande: true);
         Closing += OnClosing;
         Closed += OnClosed;
+        KeyDown += OnFinestraKeyDown;
+        AddHandler(KeyDownEvent, OnFinestraSalvaTunnel, RoutingStrategies.Tunnel);
+    }
+
+    private void OnFinestraSalvaTunnel(object? sender, KeyEventArgs e)
+    {
+        if (e.Handled || DataContext is not TestCaseEditorViewModel vm) return;
+        var ctrl = e.KeyModifiers.HasFlag(KeyModifiers.Control) || e.KeyModifiers.HasFlag(KeyModifiers.Meta);
+        var altri = e.KeyModifiers.HasFlag(KeyModifiers.Shift) || e.KeyModifiers.HasFlag(KeyModifiers.Alt);
+        if (ctrl && !altri && e.Key == Key.S)
+            e.Handled = ((IScorciatoiePagina)vm).SalvaDaTastiera();
+    }
+
+    private void OnFinestraKeyDown(object? sender, KeyEventArgs e)
+    {
+        if (e.Handled || DataContext is not TestCaseEditorViewModel) return;
+        if (e.Key == Key.Escape && e.KeyModifiers == KeyModifiers.None)
+        {
+            e.Handled = true;
+            if (!CampiMancantiDialog.ChiudiAperto()) Close();
+        }
     }
 
     /// <summary>Compatibilità per eventuali caller che possiedono già il ViewModel. La finestra garantisce
@@ -61,7 +84,7 @@ public partial class TestCaseEditWindow : Window
         e.Cancel = true;
         await UiExceptionGuard.Esegui(async () =>
         {
-            if (!await ConfirmService.ConfermaAbbandonoModifiche()) return;
+            if (!await ConfirmService.ConfermaAbbandonoModifiche(vm)) return;
             _chiusuraAutorizzata = true;
             Close();
         }, LocalizationService.Instance.Traduci("ConfermaChiusuraFinestraTestSecondariaTitolo"));

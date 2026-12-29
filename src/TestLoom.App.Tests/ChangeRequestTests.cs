@@ -6,6 +6,7 @@ namespace TestLoom.App.Tests;
 
 /// <summary>Copre il modello CR separato, la convivenza nella pagina Anomalie/CR e il collegamento ai Test
 /// veri usati per validare la modifica.</summary>
+[Collection("Localization")]
 public sealed class ChangeRequestTests : IDisposable
 {
     private readonly string _dir = Path.Combine(Path.GetTempPath(), "TestLoom_ChangeRequest_" + Guid.NewGuid().ToString("N"));
@@ -182,5 +183,18 @@ public sealed class ChangeRequestTests : IDisposable
         var risultato = ChangeRequestWorkflowService.Valuta(cr, new[] { test });
         Assert.False(risultato.Completa);
         Assert.Contains(risultato.Mancanze, m => m.Contains("successiva all'implementazione"));
+    }
+
+    [Fact]
+    public void MancanzeDiCopertura_NellaLinguaScelta()
+    {
+        var prima = LocalizationService.Instance.Lingua;
+        try
+        {
+            LocalizationService.Instance.Lingua = "en";
+            var esito = ChangeRequestWorkflowService.Valuta(new ChangeRequest { Id = "CR-1", VeicoliImpattati = new() { "Dalia" } }, Array.Empty<TestCase>());
+            Assert.Equal(new[] { "No mandatory validation Test.", "Product not covered: Dalia" }, esito.Mancanze);
+        }
+        finally { LocalizationService.Instance.Lingua = prima; }
     }
 }

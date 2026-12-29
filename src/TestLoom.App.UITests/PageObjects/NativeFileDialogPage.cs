@@ -58,8 +58,16 @@ public sealed class NativeFileDialogPage
             if (EDialogoSistema(finestra)) return finestra;
             foreach (var figlio in FigliSicuri(finestra))
                 if (EDialogoSistema(figlio)) return figlio;
+                // Aperto da una finestra secondaria (es. "Log della Pacchetto"): e' un figlio di quella finestra.
+                else if (EFinestra(figlio) && FigliSicuri(figlio).FirstOrDefault(EDialogoSistema) is { } annidato) return annidato;
         }
         return null;
+    }
+
+    private static bool EFinestra(AutomationElement elemento)
+    {
+        try { return elemento.ControlType == ControlType.Window; }
+        catch { return false; }
     }
 
     private static bool EDialogoSistema(AutomationElement elemento)

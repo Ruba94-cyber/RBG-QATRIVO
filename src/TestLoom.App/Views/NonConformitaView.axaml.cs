@@ -37,9 +37,13 @@ public partial class NonConformitaView : UserControl
         AttachedToVisualTree += (_, _) => PolarionGridLifecycleConverter.CacheUpdated += OnEstaCacheUpdated;
         DetachedFromVisualTree += (_, _) => PolarionGridLifecycleConverter.CacheUpdated -= OnEstaCacheUpdated;
         // Il modo di layout (Compatto/Standard) dipende dalla finestra: al cambio di dimensione il riepilogo si ricalcola.
-        SizeChanged += (_, _) => AggiornaRiepilogo();
+        SizeChanged += (_, _) => { AdattaAltezzaPagina(); AggiornaRiepilogo(); };
+        ContenutoPagina.LayoutUpdated += (_, _) => { RimisuraRighe(); AdattaAltezzaPagina(); };
+        foreach (var tabella in new[] { AnomalieGrid, ListaCr })
+            tabella.AddHandler(PointerWheelChangedEvent, OnRotellaTabella, Avalonia.Interactivity.RoutingStrategies.Tunnel);
         // Maniglia tra anomalie e CR: il rapporto trascinato si salva per operatore; doppio clic: torna 50/50.
         SplitterSchede.DragStarted += (_, _) => IniziaTrascinamentoSchede();
+        SplitterSchede.DragDelta += (_, e) => AllungaTrascinando(e.Vector.Y);
         SplitterSchede.DragCompleted += (_, _) => ConcludiTrascinamentoSchede();
         SplitterSchede.AddHandler(InputElement.DoubleTappedEvent,
             (_, _) => RipristinaRapportoPredefinito(), RoutingStrategies.Bubble, handledEventsToo: true);
@@ -346,6 +350,8 @@ public partial class NonConformitaView : UserControl
         var completion = new TaskCompletionSource<EsitoModificaRapidaNc>();
         System.ComponentModel.PropertyChangedEventHandler? handler = null;
         var vmAttuale = vm;
+        var chiusuraAutorizzata = false;
+        var confermaInCorso = false;
 
         Control Costruisci(AnomaliaDettaglioViewModel v)
         {
@@ -382,7 +388,21 @@ public partial class NonConformitaView : UserControl
             ToolTip.SetTip(descrizione, v.Nc.Descrizione);
             AutomationProperties.SetAutomationId(descrizione, "Anomalie_NcModificaRapida_Descrizione_TextBox");
 
-            var ownerBox = new TextBox { Text = v.Nc.Owner, IsEnabled = v.PuoModificare };
+            var operatoriAttivi = polarionState.Master.Operatori.LoadSnapshot()
+                .Where(o => !o.Disattivo && !string.IsNullOrWhiteSpace(o.Nome))
+                .Select(o => o.Nome.Trim())
+                .Distinct(StringComparer.OrdinalIgnoreCase)
+                .OrderBy(n => n, StringComparer.OrdinalIgnoreCase)
+                .ToList();
+            var ownerBox = new AutoCompleteBox
+            {
+                Text = v.Nc.Owner,
+                ItemsSource = operatoriAttivi,
+                MinimumPrefixLength = 0,
+                FilterMode = AutoCompleteFilterMode.Contains,
+                IsTextCompletionEnabled = false,
+                IsEnabled = v.PuoModificare
+            };
             AutomationProperties.SetAutomationId(ownerBox, "Anomalie_NcModificaRapida_Owner_TextBox");
 
             var opzioniDestinatario = new List<OpzioneRapida<DestinatarioSegnalazione?>> { new(null, "—") };
@@ -485,13 +505,13 @@ public partial class NonConformitaView : UserControl
                         string.Equals(polarionState.Config.OperatoreAttivo, polarionOperator, StringComparison.OrdinalIgnoreCase)));
             if (polarionState.PuoScrivere && v.Persistita)
             {
-                var prepareEsta = new Button { Content = "Prepara / Crea ticket TICKET", Classes = { "Secondary" } };
+                var prepareEsta = new Button { Content = LocalizationService.Instance.Scegli("Prepara / Crea ticket TICKET", "Prepare / Create TICKET ticket", "Préparer / Créer un ticket TICKET"), Classes = { "Secondary" } };
                 AutomationProperties.SetAutomationId(prepareEsta, "PolarionCreate_Nc_Preview_Button");
                 prepareEsta.Click += async (_, _) =>
                 {
                     if (v.HaModificheNonSalvate)
                     {
-                        errore.Text = "Salvare prima le modifiche NC in corso, poi preparare il ticket TICKET.";
+                        errore.Text = LocalizationService.Instance.Scegli("Salvare prima le modifiche NC in corso, poi preparare il ticket TICKET.", "Save the pending NC changes first, then prepare the TICKET ticket.", "Enregistrez d'abord les modifications NC, puis préparez le ticket TICKET.");
                         errore.IsVisible = true;
                         return;
                     }
@@ -547,6 +567,7 @@ public partial class NonConformitaView : UserControl
             {
                 if (!v.Modificato) return;
                 esito = EsitoModificaRapidaNc.Modificata;
+                chiusuraAutorizzata = true;
                 window.Close();
             }
             v.ChiusuraRichiesta += ChiudiDopoAzione;
@@ -555,6 +576,7 @@ public partial class NonConformitaView : UserControl
             {
                 if (v.HaModificheNonSalvate && !await ConfirmService.Chiedi(loc.Scegli("Annulla modifiche", "Discard changes", "Annuler les modifications"), loc.Scegli("Scartare le modifiche non salvate?", "Discard unsaved changes?", "Abandonner les modifications non enregistrées ?"), loc.Scegli("Scarta", "Discard", "Abandonner"), loc.Traduci("Annulla")))
                     return;
+                chiusuraAutorizzata = true;
                 window.Close();
             };
             modificaSegnalazione.Click += async (_, _) =>
@@ -562,6 +584,7 @@ public partial class NonConformitaView : UserControl
                 if (v.HaModificheNonSalvate && !await ConfirmService.Chiedi(loc.Scegli("Annulla modifiche", "Discard changes", "Annuler les modifications"), loc.Scegli("Scartare le modifiche non salvate?", "Discard unsaved changes?", "Abandonner les modifications non enregistrées ?"), loc.Scegli("Scarta", "Discard", "Abandonner"), loc.Traduci("Annulla")))
                     return;
                 esito = EsitoModificaRapidaNc.ModificaSegnalazione;
+                chiusuraAutorizzata = true;
                 window.Close();
             };
             salva.Click += (_, _) => { v.SalvaCommand.Execute(null); errore.Text = v.Errore ?? ""; errore.IsVisible = !string.IsNullOrWhiteSpace(v.Errore); };
@@ -593,6 +616,28 @@ public partial class NonConformitaView : UserControl
             v.PropertyChanged += handler;
             return contenuto;
         }
+
+        window.Closing += async (_, e) =>
+        {
+            if (chiusuraAutorizzata || !vmAttuale.HaModificheNonSalvate)
+                return;
+            e.Cancel = true;
+            if (confermaInCorso) return;
+            confermaInCorso = true;
+            try
+            {
+                if (await ConfirmService.Chiedi(
+                        loc.Scegli("Annulla modifiche", "Discard changes", "Annuler les modifications"),
+                        loc.Scegli("Scartare le modifiche non salvate?", "Discard unsaved changes?", "Abandonner les modifications non enregistrées ?"),
+                        loc.Scegli("Scarta", "Discard", "Abandonner"),
+                        loc.Traduci("Annulla")))
+                {
+                    chiusuraAutorizzata = true;
+                    window.Close();
+                }
+            }
+            finally { confermaInCorso = false; }
+        };
 
         host.Content = Costruisci(vm);
         window.Closed += (_, _) =>
@@ -788,7 +833,7 @@ public partial class NonConformitaView : UserControl
                         string.Equals(vmNc.PolarionState.Config.OperatoreAttivo, vmNc.PolarionOperator, StringComparison.OrdinalIgnoreCase)));
             if (vmNc.PolarionState.PuoScrivere && !cr.Archiviata)
             {
-                var prepareEsta = new Button { Content = "Prepara / Crea ticket TICKET", Classes = { "Secondary" } };
+                var prepareEsta = new Button { Content = LocalizationService.Instance.Scegli("Prepara / Crea ticket TICKET", "Prepare / Create TICKET ticket", "Préparer / Créer un ticket TICKET"), Classes = { "Secondary" } };
                 AutomationProperties.SetAutomationId(prepareEsta, "PolarionCreate_Cr_Preview_Button");
                 prepareEsta.Click += async (_, _) =>
                 {

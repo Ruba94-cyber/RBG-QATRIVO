@@ -88,9 +88,17 @@ public static class IncidentNoticeService
             if (WorkflowTransactionService.IsActiveAnywhere) return 0;
             var dir = WorkflowTransactionService.WorkspaceDirectory(root);
             if (!Directory.Exists(dir)) return 0;
-            return Directory.EnumerateDirectories(dir, "tx-*").Count() + Directory.EnumerateDirectories(dir, "prepare-*").Count();
+            return Directory.EnumerateDirectories(dir, "tx-*").Concat(Directory.EnumerateDirectories(dir, "prepare-*")).Count(Interrotta);
         }
         catch { return 0; }
+
+        // Un salvataggio puo' iniziare o finire durante l'elenco: vivo in questo processo, o gia' chiuso (cartella sparita), non e' un residuo.
+        static bool Interrotta(string cartella)
+        {
+            var nome = Path.GetFileName(cartella);
+            return !(Guid.TryParseExact(nome[(nome.IndexOf('-') + 1)..], "N", out var id) && WorkflowTransactionService.IsLiveLocally(id)) &&
+                   Directory.Exists(cartella);
+        }
     }
 
     /// <summary>Note di risoluzione recenti (ultime 24 h, max 3) scritte nella quarantena da qualunque PC: per l'avviso "risolto automaticamente".</summary>

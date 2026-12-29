@@ -159,6 +159,9 @@ internal sealed class ChaosEnv : IDisposable
     public NonConformita? ReadNc(int k) => JsonIo.TryRead<NonConformita>(NcPath(k), out _);
 
     /// <summary>Salvataggio multi-file (Test + NC) in una WorkflowTransaction reale. hook(fase) permette di fotografare o guastare lo stato.</summary>
+    /// <summary>False = marker come lo scrivono le versioni fino alla 7.9.5 (il secondo file compare solo quando viene toccato).</summary>
+    public bool ProteggiUltimoFile { get; set; } = true;
+
     public ChaosSaveResult PairSave(int k, string desc, long? expectedRev = null, Action<string>? hook = null)
     {
         WorkflowTransactionService.WorkflowTransactionScope? tx = null;
@@ -171,6 +174,7 @@ internal sealed class ChaosEnv : IDisposable
             if (expectedRev.HasValue && tc.RevisioneDati != expectedRev.Value)
                 throw new ChaosConflictException($"conflitto: atteso rev {expectedRev}, trovato {tc.RevisioneDati}");
             var next = tc.RevisioneDati + 1;
+            if (ProteggiUltimoFile) WorkflowTransactionService.ProteggiUltimoFile(NcPath(k)); // come i salvataggi reali dell'app
             WorkflowTransactionService.ProtectFile(TcPath(k));
             hook?.Invoke("afterCapture1");
             tc.RevisioneDati = next; tc.Descrizione = desc;

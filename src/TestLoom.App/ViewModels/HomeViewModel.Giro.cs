@@ -216,7 +216,7 @@ public partial class HomeViewModel
                 ? await LeggiInBackground(r, () =>
                 {
                     using var letturaMaster = MasterLetturaScope.Apri();
-                    return CostruisciDatiDashboard(richiesta, valori!, null, richiesta.Veicoli ?? _state.Master.Veicoli.Load());
+                    return CostruisciDatiDashboard(richiesta, valori!, null, richiesta.Veicoli ?? _state.Master.Veicoli.LoadSnapshot());
                 })
                 : new DatiDashboardIndice { Riuscito = false };
         }
@@ -319,19 +319,19 @@ public partial class HomeViewModel
 
     private CataloghiFiltri LeggiCataloghiFiltri(Lazy<List<Veicolo>> veicoli, Lazy<List<Requisito>> requisiti)
     {
-        var funzionalita = _state.CartellaValida ? _state.Master.Funzionalita.Load().Where(f => !f.Archiviata).ToList() : new();
-        var operatori = (_state.CartellaValida ? _state.Master.Operatori.Load().Where(o => !o.Disattivo).Select(o => o.Nome).OrderBy(x => x) : Enumerable.Empty<string>()).ToList();
+        var funzionalita = _state.CartellaValida ? _state.Master.Funzionalita.LoadSnapshot().Where(f => !f.Archiviata).ToList() : new();
+        var operatori = (_state.CartellaValida ? _state.Master.Operatori.LoadSnapshot().Where(o => !o.Disattivo).Select(o => o.Nome).OrderBy(x => x) : Enumerable.Empty<string>()).ToList();
         return new CataloghiFiltri
         {
             CategoriaPerFunzionalita = funzionalita.Where(f => f.Categorie.Count > 0).ToDictionary(f => f.Nome, f => f.Categorie),
-            Gamma = (_state.CartellaValida ? _state.Master.Gamma.Load().Where(g => !g.Archiviata).Select(g => g.Nome).OrderBy(x => x) : Enumerable.Empty<string>()).ToList(),
+            Gamma = (_state.CartellaValida ? _state.Master.Gamma.LoadSnapshot().Where(g => !g.Archiviata).Select(g => g.Nome).OrderBy(x => x) : Enumerable.Empty<string>()).ToList(),
             Veicoli = (_state.CartellaValida ? veicoli.Value.Where(v => !v.Archiviata).Select(v => v.Nome).OrderBy(x => x) : Enumerable.Empty<string>()).ToList(),
             Funzionalita = funzionalita.Select(f => f.Nome).OrderBy(x => x).ToList(),
             CategorieFunzionalita = funzionalita.SelectMany(f => f.Categorie).Distinct().OrderBy(x => x).ToList(),
             Requisiti = (_state.CartellaValida ? requisiti.Value.Where(r => !r.Archiviata).Select(r => r.Id).OrderBy(x => x) : Enumerable.Empty<string>()).ToList(),
-            Strumenti = (_state.CartellaValida ? _state.Master.Strumenti.Load().Where(s => !s.Archiviata).Select(s => s.Nome).OrderBy(x => x) : Enumerable.Empty<string>()).ToList(),
+            Strumenti = (_state.CartellaValida ? _state.Master.Strumenti.LoadSnapshot().Where(s => !s.Archiviata).Select(s => s.Nome).OrderBy(x => x) : Enumerable.Empty<string>()).ToList(),
             Operatori = operatori,
-            TipiTest = (_state.CartellaValida ? _state.Master.TestTemplate.Load().Where(t => !t.Archiviata).OrderBy(t => t.Nome) : Enumerable.Empty<TestTemplate>())
+            TipiTest = (_state.CartellaValida ? _state.Master.TestTemplate.LoadSnapshot().Where(t => !t.Archiviata).OrderBy(t => t.Nome) : Enumerable.Empty<TestTemplate>())
                 .Select(t => (t.Uid.ToString(), t.Nome)).ToList(),
         };
     }
@@ -397,7 +397,7 @@ public partial class HomeViewModel
                         : veicoli.Value.Where(v => r.FiltroStato.Gamma.Contains(v.GammaNome, StringComparer.OrdinalIgnoreCase))
                             .Select(v => v.Nome).ToList();
                     var categorie = r.FiltroStato.CategoriaFunzionalita.Count == 0 ? null
-                        : _state.Master.Funzionalita.Load()
+                        : _state.Master.Funzionalita.LoadSnapshot()
                             .Where(f => f.Categorie.Any(cat => r.FiltroStato.CategoriaFunzionalita.Contains(cat, StringComparer.OrdinalIgnoreCase)))
                             .Select(f => f.Nome).ToList();
                     riepilogoTempo = r.QueryTempo.GetTimeSummary(r.FiltroStato, gamma, categorie,
@@ -410,12 +410,12 @@ public partial class HomeViewModel
                     // 6.7.1: con filtri (operatore, TIME, ...) le fonti dell'indice non bastano: stesso calcolo del Report sui Test.
                     : r.FiltroStato.HaFiltriAttivi
                         ? HomeConformitySummaryService.CalcolaStatoCorrenteFiltrato(_state.TestCases.GetAll(), r.FiltroStato,
-                            veicoli.Value, _state.Master.Funzionalita.Load(), _state.Master.Componente.Load(),
-                            _state.Master.StatiFunzionalitaEcuVeicolo.Load())
+                            veicoli.Value, _state.Master.Funzionalita.LoadSnapshot(), _state.Master.Componente.LoadSnapshot(),
+                            _state.Master.StatiFunzionalitaEcuVeicolo.LoadSnapshot())
                         : HomeConformitySummaryService.CalcolaStatoCorrente(
                             indice.GetHomeFunctionalitySources(), veicoli.Value,
-                            _state.Master.Funzionalita.Load(), _state.Master.Componente.Load(),
-                            _state.Master.StatiFunzionalitaEcuVeicolo.Load());
+                            _state.Master.Funzionalita.LoadSnapshot(), _state.Master.Componente.LoadSnapshot(),
+                            _state.Master.StatiFunzionalitaEcuVeicolo.LoadSnapshot());
                 DistribuzioneConformitaPreparataPerTest?.Invoke(
                     r.ModalitaPercentualeConformita, Environment.CurrentManagedThreadId);
                 nonConformitaAperte = _state.NonConformita.CountByState(StatoNonConformita.Aperta);
@@ -612,8 +612,8 @@ public partial class HomeViewModel
     private DatiDashboardIndice LeggiDashboard(RichiestaDashboard d)
     {
         using var letturaMaster = MasterLetturaScope.Apri();
-        var veicoli = d.Veicoli ?? _state.Master.Veicoli.Load();
-        var requisiti = d.Copertura ? d.Requisiti ?? _state.Master.Requisiti.Load() : null;
+        var veicoli = d.Veicoli ?? _state.Master.Veicoli.LoadSnapshot();
+        var requisiti = d.Copertura ? d.Requisiti ?? _state.Master.Requisiti.LoadSnapshot() : null;
         DatiDashboardIndice? dati = null;
         var riuscito = TentaIndice(d.Coordinatore, "Dashboard scalabile Home", () =>
         {

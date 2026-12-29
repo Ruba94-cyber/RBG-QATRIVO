@@ -387,4 +387,59 @@ public sealed class MasterUnioneServiceTests : IDisposable
         Assert.Empty(avvisi);
         Assert.Equal(3, state.Master.Operatori.Load().Count(o => o.Nome.StartsWith("Mario Rossi")));
     }
+
+    [Fact]
+    public void PhaseD_ConflittoSulCatalogoPrincipale_NonScriveMutazioniCrossCatalogo()
+    {
+        var state = CreaStato();
+        PhaseDMasterBootstrapService.EnsureReady(state.Paths);
+        state.Master.Componente.Save(new List<Componente> { new() { Nome = "BCM" } });
+        state.Master.Funzionalita.Save(new List<Funzionalita>
+        {
+            new() { Nome = "F1", TutteLeEcu = false, EcuAssociate = { "BCM" } }
+        });
+
+        var journalFile = PhaseDMasterJournalService.CurrentPath(state.Paths.Root, DeviceIdentityService.GetOrCreate());
+        var righePrima = File.Exists(journalFile) ? File.ReadAllLines(journalFile).Where(l => !string.IsNullOrWhiteSpace(l)).Count() : 0;
+
+        // Provoca un conflitto controllato sul salvataggio finale del catalogo principale usando un repo che simula
+        // MasterDataConflictException dopo che ApplicaSuCataloghiIncrociati ha già staged la modifica su Funzionalita.
+        var failingRepo = new FailingEcuRepo(state.Paths);
+        Assert.Throws<MasterDataConflictException>(() =>
+            MasterUnioneService.Rinomina(state, failingRepo, "Componente", "BCM", "BCM_NEW", e => e.Nome, new List<string>()));
+
+        var righeDopo = File.Exists(journalFile) ? File.ReadAllLines(journalFile).Where(l => !string.IsNullOrWhiteSpace(l)).Count() : 0;
+        Assert.Equal(righePrima, righeDopo);
+        Assert.Equal(new[] { "BCM" }, state.Master.Funzionalita.Load().Single().EcuAssociate.ToArray());
+    }
+
+    [Fact]
+    public void PhaseD_RinominaRiuscita_PubblicaUnSoloBatchAtomico()
+    {
+        var state = CreaStato();
+        PhaseDMasterBootstrapService.EnsureReady(state.Paths);
+        state.Master.Componente.Save(new List<Componente> { new() { Nome = "BCM" } });
+        state.Master.Funzionalita.Save(new List<Funzionalita>
+        {
+            new() { Nome = "F1", TutteLeEcu = false, EcuAssociate = { "BCM" } }
+        });
+
+        var journalFile = PhaseDMasterJournalService.CurrentPath(state.Paths.Root, DeviceIdentityService.GetOrCreate());
+        var righePrima = File.Exists(journalFile) ? File.ReadAllLines(journalFile).Where(l => !string.IsNullOrWhiteSpace(l)).Count() : 0;
+
+        MasterUnioneService.Rinomina(state, state.Master.Componente, "Componente", "BCM", "BCM2", e => e.Nome, new List<string>());
+
+        var righeDopo = File.ReadAllLines(journalFile).Where(l => !string.IsNullOrWhiteSpace(l)).Count();
+        Assert.Equal(righePrima + 1, righeDopo);
+        Assert.Equal("BCM2", state.Master.Componente.Load().Single().Nome);
+        Assert.Equal(new[] { "BCM2" }, state.Master.Funzionalita.Load().Single().EcuAssociate.ToArray());
+    }
+
+    private sealed class FailingEcuRepo : MasterDataRepository<Componente>
+    {
+        public FailingEcuRepo(DataPaths paths) : base(paths.EcuFile) { }
+
+        public override void Save(List<Componente> items, IReadOnlyList<Componente>? expectedSnapshot, bool allowSilentRemoteMerge = true, string? baselineSourceFingerprint = null)
+            => throw new MasterDataConflictException("Componente");
+    }
 }

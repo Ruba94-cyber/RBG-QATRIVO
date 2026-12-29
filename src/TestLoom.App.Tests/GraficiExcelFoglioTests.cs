@@ -101,4 +101,81 @@ public class GraficiExcelFoglioTests : IDisposable
             if (ws.Cell(r, 1).GetString() == testo) return r;
         throw new InvalidOperationException($"Riga «{testo}» non trovata nel foglio Grafici.");
     }
+
+    [Fact]
+    public void AndamentoNc_IncludeOggiEGestisceChiusaSenzaDataChiusura()
+    {
+        var oggi = DateTime.Now.Date;
+        var inizio = oggi.AddDays(-45); // passo = 2 -> 45 non è divisibile per 2: prima oggi veniva escluso
+        var ncApertaOggi = new NonConformita { Id = "NC-OGGI", DataApertura = oggi };
+        var ncChiusaSenzaData = new NonConformita { Id = "NC-CHIUSA", DataApertura = inizio, StatoWorkflow = StatoAnomalia.Conclusa, DataChiusura = null };
+
+        var punti = ReportService.AndamentoNc(new[] { ncApertaOggi, ncChiusaSenzaData });
+
+        Assert.NotEmpty(punti);
+        Assert.Equal(oggi, punti[^1].Data);
+        Assert.Equal(1, punti[^1].Aperte);
+        Assert.Equal(1, punti[^1].Chiuse);
+    }
+
+    [Fact]
+    public async Task GeneraExcelVista_ConOriginePreparataFiltrata_GraficiFiltraNc()
+    {
+        const string ecuTarget = "Componente-FILTER-ONLY";
+        const string ecuOther = "Componente-OTHER";
+
+        var esempio = _state.TestCases.GetAll()
+            .First(t => t.Esecuzioni.Count > 0 && t.Funzionalita.Count > 0 && t.Veicoli.Count > 0 && t.Componente.Count > 0);
+        var ecuLista = _state.Master.Componente.Load();
+        var ecuRef = ecuLista.FirstOrDefault(e => string.Equals(e.Nome, esempio.Componente[0], StringComparison.OrdinalIgnoreCase));
+        var veicoliRef = ecuRef?.VeicoliAssociati.ToList() ?? esempio.Veicoli.ToList();
+        var ecuPrima = ecuLista.ToList();
+        ecuLista.Add(new Componente { Nome = ecuTarget, VeicoliAssociati = veicoliRef.ToList() });
+        ecuLista.Add(new Componente { Nome = ecuOther, VeicoliAssociati = veicoliRef.ToList() });
+        _state.Master.Componente.Save(ecuLista, ecuPrima);
+
+        TestCase ClonaPerEcu(string id, string componente)
+        {
+            var json = System.Text.Json.JsonSerializer.Serialize(esempio, JsonIo.Options);
+            var clone = System.Text.Json.JsonSerializer.Deserialize<TestCase>(json, JsonIo.Options)!;
+            clone.Uid = Guid.NewGuid();
+            clone.Id = id;
+            clone.Componente = componente;
+            clone.RevisioneDati = 1;
+            TestCaseFingerprint.Stamp(clone);
+            foreach (var es in clone.Esecuzioni)
+            {
+                if (es.Dettagli != null) es.Dettagli.Componente = componente;
+                es.Esito = Esito.NonConforme;
+                es.Data = DateTime.Now.Date;
+                foreach (var c in es.Condizioni)
+                {
+                    c.Componente = componente;
+                    c.Esito = Esito.NonConforme;
+                }
+            }
+            return clone;
+        }
+
+        var tcIn = ClonaPerEcu("TC-IN", ecuTarget);
+        var tcOut = ClonaPerEcu("TC-OUT", ecuOther);
+        _state.TestCases.Save(tcIn, isNew: true);
+        _state.TestCases.Save(tcOut, isNew: true);
+        var ncIn = new NonConformita { Id = "NC-IN", TestUid = tcIn.Uid, TestCaseId = tcIn.Id, DataApertura = DateTime.Now.Date };
+        var ncOut = new NonConformita { Id = "NC-OUT", TestUid = tcOut.Uid, TestCaseId = tcOut.Id, DataApertura = DateTime.Now.Date };
+        _state.NonConformita.Save(ncIn);
+        _state.NonConformita.Save(ncOut);
+        _state.TestCases.RefreshIndex();
+        _state.NonConformita.RefreshIndex();
+
+        using var vm = new TestLoom.App.ViewModels.ReportViewModel(_state, aggiornaInBackground: false);
+        vm.FiltroEcu = ecuTarget;
+        var (filtro, config, origine) = await vm.PreparaOrigineExportAsync();
+
+        var bytes = ReportService.GeneraExcelVista(filtro, _state, "QA", config, origine, CancellationToken.None);
+        using var wb = new XLWorkbook(new MemoryStream(bytes));
+        var ws = wb.Worksheet("Grafici");
+        var rigaData = TrovaRiga(ws, LocalizationService.Instance.Traduci("FoglioGraficiTabellaData")) + 1;
+        Assert.Equal(1, ws.Cell(rigaData, 2).GetValue<int>()); // solo ncIn, non ncOut!
+    }
 }

@@ -425,14 +425,15 @@ public class LockService
     {
         try
         {
-            Directory.CreateDirectory(Path.GetDirectoryName(lockPath)!);
+            WorkspaceRootGuard.CreateDirectoryUnderRoot(Path.GetDirectoryName(lockPath)!);
             using var stream = new FileStream(lockPath, FileMode.CreateNew, FileAccess.Write, FileShare.None);
             JsonSerializer.Serialize(stream, info, JsonIo.Options);
             stream.Flush(flushToDisk: true);
             return true;
         }
         // 6.6.1 (correzione C): l'errore non viene propagato (il lock è semplicemente non acquisito), ma una radice persa va
-        // comunque osservata dal monitor di sola lettura.
+        // comunque osservata dal monitor di sola lettura. WorkspaceRootChangedException invece deve risalire subito.
+        catch (WorkspaceRootChangedException ex) { SharedWriteLossMonitor.Osserva(lockPath, ex); throw; }
         catch (IOException ex) { SharedWriteLossMonitor.Osserva(lockPath, ex); return false; }
         catch (UnauthorizedAccessException ex) { SharedWriteLossMonitor.Osserva(lockPath, ex); return false; }
     }

@@ -199,7 +199,11 @@ public sealed partial class AssociazioniVeicoloViewModel : ViewModelBase, IDispo
         _seguitoDaForzatura = false; // per sessione: un Forza sblocco di una sessione precedente non vale per questa
         try
         {
-            var letture = await Task.Run(() => percorsi.Select(p => _state.Locks.GetForeignActiveLock(p, operatore)).ToList());
+            var letture = await Task.Run(async () =>
+            {
+                foreach (var p in percorsi) await LockGate.AttendiRilasciPropriAsync(p);
+                return percorsi.Select(p => _state.Locks.GetForeignActiveLock(p, operatore)).ToList();
+            });
             if (_disposto) return; // la finestra può chiudersi durante ogni attesa: vedi finally
             var altro = letture.FirstOrDefault(l => l.Stato == StatoLockAltrui.Occupato)?.Info;
             if (altro != null)

@@ -50,7 +50,7 @@ public partial class OperatoriView : UserControl
         var panel = new StackPanel { Spacing = 4, MinWidth = 180 };
         if (vm.GammeDisponibili.Count == 0)
         {
-            panel.Children.Add(new TextBlock { Text = "Nessuna gamma censita.", Classes = { "Muted" } });
+            panel.Children.Add(new TextBlock { Text = TestLoom.App.Services.LocalizationService.Instance.Scegli("Nessuna gamma censita.", "No vehicle ranges defined yet.", "Aucune gamme définie."), Classes = { "Muted" } });
         }
 
         // Ricerca solo oltre soglia (feedback utente 2026-08-21), stessa soglia di ListaOltreSogliaConverter.

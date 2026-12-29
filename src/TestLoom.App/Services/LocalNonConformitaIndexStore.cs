@@ -62,7 +62,7 @@ public sealed class LocalNonConformitaIndexStore
         {
             DataSource = DatabasePath,
             Mode = SqliteOpenMode.ReadWriteCreate,
-            Cache = SqliteCacheMode.Shared,
+            Cache = SqliteCacheMode.Private,
             Pooling = true
         };
         _connectionString = builder.ToString();
@@ -644,13 +644,11 @@ public sealed class LocalNonConformitaIndexStore
     private LetturaScope OpenRead()
     {
         var connection = Open();
-        // Cache condivisa: un lettore che incontra un writer sulla stessa tabella riceverebbe SQLITE_LOCKED
-        // immediato (busy_timeout non si applica). L'indice e' solo derivato e ricostruibile: leggere anche
-        // righe non ancora committate e' innocuo, un guasto vero ricade nel ripiego in memoria del chiamante.
+        // Cache privata con WAL: letture concorrenti senza SQLITE_LOCKED intra-processo; cache limitata per pool.
         try
         {
             using var command = connection.CreateCommand();
-            command.CommandText = "PRAGMA read_uncommitted=1; PRAGMA mmap_size=536870912; PRAGMA cache_size=-65536;";
+            command.CommandText = "PRAGMA mmap_size=268435456; PRAGMA cache_size=-32768;";
             command.ExecuteNonQuery();
             FaultInjectionOpenRead?.Invoke();
             return new LetturaScope(connection);

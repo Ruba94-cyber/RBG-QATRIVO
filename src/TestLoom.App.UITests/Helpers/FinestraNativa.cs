@@ -27,14 +27,33 @@ public static class FinestraNativa
         return System.Drawing.Rectangle.FromLTRB(r.Left, r.Top, r.Right, r.Bottom);
     }
 
+    /// <summary>Porta la finestra fuori dallo stato massimizzato. TestLoom si apre a schermo intero: un ripristino che arriva mentre
+    /// l'apertura e' ancora in corso viene annullato (misurato: circa 160 ms, identico nella 7.9.5), quindi il comando si ripete
+    /// finche' lo stato normale regge per mezzo secondo. Se la finestra restasse davvero bloccata, l'attesa scade e il test fallisce.</summary>
+    public static void Ripristina(IntPtr hwnd)
+    {
+        var ultimo = DateTime.MinValue;
+        var normaleDa = DateTime.MaxValue;
+        Wait.ForCondition(() =>
+        {
+            if (IsZoomed(hwnd))
+            {
+                normaleDa = DateTime.MaxValue;
+                if (DateTime.UtcNow - ultimo > TimeSpan.FromSeconds(1)) { ShowWindow(hwnd, SwRestore); ultimo = DateTime.UtcNow; }
+                return false;
+            }
+            if (normaleDa == DateTime.MaxValue) normaleDa = DateTime.UtcNow;
+            return DateTime.UtcNow - normaleDa > TimeSpan.FromMilliseconds(500);
+        }, "la finestra esce dallo stato massimizzato", TimeSpan.FromSeconds(10));
+    }
+
     /// <summary>Porta la finestra fuori dallo stato massimizzato e la dimensiona a <paramref name="larghezza"/>x<paramref name="altezza"/>
     /// logici; ritorna quando il rettangolo nativo raggiunge la misura richiesta.</summary>
     public static void RidimensionaLogici(Window finestra, int larghezza, int altezza)
     {
         var hwnd = finestra.FrameworkAutomationElement.NativeWindowHandle;
         if (hwnd == IntPtr.Zero) throw new InvalidOperationException("handle nativo della finestra non disponibile");
-        ShowWindow(hwnd, SwRestore);
-        Wait.ForCondition(() => !IsZoomed(hwnd), "la finestra esce dallo stato massimizzato", TimeSpan.FromSeconds(10));
+        Ripristina(hwnd);
         var scala = GetDpiForWindow(hwnd) / 96.0;
         SetWindowPos(hwnd, IntPtr.Zero, 0, 0, (int)Math.Round(larghezza * scala), (int)Math.Round(altezza * scala), SwpNoZOrder | SwpNoActivate);
         Wait.ForCondition(() =>

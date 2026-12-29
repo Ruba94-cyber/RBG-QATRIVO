@@ -13,7 +13,7 @@ public class ElencoConRicercaGuardiaTests
         "Esiti", "EsitiTecnici", "StatiLavoro", "OpzioniOrigine", "Tipi", "TipiDisponibili", "PassiFiltro", "PassiDtc",
         "ValoriPunteggioConformita", "Ambiti", "Ruoli", "RuoliAnteprimaOnboarding", "OpzioniModoRiepilogo",
         "OpzioniBrowserPolarion", "OpzioniModalitaCondivisione", "StatiNonConformita", "OpzioniFiltroTicketEsta",
-        "UnitaDurataDisponibili", "StatiChangeRequest", "StatiDisponibili", "OpzioniFiltroPolarione", "PolarionReportDateDimensions",
+        "UnitaDurataDisponibili", "StatiChangeRequest", "StatiDisponibili", "OpzioniFiltroPolarione", "PolarionReportDateDimensions", "OpzioniAmbienteUdt",
     };
 
     private static readonly Regex TagComboBox = new(@"<ComboBox(?=[\s/>])(?:""[^""]*""|'[^']*'|[^>""'])*>", RegexOptions.Compiled);

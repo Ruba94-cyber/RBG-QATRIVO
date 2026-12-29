@@ -41,6 +41,17 @@
             <!-- La preferenza Light/Dark/Default è applicata localmente sul PC, senza cambiare gli archivi condivisi. -->
             <ResourceDictionary.ThemeDictionaries>
                 <ResourceDictionary x:Key="Light">
+            <!-- Campi in sola lettura: il testo di Fluent e' quasi invisibile; si riconoscono dallo sfondo, non dal grigio del testo. -->
+            <SolidColorBrush x:Key="TextControlForegroundDisabled">#334155</SolidColorBrush>
+            <SolidColorBrush x:Key="CalendarDatePickerTextForegroundDisabled">#334155</SolidColorBrush>
+            <SolidColorBrush x:Key="ComboBoxForegroundDisabled">#334155</SolidColorBrush>
+            <SolidColorBrush x:Key="CheckBoxForegroundUncheckedDisabled">#334155</SolidColorBrush>
+            <SolidColorBrush x:Key="CheckBoxForegroundCheckedDisabled">#334155</SolidColorBrush>
+            <SolidColorBrush x:Key="CheckBoxForegroundIndeterminateDisabled">#334155</SolidColorBrush>
+            <SolidColorBrush x:Key="RadioButtonForegroundDisabled">#334155</SolidColorBrush>
+            <SolidColorBrush x:Key="TextControlBackgroundDisabled">#F1F5F9</SolidColorBrush>
+            <SolidColorBrush x:Key="CalendarDatePickerBackgroundDisabled">#F1F5F9</SolidColorBrush>
+            <SolidColorBrush x:Key="ComboBoxBackgroundDisabled">#F1F5F9</SolidColorBrush>
             <!-- Banner di esito positivo: stessa famiglia di BannerAvviso/BannerErrore in Styles.axaml. -->
             <SolidColorBrush x:Key="SuccessBrush">#166534</SolidColorBrush>
             <SolidColorBrush x:Key="SuccessBackgroundBrush">#DCFCE7</SolidColorBrush>
@@ -103,9 +114,23 @@
             <SolidColorBrush x:Key="ChipBackgroundBrush">#EEF2FF</SolidColorBrush>
             <SolidColorBrush x:Key="ChipBorderBrush">#C7D2FE</SolidColorBrush>
             <SolidColorBrush x:Key="SelectionBrush">#2563EB</SolidColorBrush>
+            <SolidColorBrush x:Key="ExpanderHeaderBackground">#FFFFFF</SolidColorBrush>
+            <SolidColorBrush x:Key="ExpanderHeaderBackgroundPointerOver">#F1F5F9</SolidColorBrush>
+            <SolidColorBrush x:Key="ExpanderHeaderBackgroundPressed">#E2E8F0</SolidColorBrush>
             <SolidColorBrush x:Key="LoadingOverlayBrush">#DCF8FAFC</SolidColorBrush>
                 </ResourceDictionary>
                 <ResourceDictionary x:Key="Dark">
+            <!-- Campi in sola lettura: il testo di Fluent e' quasi invisibile; si riconoscono dallo sfondo, non dal grigio del testo. -->
+            <SolidColorBrush x:Key="TextControlForegroundDisabled">#CBD5E1</SolidColorBrush>
+            <SolidColorBrush x:Key="CalendarDatePickerTextForegroundDisabled">#CBD5E1</SolidColorBrush>
+            <SolidColorBrush x:Key="ComboBoxForegroundDisabled">#CBD5E1</SolidColorBrush>
+            <SolidColorBrush x:Key="CheckBoxForegroundUncheckedDisabled">#CBD5E1</SolidColorBrush>
+            <SolidColorBrush x:Key="CheckBoxForegroundCheckedDisabled">#CBD5E1</SolidColorBrush>
+            <SolidColorBrush x:Key="CheckBoxForegroundIndeterminateDisabled">#CBD5E1</SolidColorBrush>
+            <SolidColorBrush x:Key="RadioButtonForegroundDisabled">#CBD5E1</SolidColorBrush>
+            <SolidColorBrush x:Key="TextControlBackgroundDisabled">#232C36</SolidColorBrush>
+            <SolidColorBrush x:Key="CalendarDatePickerBackgroundDisabled">#232C36</SolidColorBrush>
+            <SolidColorBrush x:Key="ComboBoxBackgroundDisabled">#232C36</SolidColorBrush>
             <!-- Banner di esito positivo: stessa famiglia di BannerAvviso/BannerErrore in Styles.axaml. -->
             <SolidColorBrush x:Key="SuccessBrush">#85DBB3</SolidColorBrush>
             <SolidColorBrush x:Key="SuccessBackgroundBrush">#18392E</SolidColorBrush>
@@ -168,6 +193,9 @@
             <SolidColorBrush x:Key="ChipBackgroundBrush">#253541</SolidColorBrush>
             <SolidColorBrush x:Key="ChipBorderBrush">#526778</SolidColorBrush>
             <SolidColorBrush x:Key="SelectionBrush">#365F70</SolidColorBrush>
+            <SolidColorBrush x:Key="ExpanderHeaderBackground">#1E2832</SolidColorBrush>
+            <SolidColorBrush x:Key="ExpanderHeaderBackgroundPointerOver">#283542</SolidColorBrush>
+            <SolidColorBrush x:Key="ExpanderHeaderBackgroundPressed">#314150</SolidColorBrush>
             <SolidColorBrush x:Key="LoadingOverlayBrush">#DE0D1218</SolidColorBrush>
                 </ResourceDictionary>
             </ResourceDictionary.ThemeDictionaries>

@@ -61,14 +61,22 @@ public sealed class MasterDataLocalIndexCoordinatorPhaseDMisattributionTests : I
         return (coordinator, masterV2Path);
     }
 
+    private static void CorrompiMasterV2(string masterV2Path)
+    {
+        SqliteConnection.ClearAllPools();
+        foreach (var companion in new[] { masterV2Path + "-wal", masterV2Path + "-shm" })
+            if (File.Exists(companion)) File.Delete(companion);
+
+        using var file = new FileStream(masterV2Path, FileMode.Open, FileAccess.Write, FileShare.ReadWrite);
+        file.Write(new byte[200]); // SQLITE_NOTADB: non e' piu' un file SQLite valido.
+    }
+
     [Fact]
     public void MasterV2Corrotto_NonMetteInQuarantenaMasterIndexDb()
     {
         var (coordinator, masterV2Path) = CreaCoordinatorePhaseD();
 
-        SqliteConnection.ClearAllPools();
-        using (var file = new FileStream(masterV2Path, FileMode.Open, FileAccess.Write, FileShare.ReadWrite))
-            file.Write(new byte[200]); // SQLITE_NOTADB: non e' piu' un file SQLite valido.
+        CorrompiMasterV2(masterV2Path);
 
         var errore = Assert.Throws<MasterDataReadException>(() => coordinator.RefreshEcu());
         Assert.Contains("master-v2.db", errore.Message);
@@ -84,9 +92,7 @@ public sealed class MasterDataLocalIndexCoordinatorPhaseDMisattributionTests : I
     {
         var (coordinator, masterV2Path) = CreaCoordinatorePhaseD();
 
-        SqliteConnection.ClearAllPools();
-        using (var file = new FileStream(masterV2Path, FileMode.Open, FileAccess.Write, FileShare.ReadWrite))
-            file.Write(new byte[200]);
+        CorrompiMasterV2(masterV2Path);
 
         Assert.Throws<MasterDataReadException>(() => coordinator.RefreshEcu());
 

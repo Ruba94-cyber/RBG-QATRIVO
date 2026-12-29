@@ -455,4 +455,25 @@ public class AuditReportServiceTests : IDisposable
         Assert.Contains("Manuale", cella.GetComment().Text);
         Assert.Contains("inserito a mano per verifica export", cella.GetComment().Text);
     }
+
+    [Fact]
+    public void GeneraExcel_SoloRequisitiD4D_NonScriveTotaleStandard()
+    {
+        var ecuConVeicolo = _state.Master.Componente.Load().First(e => e.VeicoliAssociati.Count > 0 && !e.Archiviata);
+        var veicoloNome = ecuConVeicolo.VeicoliAssociati[0];
+        var reqD4d = new Requisito { Id = "R-Extra-ONLY", Testo = "Solo Extra" };
+        RequisitoApplicabilita.ImpostaTipo(reqD4d, TipoRequisito.Extra);
+        var prima = _state.Master.Requisiti.Load();
+        _state.Master.Requisiti.Save(new List<Requisito> { reqD4d }, prima);
+
+        var bytes = AuditReportService.GeneraExcel(_state);
+        using var workbook = new XLWorkbook(new MemoryStream(bytes));
+        var nomeFoglio = veicoloNome.Length > 31 ? veicoloNome[..31] : veicoloNome;
+        var foglio = workbook.Worksheet(nomeFoglio);
+        var valoriCol1 = foglio.Column(1).CellsUsed().Select(c => c.GetString()).ToList();
+
+        Assert.DoesNotContain(valoriCol1, v => v.StartsWith("Totale Standard", StringComparison.OrdinalIgnoreCase));
+        Assert.Contains("Requisiti Extra", valoriCol1);
+        Assert.Contains("R-Extra-ONLY", valoriCol1);
+    }
 }

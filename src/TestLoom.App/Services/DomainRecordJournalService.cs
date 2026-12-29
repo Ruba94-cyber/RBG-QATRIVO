@@ -235,7 +235,7 @@ public sealed class DomainRecordJournalService
             if (!File.Exists(_outboxFile) || !WorkspaceWritePolicy.CanWrite(_paths)) return;
             var lines = File.ReadAllLines(_outboxFile).Where(l => !string.IsNullOrWhiteSpace(l)).ToList();
             if (lines.Count == 0) return;
-            Directory.CreateDirectory(_deviceDirectory);
+            WorkspaceRootGuard.CreateDirectoryUnderRoot(_deviceDirectory);
             RotateIfNeeded();
             var published = new HashSet<string>(StringComparer.Ordinal);
             foreach (var line in lines)
@@ -244,6 +244,7 @@ public sealed class DomainRecordJournalService
                 if (ev != null && _inVolo.Contains(ev.EventId)) continue; // salvataggio in corso: resta nell'outbox fino a Publish/Cancel
                 if (ev == null || !CommitWasApplied(ev)) { published.Add(line); continue; }
                 AppendLine(_currentFile, line);
+                JsonIo.NotificaScritturaEsterna(_currentFile);
                 published.Add(line);
             }
             RewriteOutbox(all => all.Where(l => !published.Contains(l)));
@@ -558,7 +559,7 @@ public sealed class DomainRecordJournalService
             existing.OpenForks.Select(f => f.Key).OrderBy(x => x).SequenceEqual(state.OpenForks.Select(f => f.Key).OrderBy(x => x)) &&
             existing.ResolvedKeys.SequenceEqual(state.ResolvedKeys, StringComparer.OrdinalIgnoreCase))
             return; // nessuna riscrittura inutile del file per-device
-        Directory.CreateDirectory(_deviceDirectory);
+        WorkspaceRootGuard.CreateDirectoryUnderRoot(_deviceDirectory);
         JsonIo.WriteAtomic(_stateFile, state);
     }
 
@@ -570,7 +571,7 @@ public sealed class DomainRecordJournalService
             if (File.Exists(target)) continue; // write-once
             var local = LocalPayloadPath(fork.Domain, fork.EntityUid, branch.NewHash!);
             if (!File.Exists(local)) continue;
-            Directory.CreateDirectory(Path.GetDirectoryName(target)!);
+            WorkspaceRootGuard.CreateDirectoryUnderRoot(Path.GetDirectoryName(target)!);
             JsonIo.WriteBytesAtomic(target, File.ReadAllBytes(local), overwrite: false);
         }
     }
@@ -645,7 +646,7 @@ public sealed class DomainRecordJournalService
             // Sovrascritto dopo il commit (anche da un altro PC): il commit è comunque avvenuto se la revisione
             // corrente è successiva. Meglio un possibile falso positivo che perdere la traccia di un commit reale.
             var revision = current.GetType().GetProperty("RevisioneDati")?.GetValue(current) as long?;
-            return revision.HasValue && ev.NewRevision.HasValue && revision.Value > ev.NewRevision.Value;
+            return revision.HasValue && ev.NewRevision.HasValue && revision.Value >= ev.NewRevision.Value;
         }
         catch (Exception ex) when (ex is JsonException or IOException or UnauthorizedAccessException)
         {
@@ -684,7 +685,7 @@ public sealed class DomainRecordJournalService
 
     private static void AppendLine(string path, string line)
     {
-        Directory.CreateDirectory(Path.GetDirectoryName(path)!);
+        WorkspaceRootGuard.CreateDirectoryUnderRoot(Path.GetDirectoryName(path)!);
         using var stream = new FileStream(path, FileMode.OpenOrCreate, FileAccess.ReadWrite, FileShare.Read);
         // Un crash (o una sync a metà) può lasciare l'ultima riga senza a capo: chiuderla prima, altrimenti il
         // nuovo evento verrebbe incollato al frammento e scartato come riga illeggibile.

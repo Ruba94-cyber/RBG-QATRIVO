@@ -749,6 +749,7 @@ public sealed class AssociazioniVeicoloViewModelTests : IDisposable
         var inizio = vm.IniziaModificaCommand.ExecuteAsync(null);
         await AttendiFile(lockEcu);
 
+        await AttendiFileApribileInEsclusiva(lockEcu); // il file esiste gia' mentre l'acquisizione lo sta ancora scrivendo
         var contenutoValidoEcu = File.ReadAllText(lockEcu);
 
         // Creiamo un lock altrui su Funzionalità per far fallire la seconda acquisizione

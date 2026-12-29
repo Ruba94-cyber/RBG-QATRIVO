@@ -193,38 +193,63 @@ public sealed class OneDriveAccessoWindows : IOneDriveAccesso
         catch (Exception) { return false; }
     }
 
+    private static readonly System.Net.Http.HttpClient ProbeHttpClient = new(new System.Net.Http.SocketsHttpHandler
+    {
+        UseProxy = true,
+        DefaultProxyCredentials = System.Net.CredentialCache.DefaultCredentials,
+        PooledConnectionLifetime = TimeSpan.FromMinutes(2),
+    }) { Timeout = TimeSpan.FromSeconds(4) };
+
     public bool InternetOnline()
     {
         try
         {
             if (!System.Net.NetworkInformation.NetworkInterface.GetIsNetworkAvailable()) return false;
-            // Prova reale: connessione TCP al servizio di accesso Microsoft (usato da OneDrive), con timeout breve.
-            foreach (var host in new[] { "login.microsoftonline.com", "onedrive.live.com" })
+            var cts = new CancellationTokenSource(TimeSpan.FromSeconds(4));
+            var ct = cts.Token;
+
+            var t1 = ProbeTcpAsync("login.microsoftonline.com", 443, ct);
+            var t2 = ProbeTcpAsync("onedrive.live.com", 443, ct);
+            var t3 = ProbeHttpsAsync("https://www.msftconnecttest.com/connecttest.txt", ct);
+            var all = new[] { t1, t2, t3 };
+            _ = Task.WhenAll(all).ContinueWith(_ => cts.Dispose(), CancellationToken.None, TaskContinuationOptions.ExecuteSynchronously, TaskScheduler.Default);
+            var tasks = new List<Task<bool>>(all);
+
+            while (tasks.Count > 0)
             {
-                try
+                var completed = Task.WhenAny(tasks).GetAwaiter().GetResult();
+                tasks.Remove(completed);
+                if (completed.Status == TaskStatus.RanToCompletion && completed.Result)
                 {
-                    using var client = new System.Net.Sockets.TcpClient();
-                    if (client.ConnectAsync(host, 443).Wait(TimeSpan.FromSeconds(3)) && client.Connected) return true;
+                    try { cts.Cancel(); } catch (ObjectDisposedException) { }
+                    return true;
                 }
-                catch (Exception) { }
             }
-            // Terzo segnale: richiesta HTTPS tramite il proxy di sistema (TCP diretto sulla 443 fallisce dietro proxy/VPN).
-            // Qualunque risposta HTTP, anche un errore, prova che la rete funziona.
-            try
-            {
-                using var http = new System.Net.Http.HttpClient(new System.Net.Http.HttpClientHandler
-                {
-                    UseProxy = true,
-                    DefaultProxyCredentials = System.Net.CredentialCache.DefaultCredentials,
-                }) { Timeout = TimeSpan.FromSeconds(4) };
-                using var richiesta = new System.Net.Http.HttpRequestMessage(System.Net.Http.HttpMethod.Head, "https://www.msftconnecttest.com/connecttest.txt");
-                using var risposta = http.SendAsync(richiesta).GetAwaiter().GetResult();
-                return true;
-            }
-            catch (Exception) { }
             return false;
         }
         catch (Exception) { return true; } // errore del controllo: non e' prova di assenza di rete
+    }
+
+    private static async Task<bool> ProbeTcpAsync(string host, int port, CancellationToken ct)
+    {
+        try
+        {
+            using var client = new System.Net.Sockets.TcpClient();
+            await client.ConnectAsync(host, port, ct).ConfigureAwait(false);
+            return client.Connected;
+        }
+        catch (Exception) { return false; }
+    }
+
+    private static async Task<bool> ProbeHttpsAsync(string url, CancellationToken ct)
+    {
+        try
+        {
+            using var richiesta = new System.Net.Http.HttpRequestMessage(System.Net.Http.HttpMethod.Head, url);
+            using var risposta = await ProbeHttpClient.SendAsync(richiesta, ct).ConfigureAwait(false);
+            return true;
+        }
+        catch (Exception) { return false; }
     }
 
     public bool FileEsiste(string percorso) { try { return File.Exists(percorso); } catch (Exception) { return true; } }

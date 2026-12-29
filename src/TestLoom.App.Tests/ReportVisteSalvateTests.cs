@@ -87,6 +87,84 @@ public sealed class ReportVisteSalvateTests : IDisposable
         return s;
     }
 
+    /// <summary>Il catalogo reale usa «Programming»: la preselezione riconosceva solo «Programmazione» e toglieva quelle voci da matrice ed
+    /// export. Inoltre chi azzera i filtri li ritrova azzerati alla riapertura.</summary>
+    [Fact]
+    public void PreselezioneCategorie_RiconosceProgramming_EAzzerarlaRestaAzzerata()
+    {
+        var s = Accedi(NomeMaster, "A");
+        var lettura = s.Master.Funzionalita.Load().Single();
+        lettura.Categorie = ["Diag. Base"];
+        s.Master.Funzionalita.Save(new List<Funzionalita>
+        {
+            lettura, new() { Nome = "Attuatori", Categorie = ["Diag. Avanzata"] },
+            new() { Nome = "Sostituzione componente", Categorie = ["Programming"] }, new() { Nome = "Avvio", Categorie = ["UnitLogger Base App"] },
+        });
+        foreach (var funzione in new[] { "Attuatori", "Sostituzione componente", "Avvio" })
+        {
+            var tc = new TestCase { Id = "T-" + funzione, Componente = new EcuSelection(["BCM"]), Veicoli = ["Dalia A"], Funzionalita = [funzione] };
+            tc.Esecuzioni.Add(new Esecuzione { Data = new DateTime(2026, 1, 2), Condizioni = [new Condizione { Funzionalita = funzione, Esito = Esito.Conforme, Componente = new EcuSelection(["BCM"]) }] });
+            s.TestCases.Save(tc, isNew: true);
+        }
+        static List<string> Scelte(ReportViewModel vm) =>
+            vm.FiltriMatrice.Single(f => f.Dimensione.Id == DimensioniMatrice.CategoriaFunzionalita).Filtro.Selezionati.Order().ToList();
+        using (var vm = new ReportViewModel(s, aggiornaInBackground: false))
+        {
+            Assert.Equal(new[] { "Diag. Avanzata", "Diag. Base", "Programming" }, Scelte(vm));
+            vm.ReimpostaFiltriCommand.Execute(null);
+            Assert.Empty(Scelte(vm));
+        }
+        using (var vm = new ReportViewModel(s, aggiornaInBackground: false))
+        {
+            Assert.Empty(Scelte(vm));
+            vm.FiltriMatrice.Single(f => f.Dimensione.Id == DimensioniMatrice.CategoriaFunzionalita).Filtro.Opzioni.First(o => o.Valore == "Programming").Selezionato = true;
+        }
+        using (var vm = new ReportViewModel(s, aggiornaInBackground: false)) Assert.Equal(new[] { "Programming" }, Scelte(vm));
+    }
+
+    /// <summary>Filtro veicolo della pagina: un Test su due veicoli e una decisione manuale su un altro veicolo non portano dentro righe estranee.</summary>
+    [Fact]
+    public void FiltroVeicolo_TestSuDueVeicoliEDecisioneManuale_SoloIlVeicoloScelto()
+    {
+        var s = Accedi(NomeMaster, "A");
+        var tc = new TestCase { Id = "T-AB", Componente = new EcuSelection(["BCM"]), Veicoli = ["Dalia A", "Dalia B"], Funzionalita = ["Lettura guasto"] };
+        tc.Esecuzioni.Add(new Esecuzione { Data = new DateTime(2026, 2, 1), Condizioni = [new Condizione { Funzionalita = "Lettura guasto", Esito = Esito.Conforme, Componente = new EcuSelection(["BCM"]) }] });
+        s.TestCases.Save(tc, isNew: true);
+        s.Master.StatiFunzionalitaEcuVeicolo.Save(new List<StatoFunzionalitaEcuVeicolo>
+        {
+            new() { Funzionalita = "Lettura guasto", Componente = "BCM", Veicolo = "Dalia B", Esito = Esito.NonConforme, Operatore = NomeMaster, DataDecisione = new DateTime(2026, 3, 1) },
+        });
+        using var vm = new ReportViewModel(s, aggiornaInBackground: false);
+        vm.AsseXMatrice = Dim(vm, DimensioniMatrice.Sottoveicolo);
+        vm.AsseYMatrice = Dim(vm, DimensioniMatrice.Componente);
+        vm.ReimpostaFiltriCommand.Execute(null);
+        Assert.Equal(new[] { "Dalia A", "Dalia B" }, vm.ValoriOrdinabili(righe: false).Order());
+        vm.FiltroVeicolo = "Dalia A";
+        Assert.Equal(new[] { "Dalia A" }, vm.ValoriOrdinabili(righe: false));
+        vm.FiltroVeicolo = null;
+        Assert.Equal(new[] { "Dalia A", "Dalia B" }, vm.ValoriOrdinabili(righe: false).Order());
+    }
+
+    [Fact]
+    public void ElenchiAnomalie_ConFiltro_SoloPertinenti_SenzaFiltro_Tutte()
+    {
+        var a = new TestCase { Id = "T-A", Veicoli = ["Dalia A"], Componente = new EcuSelection(["BCM"]) };
+        var b = new TestCase { Id = "T-B", Veicoli = ["Dalia B"], Componente = new EcuSelection(["BCM"]) };
+        var nc = new List<NonConformita>
+        {
+            new() { Id = "NC-A", TestCaseId = "T-A", TestUid = a.Uid },
+            new() { Id = "NC-B", TestCaseId = "T-B", TestUid = b.Uid },
+            new() { Id = "NC-PROVA-A", TestCaseId = "T-B", ProveCollegate = [new RiferimentoProva { TestId = "T-A" }] },
+            new() { Id = "NC-LIBERA-B", VeicoliSegnalati = ["Dalia B"] },
+            new() { Id = "NC-SENZA-AMBITO" },
+        };
+        var filtro = new ReportFilter();
+        Assert.Equal(5, ReportService.NonConformitaPertinenti(nc, filtro, [a, b], [a, b]).Count);
+        filtro.Veicoli.Add("Dalia A");
+        Assert.Equal(new[] { "NC-A", "NC-PROVA-A", "NC-SENZA-AMBITO" },
+            ReportService.NonConformitaPertinenti(nc, filtro, [a, b], [a]).Select(n => n.Id));
+    }
+
     private static DimensioneMatriceOpzione Dim(ReportViewModel vm, string id) => vm.OpzioniDimensioniMatrice.First(d => d.Id == id);
 
     private static VoceVistaReport Voce(ReportViewModel vm, string nome, bool team) =>

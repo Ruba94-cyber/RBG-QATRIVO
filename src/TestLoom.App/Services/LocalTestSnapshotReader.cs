@@ -20,7 +20,7 @@ public sealed class LocalTestSnapshotReader
         {
             DataSource = databasePath,
             Mode = SqliteOpenMode.ReadOnly,
-            Cache = SqliteCacheMode.Shared,
+            Cache = SqliteCacheMode.Private,
             Pooling = true
         }.ToString();
     }
@@ -117,7 +117,7 @@ public sealed class LocalTestSnapshotReader
         connection.Open();
         using var command = connection.CreateCommand();
         // Vedi lo stesso commento in LocalHomeDashboardQueryService.Open() (feedback utente 2026-09-17, volumi 100k).
-        command.CommandText = $"PRAGMA busy_timeout={BusyTimeoutMs}; PRAGMA query_only=ON; PRAGMA cache_size=-131072; PRAGMA mmap_size=536870912;";
+        command.CommandText = $"PRAGMA busy_timeout={BusyTimeoutMs}; PRAGMA query_only=ON; PRAGMA cache_size=-32768; PRAGMA mmap_size=268435456;";
         command.ExecuteNonQuery();
         return connection;
     }

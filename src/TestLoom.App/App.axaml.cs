@@ -20,6 +20,7 @@ public partial class App : Application
     {
         AvaloniaXamlLoader.Load(this);
         ToolTipLayoutBehavior.Configure();
+        RotellaSicura.Configura();
     }
 
     public override void OnFrameworkInitializationCompleted()
@@ -470,7 +471,7 @@ public partial class App : Application
                 // nessun ViewModel/DataContext coinvolto. Eseguita FUORI dal thread UI (ordinamento ~200 ms su
                 // 100k Test: sul thread UI bloccherebbe il ridisegno della schermata di avvio); il repository la
                 // protegge con lo stesso lock (_gate) delle scritture e la invalida su ogni scrittura/refresh.
-                try { if (state.CartellaValida) await Task.Run(() => state.TestCases.GetAllOrdinatiPerId()); }
+                try { if (state.CartellaValida) await Task.Run(() => state.TestCases?.GetAllOrdinatiPerId()); }
                 catch (Exception ex) { CrashLogService.Registra("Scaldamento indice Test ordinati per Id (avvio)", ex); }
             }
         }

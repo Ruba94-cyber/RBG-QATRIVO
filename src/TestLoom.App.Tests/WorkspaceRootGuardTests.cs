@@ -79,6 +79,77 @@ public sealed class WorkspaceRootGuardTests
         WorkflowTransactionService.RecoverPending(env.Paths);
         env.AssertIntegrity("rename tra due scritture");
     }
+
+    [Fact]
+    public void TestCaseCommitLock_OnVanishedRoot_ThrowsImmediatelyWithoutRecreatingRoot()
+    {
+        using var env = new ChaosEnv(14, 1);
+        var away = env.Root + "_away";
+        Directory.Move(env.Root, away);
+        try
+        {
+            var target = env.Paths.TestCaseFile("ECM", "T-LOCK-GONE");
+            Assert.Throws<WorkspaceRootChangedException>(() => TestCaseCommitLock.AcquireAll("T-LOCK-GONE", new[] { target }));
+            Assert.False(Directory.Exists(env.Root));
+        }
+        finally { Directory.Move(away, env.Root); }
+    }
+
+    [Fact]
+    public void TestCaseRepositorySave_OnVanishedRoot_ThrowsWorkspaceRootChangedNotConflict()
+    {
+        using var env = new ChaosEnv(15, 1);
+        var repo = new TestCaseRepository(env.Paths);
+        var away = env.Root + "_away";
+        Directory.Move(env.Root, away);
+        try
+        {
+            var tc = new TestCase { Uid = Guid.NewGuid(), Id = "T-ROOT-GONE", Componente = "ECM", Descrizione = "x" };
+            var ex = Record.Exception(() => repo.Save(tc, isNew: true));
+            Assert.NotNull(ex);
+            Assert.True(ex is WorkspaceRootChangedException or IOException, $"Eccezione inattesa: {ex.GetType().FullName}");
+            Assert.IsNotType<ConflittoRevisioneException>(ex);
+            Assert.False(Directory.Exists(env.Root));
+        }
+        finally { Directory.Move(away, env.Root); }
+    }
+
+    [Fact]
+    public void SegnalazioneRepositorySave_OnVanishedRoot_ThrowsWithoutRecreatingRoot()
+    {
+        using var env = new ChaosEnv(16, 1);
+        var repo = new SegnalazioneRepository(env.Paths);
+        var away = env.Root + "_away";
+        Directory.Move(env.Root, away);
+        try
+        {
+            var seg = new SegnalazioneDaClassificare { Uid = Guid.NewGuid(), MotivazioneEsclusione = "x" };
+            var ex = Record.Exception(() => repo.Save(seg));
+            Assert.NotNull(ex);
+            Assert.True(ex is WorkspaceRootChangedException or IOException, $"Eccezione inattesa: {ex.GetType().FullName}");
+            Assert.False(Directory.Exists(env.Root));
+        }
+        finally { Directory.Move(away, env.Root); }
+    }
+
+    [Fact]
+    public void IsConflittoScritturaConcorrente_DistingueErroriInfrastrutturaDaConflitto()
+    {
+        using var env = new ChaosEnv(17, 1);
+        var rootPresente = env.Root;
+        var rootAssente = env.Root + "_assente";
+        var discoPieno = new IOException("disk full") { HResult = unchecked((int)0x80070070) };
+        var sharingViolation = new IOException("sharing violation") { HResult = unchecked((int)0x80070020) };
+
+        Assert.False(TestCaseRepository.IsConflittoScritturaConcorrente(new WorkspaceRootChangedException("radice"), rootPresente));
+        Assert.False(TestCaseRepository.IsConflittoScritturaConcorrente(new DirectoryNotFoundException("dir"), rootPresente));
+        Assert.False(TestCaseRepository.IsConflittoScritturaConcorrente(new DriveNotFoundException("drive"), rootPresente));
+        Assert.False(TestCaseRepository.IsConflittoScritturaConcorrente(new PathTooLongException("path"), rootPresente));
+        Assert.False(TestCaseRepository.IsConflittoScritturaConcorrente(new NegazioneFileCondivisoException("neg", new UnauthorizedAccessException("denied")), rootPresente));
+        Assert.False(TestCaseRepository.IsConflittoScritturaConcorrente(discoPieno, rootPresente));
+        Assert.False(TestCaseRepository.IsConflittoScritturaConcorrente(sharingViolation, rootAssente));
+        Assert.True(TestCaseRepository.IsConflittoScritturaConcorrente(sharingViolation, rootPresente));
+    }
 }
 
 /// <summary>Revisione avversariale, punti 12 e 13: la guardia non deve annullare salvataggi su falsi positivi di OneDrive/SMB.</summary>

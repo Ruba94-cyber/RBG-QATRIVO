@@ -70,7 +70,7 @@ public static class TestCaseCompleteExportService
             guida.Cell(4, 1).Value = "Test";
             guida.Cell(4, 2).Value = "Una riga per Test: tipo Test dal catalogo corrente, identificativi, stato, esito, ambito, descrizioni. Un tipo eliminato resta identificabile dal suo UID.";
             guida.Cell(5, 1).Value = "Revisioni";
-            guida.Cell(5, 2).Value = "Una riga per ogni REV, anche storica. Il nome Tipo Test storico proviene dallo snapshot della REV (vuoto se non disponibile).";
+            guida.Cell(5, 2).Value = "La revisione corrente di ogni Test (come nei report); il numero totale di REV e' nel foglio Test. Il nome Tipo Test storico proviene dallo snapshot della REV (vuoto se non disponibile).";
             guida.Cell(6, 1).Value = "Operazioni";
             guida.Cell(6, 2).Value = "Tutti i tentativi con esito, ordine, efficacia dell'ultimo tentativo, durata (minuti) e riferimenti alle evidenze/allegati.";
             guida.Cell(7, 1).Value = "Campi";

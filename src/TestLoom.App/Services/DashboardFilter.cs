@@ -46,16 +46,16 @@ public class DashboardFilter
     /// Funzionalità — può averne più di una (feedback utente 2026-08-24) — (lookup esterni, non
     /// responsabilità del filtro).</summary>
     public bool Corrisponde(TestCase tc, Func<string, string?> gammaDi, Func<string, IEnumerable<string>>? categorieDiFunzionalita = null) =>
-        (Gamma.Count == 0 || tc.VeicoliEffettivi.Any(v => gammaDi(v) is { } gamma && Gamma.Contains(gamma))) &&
-        (Veicolo.Count == 0 || tc.VeicoliEffettivi.Any(Veicolo.Contains)) &&
-        (Componente.Count == 0 || tc.Componente.Any(Componente.Contains)) &&
-        (Funzionalita.Count == 0 || tc.Funzionalita.Any(Funzionalita.Contains)) &&
-        (CategoriaFunzionalita.Count == 0 || categorieDiFunzionalita == null ||
-            tc.Funzionalita.Any(f => categorieDiFunzionalita(f).Any(cat => CategoriaFunzionalita.Contains(cat)))) &&
-        (Requisito.Count == 0 || tc.RequisitoId.Any(Requisito.Contains)) &&
-        (Strumento.Count == 0 || tc.StrumentiUsati.Any(Strumento.Contains)) &&
-        (Operatore.Count == 0 || tc.Esecuzioni.Any(e => OperationalSemantics.EsecuzioneAttribuibileAOperatore(e) && Operatore.Contains(e.Operatore))) &&
-        (Assegnatario.Count == 0 || (tc.Assegnatario != null && Assegnatario.Contains(tc.Assegnatario))) &&
+        (Gamma.Count == 0 || tc.VeicoliEffettivi.Any(v => gammaDi(v) is { } gamma && Gamma.Contains(gamma, StringComparer.OrdinalIgnoreCase))) &&
+        (Veicolo.Count == 0 || tc.VeicoliEffettivi.Any(v => Veicolo.Contains(v, StringComparer.OrdinalIgnoreCase))) &&
+        (Componente.Count == 0 || tc.Componente.Any(e => Componente.Contains(e, StringComparer.OrdinalIgnoreCase))) &&
+        (Funzionalita.Count == 0 || tc.Funzionalita.Any(f => Funzionalita.Contains(f, StringComparer.OrdinalIgnoreCase))) &&
+        (CategoriaFunzionalita.Count == 0 || (categorieDiFunzionalita != null &&
+            tc.Funzionalita.Any(f => categorieDiFunzionalita(f).Any(cat => CategoriaFunzionalita.Contains(cat, StringComparer.OrdinalIgnoreCase))))) &&
+        (Requisito.Count == 0 || tc.RequisitoId.Any(r => Requisito.Contains(r, StringComparer.OrdinalIgnoreCase))) &&
+        (Strumento.Count == 0 || tc.StrumentiUsati.Any(s => Strumento.Contains(s, StringComparer.OrdinalIgnoreCase))) &&
+        (Operatore.Count == 0 || tc.Esecuzioni.Any(e => OperationalSemantics.EsecuzioneAttribuibileAOperatore(e) && Operatore.Contains(e.Operatore, StringComparer.OrdinalIgnoreCase))) &&
+        (Assegnatario.Count == 0 || (tc.Assegnatario != null && Assegnatario.Contains(tc.Assegnatario, StringComparer.OrdinalIgnoreCase))) &&
         (TestTemplateUid.Count == 0 || TestTemplateUid.Contains(tc.TestTemplateUid)) &&
         (Esito.Count == 0 || (tc.StatoCorrente.HasValue && Esito.Contains(tc.StatoCorrente.Value))) &&
         (DataDa == null || tc.DataCreazione >= DataDa.Value) &&

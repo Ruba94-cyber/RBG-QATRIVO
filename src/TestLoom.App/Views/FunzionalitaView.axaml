@@ -94,8 +94,8 @@
                                   AutoGenerateColumns="False" GridLinesVisibility="Horizontal" HeadersVisibility="Column">
                             <DataGrid.Columns>
                                 <DataGridTextColumn Header="{Binding Source={x:Static services:LocalizationService.Instance}, Path=Lingua, Converter={x:Static services:TraduciConverter.Instance}, ConverterParameter=CategorieColNome}" Binding="{Binding Nome}" SortMemberPath="Nome" Width="*" MinWidth="160" />
-                                <DataGridTextColumn Header="{Binding Source={x:Static services:LocalizationService.Instance}, Path=Lingua, Converter={x:Static services:TraduciConverter.Instance}, ConverterParameter=ColUltimaModifica}" Binding="{Binding UltimaModifica, Mode=OneWay, StringFormat={}{0:dd/MM/yy HH:mm}}" Width="150" IsReadOnly="True" />
-                                <DataGridTextColumn Header="{Binding Source={x:Static services:LocalizationService.Instance}, Path=Lingua, Converter={x:Static services:TraduciConverter.Instance}, ConverterParameter=ColDa}" Binding="{Binding ModificatoDa}" Width="100" IsReadOnly="True" />
+                                <DataGridTextColumn Header="{Binding Source={x:Static services:LocalizationService.Instance}, Path=Lingua, Converter={x:Static services:TraduciConverter.Instance}, ConverterParameter=ColUltimaModifica}" Binding="{Binding UltimaModifica, Mode=OneWay, StringFormat={}{0:dd/MM/yy HH:mm}}" Width="141" IsReadOnly="True" />
+                                <DataGridTextColumn Header="{Binding Source={x:Static services:LocalizationService.Instance}, Path=Lingua, Converter={x:Static services:TraduciConverter.Instance}, ConverterParameter=ColDa}" Binding="{Binding ModificatoDa}" Width="80" IsReadOnly="True" />
                                 <DataGridTemplateColumn Width="90">
                                     <DataGridTemplateColumn.CellTemplate>
                                         <DataTemplate x:DataType="models:Categoria">
@@ -177,7 +177,7 @@
         </ScrollViewer>
 
 
-        <DataGrid x:Name="GridPrincipale" BeginningEdit="OnGridBeginningEdit" services:TableLayoutPreferences.TableId="functions" CanUserResizeColumns="True" Grid.Row="3" MinHeight="200" Margin="0,16,0,0" ItemsSource="{Binding ItemsAttivi}" IsReadOnly="{Binding !InModifica}"
+        <DataGrid x:Name="GridPrincipale" services:GrigliaStabile.Attiva="True" BeginningEdit="OnGridBeginningEdit" services:TableLayoutPreferences.TableId="functions" CanUserResizeColumns="True" Grid.Row="3" MinHeight="200" Margin="0,16,0,0" ItemsSource="{Binding ItemsAttivi}" IsReadOnly="{Binding !InModifica}"
                   SelectedItem="{Binding ElementoSelezionato}"
                   RowHeight="48" AutoGenerateColumns="False" GridLinesVisibility="Horizontal" HeadersVisibility="Column">
             <DataGrid.Columns>
@@ -185,7 +185,7 @@
                 <!-- Multiselezione (feedback utente 2026-08-24): una funzionalità può appartenere a più
                      categorie, stesso schema Button+Flyout già usato da EcuView per Veicoli associati —
                      un ComboBox/AutoCompleteBox a scelta singola non basta più. -->
-                <DataGridTemplateColumn Header="{Binding Source={x:Static services:LocalizationService.Instance}, Path=Lingua, Converter={x:Static services:TraduciConverter.Instance}, ConverterParameter=ColCategoria}" Width="150">
+                <DataGridTemplateColumn Header="{Binding Source={x:Static services:LocalizationService.Instance}, Path=Lingua, Converter={x:Static services:TraduciConverter.Instance}, ConverterParameter=ColCategoria}" Width="116">
                     <DataGridTemplateColumn.CellTemplate>
                         <DataTemplate x:DataType="models:Funzionalita">
                             <Button x:Name="CategorieBtn" AutomationProperties.AutomationId="Funz_RigaCategorie_Button" Content="{Binding CategorieTesto}" Classes="Link" HorizontalAlignment="Stretch" HorizontalContentAlignment="Left"
@@ -197,7 +197,7 @@
                 <!-- Componenti associati (feedback utente 2026-09-23): stesso schema Button+Flyout di ColCategoria
                      sopra e di EcuView.ColVeicoliAssociati — vuoto = funzionalità generica, valida per tutte le
                      componente (filtra l'elenco funzionalità nel Test solo quando è valorizzata). -->
-                <DataGridTemplateColumn Header="{Binding Source={x:Static services:LocalizationService.Instance}, Path=Lingua, Converter={x:Static services:TraduciConverter.Instance}, ConverterParameter=ColEcuAssociate}" Width="150">
+                <DataGridTemplateColumn Header="{Binding Source={x:Static services:LocalizationService.Instance}, Path=Lingua, Converter={x:Static services:TraduciConverter.Instance}, ConverterParameter=ColEcuAssociate}" Width="134">
                     <DataGridTemplateColumn.CellTemplate>
                         <DataTemplate x:DataType="models:Funzionalita">
                             <Button x:Name="EcuAssociateBtn" AutomationProperties.AutomationId="Funz_EcuAssociate_Button" Content="{Binding EcuAssociateRiepilogo}" Classes="Link" HorizontalAlignment="Stretch" HorizontalContentAlignment="Left"
@@ -216,8 +216,8 @@
                         </DataTemplate>
                     </DataGridTemplateColumn.CellTemplate>
                 </DataGridTemplateColumn>
-                <DataGridTextColumn Header="{Binding Source={x:Static services:LocalizationService.Instance}, Path=Lingua, Converter={x:Static services:TraduciConverter.Instance}, ConverterParameter=ColUltimaModifica}" Binding="{Binding UltimaModifica, Mode=OneWay, StringFormat={}{0:dd/MM/yy HH:mm}}" Width="150" IsReadOnly="True" />
-                <DataGridTextColumn Header="{Binding Source={x:Static services:LocalizationService.Instance}, Path=Lingua, Converter={x:Static services:TraduciConverter.Instance}, ConverterParameter=ColDa}" Binding="{Binding ModificatoDa}" Width="100" IsReadOnly="True" />
+                <DataGridTextColumn Header="{Binding Source={x:Static services:LocalizationService.Instance}, Path=Lingua, Converter={x:Static services:TraduciConverter.Instance}, ConverterParameter=ColUltimaModifica}" Binding="{Binding UltimaModifica, Mode=OneWay, StringFormat={}{0:dd/MM/yy HH:mm}}" Width="141" IsReadOnly="True" />
+                <DataGridTextColumn Header="{Binding Source={x:Static services:LocalizationService.Instance}, Path=Lingua, Converter={x:Static services:TraduciConverter.Instance}, ConverterParameter=ColDa}" Binding="{Binding ModificatoDa}" Width="80" IsReadOnly="True" />
                 <DataGridTemplateColumn Width="90">
                     <DataGridTemplateColumn.CellTemplate>
                         <DataTemplate x:DataType="models:Funzionalita">

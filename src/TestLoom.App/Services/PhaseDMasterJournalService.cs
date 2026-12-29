@@ -91,8 +91,8 @@ public static class PhaseDMasterJournalService
                 return;
             }
 
-            Directory.CreateDirectory(PhaseDRoot(paths.Root));
-            Directory.CreateDirectory(JournalRoot(paths.Root));
+            WorkspaceRootGuard.CreateDirectoryUnderRoot(PhaseDRoot(paths.Root));
+            WorkspaceRootGuard.CreateDirectoryUnderRoot(JournalRoot(paths.Root));
             var manifest = new PhaseDMasterStoreManifest
             {
                 SchemaVersion = 1,
@@ -126,7 +126,7 @@ public static class PhaseDMasterJournalService
                 throw new InvalidDataException("Un device non puo pubblicare mutation Phase D nel journal di un altro device.");
 
             var dir = DeviceDirectory(paths.Root, batch.DeviceId);
-            Directory.CreateDirectory(dir);
+            WorkspaceRootGuard.CreateDirectoryUnderRoot(dir);
             var current = CurrentPath(paths.Root, batch.DeviceId);
             // Gate serializza i thread di questo processo; il mutex serializza i processi (altra istanza TestLoom sullo stesso PC):
             // riparazione della coda e append devono vedere la coda sotto lo stesso lock, altrimenti una riga in scrittura
@@ -148,6 +148,7 @@ public static class PhaseDMasterJournalService
                 writer.Flush();
                 stream.Flush(flushToDisk: true);
             }
+            JsonIo.NotificaScritturaEsterna(current);
 
             RotateIfNeeded(paths, batch.DeviceId);
             TryCompact(paths, batch.DeviceId);
@@ -382,7 +383,7 @@ public static class PhaseDMasterJournalService
 
         var generationId = Guid.NewGuid();
         var checkpointDir = CheckpointDirectory(paths.Root, deviceId);
-        Directory.CreateDirectory(checkpointDir);
+        WorkspaceRootGuard.CreateDirectoryUnderRoot(checkpointDir);
         var refs = new Dictionary<int, PhaseDMasterCheckpointShardReference>();
         foreach (var group in latest.Values.GroupBy(x => ShardOf(x.Catalog, x.EntityUid)))
         {
@@ -721,7 +722,7 @@ public static class PhaseDMasterJournalService
     private static void WriteObjectAtomic<T>(string path, T value)
     {
         var bytes = JsonSerializer.SerializeToUtf8Bytes(value, JsonIo.Options);
-        Directory.CreateDirectory(Path.GetDirectoryName(path)!);
+        WorkspaceRootGuard.CreateDirectoryUnderRoot(Path.GetDirectoryName(path)!);
         var temp = path + ".tmp-" + Guid.NewGuid().ToString("N")[..8];
         try
         {
@@ -738,7 +739,7 @@ public static class PhaseDMasterJournalService
 
     private static void WriteBytesAtomicCreateOnly(string path, ReadOnlySpan<byte> bytes)
     {
-        Directory.CreateDirectory(Path.GetDirectoryName(path)!);
+        WorkspaceRootGuard.CreateDirectoryUnderRoot(Path.GetDirectoryName(path)!);
         var temp = path + ".tmp-" + Guid.NewGuid().ToString("N")[..8];
         try
         {

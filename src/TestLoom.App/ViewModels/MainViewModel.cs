@@ -949,6 +949,22 @@ public partial class MainViewModel : ViewModelBase, IDisposable
         if (CurrentPage is ImpostazioniViewModel pagina) pagina.VaiAGenerale();
     }
 
+    /// <summary>Notifica di conflitto: apre direttamente la scheda dove si decide.</summary>
+    [RelayCommand]
+    private async Task VaiAiConflitti()
+    {
+        await VaiAImpostazioniGenerale();
+        if (CurrentPage is ImpostazioniViewModel pagina) pagina.VaiAConflitti();
+    }
+
+    /// <summary>Avviso "file non leggibile" o "ID duplicato": apre direttamente la scheda con l'elenco dei file.</summary>
+    [RelayCommand]
+    private async Task VaiAiFileConProblemi()
+    {
+        await VaiAImpostazioniGenerale();
+        if (CurrentPage is ImpostazioniViewModel pagina) pagina.VaiAFileConProblemi();
+    }
+
     private void OnPrimoAvvioCompletato()
     {
         MostraPrimoAvvio = false;
@@ -1401,6 +1417,7 @@ public partial class MainViewModel : ViewModelBase, IDisposable
         _state.DatiRicaricati -= _datiRicaricati;
         CrashLogService.ErroreUiSegnalato -= _erroreUiSegnalato;
         DisposePagineCache();
+        RicercaGlobale.Dispose();
         ChiusuraDiagnostica.Registra("MainViewModel: pagina corrente disposta");
         _state.Dispose();
         ChiusuraDiagnostica.Registra("MainViewModel: stato applicativo disposto");
@@ -1435,4 +1452,5 @@ public partial class MainViewModel : ViewModelBase, IDisposable
     private Action? _richiestaAttivazione;
     public void RichiestaAttivazioneSottoscrivi(Action callback) => _richiestaAttivazione = callback;
     public void RichiediAttivazione() => _richiestaAttivazione?.Invoke();
+
 }

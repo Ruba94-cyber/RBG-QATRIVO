@@ -42,4 +42,24 @@ public partial class DtcRegistroView : UserControl
         }
         catch (Exception ex) { CrashLogService.Registra("Esportazione registro guasto Excel", ex); }
     }
+
+    private async void OnEsportaDiagnosiDfc(object? sender, RoutedEventArgs e)
+    {
+        if (DataContext is not DtcRegistroViewModel vm) return;
+        var topLevel = TopLevel.GetTopLevel(this);
+        if (topLevel == null) return;
+        try
+        {
+            var file = await topLevel.StorageProvider.SaveFilePickerAsync(new FilePickerSaveOptions
+            {
+                Title = LocalizationService.Instance.Traduci("EsportaDiagnosiDfcTitolo"),
+                SuggestedFileName = $"TestLoom_Diagnosi_DFC_{DateTime.Now:yyyyMMdd_HHmmss}",
+                DefaultExtension = "xlsx",
+                FileTypeChoices = new[] { new FilePickerFileType("Excel") { Patterns = new[] { "*.xlsx" } } }
+            });
+            var percorso = file?.TryGetLocalPath();
+            if (!string.IsNullOrWhiteSpace(percorso)) await vm.EsportaDiagnosiDfcVerso(percorso);
+        }
+        catch (Exception ex) { CrashLogService.Registra("Esportazione Diagnosi DFC Excel", ex); }
+    }
 }

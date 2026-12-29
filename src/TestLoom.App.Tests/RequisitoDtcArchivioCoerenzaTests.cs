@@ -358,7 +358,11 @@ public sealed class RequisitoDtcArchivioCoerenzaTests : IDisposable
     private static RequisitiViewModel ApriConDtcModificato(AppState s, string codiceNuovo, bool rimuoviPrimo = false)
     {
         var vm = new RequisitiViewModel(s, TipoRequisito.Extra);
+        // Sotto carico il lock della sessione precedente puo' non essere ancora leggibile o rilasciato: si riprova, mai si prosegue senza modifica.
+        var scadenza = DateTime.UtcNow.AddSeconds(10);
         vm.IniziaModificaCommand.AttendiModifica();
+        while (!vm.InModifica && DateTime.UtcNow < scadenza) { Thread.Sleep(50); vm.IniziaModificaCommand.AttendiModifica(); }
+        Assert.True(vm.InModifica, vm.LockInfoTesto);
         vm.ElementoSelezionato = vm.Items.Single();
         vm.NuovoDtcCodice = codiceNuovo; vm.NuovoDtcEcu = "BCM";
         vm.AggiungiDtcCommand.Execute(null);
@@ -379,6 +383,9 @@ public sealed class RequisitoDtcArchivioCoerenzaTests : IDisposable
             Assert.Equal(new[] { "B001", "B002", "B003", "NEW" }, Codici(s.Master.RequisitiDtc.Leggi(Req(s, "D1")).Voci).OrderBy(x => x)); // archivio gia scritto
             vm.AnnullaCommand.Execute(null);
             Assert.False(vm.InModifica, vm.MessaggioErrore);
+            // il lock si rilascia in background: senza attesa la nuova sessione puo' non entrare in modifica
+            if (vm.RilascioSessioneLockInCorso is { } rilascio)
+                await rilascio.WaitAsync(TimeSpan.FromSeconds(10));
         }
         var r = Req(s, "D1");
         Assert.Equal(new[] { "B000", "B001", "B002", "B003" }, Codici(s.Master.RequisitiDtc.Leggi(r).Voci).OrderBy(x => x));

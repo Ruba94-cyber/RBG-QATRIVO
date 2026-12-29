@@ -216,7 +216,7 @@ public class NonConformitaRepository
         {
             // Indice indisponibile per un file bloccato: si ritenta l'apertura (senza quarantena). In ogni caso la cache viene
             // riletta dai JSON autorevoli: le letture NC dipendono dalla cache, non dall'indice.
-            if (_localIndex.IndisponibileMotivo != null) RiapriIndiceDopoIndisponibilita();
+            if (_localIndex?.IndisponibileMotivo != null) RiapriIndiceDopoIndisponibilita();
             try
             {
                 RefreshIndexCore(ricostruzione: false, onProgress);
@@ -237,7 +237,7 @@ public class NonConformitaRepository
     {
         try
         {
-            _localIndex.ReinizializzaDopoQuarantena();
+            _localIndex?.ReinizializzaDopoQuarantena();
             return true;
         }
         catch (Exception ex)
@@ -346,7 +346,17 @@ public class NonConformitaRepository
                     problemi.Add(new FileConProblemi { Percorso = path, Errore = errore ?? "sconosciuto", RilevatoIl = DateTime.Now });
                     continue;
                 }
-                nuovaCache[path] = (mtime, nc);
+                if (fotografia.TryGetValue(path, out var esistente) &&
+                    fotografiaHash.TryGetValue(path, out var oldHash) &&
+                    oldHash.Equals(EntityStateFingerprint.Compute(nc), StringComparison.OrdinalIgnoreCase))
+                {
+                    nuovaCache[path] = (mtime, esistente.Nc);
+                }
+                else
+                {
+                    nuovaCache[path] = (mtime, nc);
+                }
+                risultati[i] = default;
             }
         }
         foreach (var stale in nuovaCache.Keys.Where(p => !seen.Contains(p)).ToList()) nuovaCache.Remove(stale);
@@ -772,7 +782,7 @@ public class NonConformitaRepository
                 RecordJournal?.Cancel(journalPending);
                 throw;
             }
-            if (journalPending != null) RecordJournal!.Publish(journalPending);
+            ScheduleJournalPublish(journalPending);
 
             var snapshot = nc.Clona();
             var mtime = File.GetLastWriteTimeUtc(path);
@@ -781,8 +791,20 @@ public class NonConformitaRepository
             _hashByPath[path] = savedHash;
             ScriviIndiceIncrementale("upsert NC",
                 () => _localIndex?.Upsert(path, mtime, new FileInfo(path).Length, snapshot, savedHash));
+            WorkflowTransactionService.DeferAfterRollback(() => RefreshPaths(new[] { path }));
             DiagnosticTraceService.Registra("NonConformita.Save", $"{nc.Id} revisione={nc.RevisioneDati}");
         }
+    }
+
+    private void ScheduleJournalPublish(DomainRecordJournalService.PendingCommit? pending)
+    {
+        if (pending == null || RecordJournal == null) return;
+        if (WorkflowTransactionService.DeferAfterCommit(() => RecordJournal.Publish(pending)))
+        {
+            WorkflowTransactionService.DeferAfterRollback(() => RecordJournal.Cancel(pending));
+            return;
+        }
+        RecordJournal.Publish(pending);
     }
 
     public string FilePathOf(NonConformita nc) => _paths.NonConformitaFile(nc.Id);
@@ -915,11 +937,12 @@ public class NonConformitaRepository
                     RecordJournal?.Cancel(journalPending);
                     throw;
                 }
-                if (journalPending != null) RecordJournal!.Publish(journalPending);
+                ScheduleJournalPublish(journalPending);
             }
             CacheRemove(path);
             _hashByPath.Remove(path);
             ScriviIndiceIncrementale("remove NC", () => _localIndex?.Remove(path));
+            WorkflowTransactionService.DeferAfterRollback(() => RefreshPaths(new[] { path }));
             DiagnosticTraceService.Registra("NonConformita.Elimina", nc.Id);
         }
     }
@@ -938,12 +961,17 @@ public class NonConformitaRepository
     /// con dati corrotti/importati) resta un vero UID duplicato ambiguo, comportamento preesistente invariato.</summary>
     /// <summary>Fingerprint di tutte le NC in parallelo: calcolo puro su oggetti indipendenti, stesso risultato della
     /// versione sequenziale (che a ogni giro di refresh serializzava l'intero archivio).</summary>
-    private static Dictionary<string, string> CalcolaHashParallelo(Dictionary<string, (DateTime Mtime, NonConformita Nc)> cache)
+    // Impronte calcolate in QUESTO processo, legate all'istanza (mai quelle lette dall'indice SQLite): le istanze in cache
+    // sono di sola lettura, quindi la stessa istanza ha ancora il contenuto con cui e' stata letta.
+    private readonly System.Runtime.CompilerServices.ConditionalWeakTable<NonConformita, string> _hashPerIstanza = new();
+
+    private Dictionary<string, string> CalcolaHashParallelo(Dictionary<string, (DateTime Mtime, NonConformita Nc)> cache)
     {
         var chiavi = cache.Keys.ToArray();
         var hash = new string[chiavi.Length];
         var opzioni = new ParallelOptions { MaxDegreeOfParallelism = Math.Clamp(Environment.ProcessorCount, 2, 8) };
-        Parallel.For(0, chiavi.Length, opzioni, i => hash[i] = EntityStateFingerprint.Compute(cache[chiavi[i]].Nc));
+        Parallel.For(0, chiavi.Length, opzioni, i =>
+            hash[i] = _hashPerIstanza.GetValue(cache[chiavi[i]].Nc, static nc => EntityStateFingerprint.Compute(nc)));
         var risultato = new Dictionary<string, string>(chiavi.Length, StringComparer.OrdinalIgnoreCase);
         for (var i = 0; i < chiavi.Length; i++) risultato[chiavi[i]] = hash[i];
         return risultato;

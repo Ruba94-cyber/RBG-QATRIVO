@@ -225,11 +225,11 @@ public static class SeedDemoDataService
                 // 2026-08-18, punto 1): Licenza/Versione UnitLogger non cambiano mai per il test (PerTest), il resto
                 // varia liberamente operazione per operazione (PerOperazione, default).
                 Campi = CampiUdt.Select(c => new DefinizioneCampoStrumento
-                {
-                    Nome = c,
-                    Tipo = TipoCampoStrumento.Testo,
-                    Ambito = c is "Licenza" or "Versione UnitLogger" ? TipoAmbitoCampo.PerTest : TipoAmbitoCampo.PerOperazione
-                }).ToList()
+                    {
+                        Nome = c,
+                        Tipo = TipoCampoStrumento.Testo,
+                        Ambito = c is "Licenza" or "Versione UnitLogger" ? TipoAmbitoCampo.PerTest : TipoAmbitoCampo.PerOperazione
+                    }).ToList()
             },
             new()
             {

@@ -2,6 +2,7 @@
 // They only keep the shared code compiling; the removed features themselves are not part of this edition.
 using System;
 using System.Collections.Generic;
+using System.Linq;
 using TestLoom.App.Models;
 
 namespace TestLoom.App.Services;
@@ -127,4 +128,26 @@ public static class UdtWorkingUnitMigrationService
     public static RisultatoMigrazioneRimossa EseguiRiferimenti(object paths, object strumenti, object template, object operatori, object locks, string operatore) => new("NonApplicabile", false);
 
     public static bool RiprovaMarcatore(object paths, string id) => true;
+}
+
+/// <summary>Scope of a test for the ready-made reports.</summary>
+public enum AmbitoTestReport { Banco, Veicolo, Altro }
+
+/// <summary>Bench or vehicle scope of a test. The removed integration had a scope of its own: no test ever has it in this edition.</summary>
+public static class UdtAmbienteLicenzaService
+{
+    public static bool EUdtTest(TestCase tc, IReadOnlyDictionary<Guid, TestTemplate>? templateByUid = null) => false;
+
+    public static AmbitoTestReport ClassificaAmbitoTest(TestCase tc, IReadOnlyDictionary<Guid, TestTemplate>? templateByUid = null)
+    {
+        static bool Has(string text, params string[] words) => words.Any(w => text.Contains(w, StringComparison.OrdinalIgnoreCase));
+        static bool Is(string text, params string[] names) => names.Any(n => text.Trim().Equals(n, StringComparison.OrdinalIgnoreCase));
+        var template = templateByUid != null && templateByUid.TryGetValue(tc.TestTemplateUid, out var found) ? found.Nome : "";
+        var tools = tc.StrumentiUsati.Where(s => s != null).ToList();
+        // The vehicle comes first: a vehicle test may also list the bench tools.
+        if (Has(template, "veicolo", "vehicle", "prodotto", "product") || tools.Any(s => Has(s, "breakout", "break-out"))) return AmbitoTestReport.Veicolo;
+        if (Has(template, "banco", "bench") || tools.Any(s => Is(s, "ValidationTool", "CaptureTool", DtcOperazioneRegole.StrumentoDtcInjection))
+            || tc.VeicoliEffettivi.Any(v => v.StartsWith("Banco", StringComparison.OrdinalIgnoreCase))) return AmbitoTestReport.Banco;
+        return AmbitoTestReport.Altro;
+    }
 }

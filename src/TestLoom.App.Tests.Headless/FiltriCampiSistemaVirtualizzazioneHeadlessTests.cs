@@ -133,6 +133,7 @@ public class FiltriCampiSistemaVirtualizzazioneHeadlessTests
             LayoutHeadlessSessione.Mostra(finestraReport);
             LayoutHeadlessSessione.Assesta(finestraReport);
             Assert.True(TrovaListaFiltriSistema(vistaReport) == null, "Report crea il controllo dei campi di sistema con i filtri avanzati chiusi");
+            report.ToggleAltriFiltriCommand.Execute(null); // la barra mostra solo i filtri più usati
             report.ToggleFiltriAvanzatiCommand.Execute(null);
             LayoutHeadlessSessione.Assesta(finestraReport);
             var listaReport = ListaFiltriSistema(vistaReport);
@@ -175,6 +176,10 @@ public class FiltriCampiSistemaVirtualizzazioneHeadlessTests
             LayoutHeadlessSessione.Assesta(finestra);
             var elenco = ListaFiltriSistema(vista);
             Assert.True(elenco.IsEffectivelyVisible, "il pannello dei campi di sistema non compare aprendo i filtri avanzati");
+            // Il pannello filtri scorre al suo interno: si arriva ai campi di sistema scorrendo, come fa l'utente.
+            var scorrimento = vista.FindControl<ScrollViewer>("ScorrimentoFiltriTest")!;
+            scorrimento.ScrollToEnd();
+            LayoutHeadlessSessione.Assesta(finestra);
             Assert.Equal(2, Contenitori<ListBoxItem>(elenco).Count);
             var pulsante = vista.GetVisualDescendants().OfType<Button>()
                 .Single(b => AutomationProperties.GetAutomationId(b) == "FiltroCampoSistema_vci-connection_Button");

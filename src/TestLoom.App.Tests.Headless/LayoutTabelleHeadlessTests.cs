@@ -107,6 +107,47 @@ public class LayoutListaTestHeadlessTests
             }
         });
 
+    /// <summary>Filtri avanzati aperti: il pannello scorre al suo interno, la tabella non copre ne' i filtri ne' la paginazione.</summary>
+    [Theory]
+    [InlineData(1280, 672)]
+    [InlineData(1280, 778)]
+    [InlineData(1920, 1080)]
+    public void ListaTest_FiltriAvanzatiAperti_TabellaNonCopreFiltriNePaginazione(int larghezza, int altezza) =>
+        LayoutHeadlessSessione.Esegui(() =>
+        {
+            LayoutAdattivo.ReimpostaStato();
+            var stato = TestStateFactory.Create();
+            var finestra = LayoutHeadlessSessione.CreaFinestraPrincipale(new MainViewModel(stato) { MostraPrimoAvvio = false }, larghezza, altezza);
+            var lista = new TestCaseListViewModel(stato, _ => { });
+            lista.Righe.ReplaceWith(TabellaHeadless.RigheSintetiche(60));
+            lista.FiltriVisibili = true;
+            var vista = new TestCaseListView { DataContext = lista };
+            try
+            {
+                LayoutHeadlessSessione.Mostra(finestra);
+                finestra.FindControl<ContentControl>("PaginaCorrenteHost")!.Content = vista;
+                lista.ToggleFiltriAvanzatiCommand.Execute(null);
+                LayoutHeadlessSessione.Assesta(finestra);
+                Assert.True(lista.MostraFiltriAvanzati);
+
+                var griglia = vista.FindControl<DataGrid>("TabellaTest")!;
+                var riquadro = vista.FindControl<UniformGrid>("GrigliaFiltriBase")!.GetVisualAncestors().OfType<Border>().First(b => b.Classes.Contains("Card"));
+                var paginazione = vista.GetVisualDescendants().OfType<Button>()
+                    .Single(b => AutomationProperties.GetAutomationId(b) == "TestList_PaginaSuccessiva_Button");
+                double Y(Visual v, double dy) => v.TranslatePoint(new Point(0, dy), vista)!.Value.Y;
+
+                Assert.True(Y(griglia, 0) >= Y(riquadro, riquadro.Bounds.Height) - 0.5,
+                    $"la tabella (da {Y(griglia, 0)}) copre il riquadro dei filtri (fino a {Y(riquadro, riquadro.Bounds.Height)})");
+                Assert.True(Y(paginazione, 0) >= Y(griglia, griglia.Bounds.Height) - 0.5,
+                    $"la tabella (fino a {Y(griglia, griglia.Bounds.Height)}) copre la paginazione (da {Y(paginazione, 0)})");
+                Assert.True(Y(paginazione, paginazione.Bounds.Height) <= vista.Bounds.Height + 0.5, "paginazione fuori dalla pagina");
+            }
+            finally
+            {
+                finestra.Hide();
+            }
+        });
+
     [Fact]
     public void ListaTest_InCompattoLeColonneABassaPrioritaPartonoNascosteSenzaPreferenza() =>
         LayoutHeadlessSessione.Esegui(() =>
@@ -902,9 +943,8 @@ public class LayoutAnomalieCrHeadlessTests
                 $"i pulsanti CR si sovrappongono: apri {apriPos.X:0}+{apri.Bounds.Width:0}, modifica {modificaPos.X:0}");
             Assert.True(apriPos.X >= cella.X - 0.5 && modificaPos.X + modifica.Bounds.Width <= cella.X + cellaAzioni.Bounds.Width + 0.5,
                 "i pulsanti CR devono rimanere dentro la colonna Azioni");
-            var centroGruppo = (apriPos.X + modificaPos.X + modifica.Bounds.Width) / 2;
-            var centroCella = cella.X + cellaAzioni.Bounds.Width / 2;
-            Assert.InRange(Math.Abs(centroGruppo - centroCella), 0, 2);
+            // Allineamento a sinistra voluto (a64d604e).
+            Assert.InRange(apriPos.X - cella.X, 0, 16);
         }
         finally
         {
@@ -1130,16 +1170,12 @@ public class LayoutAnomalieCrHeadlessTests
             Assert.True(Fondo(anomalie) <= fondoArea + 0.5, $"scheda NC oltre AreaSchede ({Fondo(anomalie):0} > {fondoArea:0}; {misure})");
             Assert.True(Fondo(cr) <= fondoArea + 0.5, $"scheda CR oltre AreaSchede ({Fondo(cr):0} > {fondoArea:0}; {misure})");
             Assert.True(splitter.Bounds.Height > 0, "splitter deve mantenere un hit target visibile");
-            Assert.False(vista.FindControl<Grid>("FiltriCr")!.IsVisible, "i filtri CR si comprimono temporaneamente nel viewport minimo");
-            nc.FiltroStatoCr = Enum.GetValues<StatoChangeRequest>().First();
-            LayoutHeadlessSessione.Assesta(finestra);
-            Assert.False(vista.FindControl<Grid>("FiltriCr")!.IsVisible,
-                "un aggiornamento dei filtri non deve riaprire i filtri CR finché la finestra resta sotto la soglia");
-            nc.FiltroStatoCr = null;
-            finestra.Height = 900;
-            LayoutHeadlessSessione.Assesta(finestra);
-            Assert.True(vista.FindControl<Grid>("FiltriCr")!.IsVisible, "i filtri CR tornano visibili quando la finestra cresce");
-            Assert.Equal(112, vista.FindControl<DataGrid>("AnomalieGrid")!.MinHeight);
+            // Dalla 7.16.0 lo spazio non si ricava nascondendo i filtri: ogni tabella tiene cinque righe e scorre la pagina.
+            Assert.True(filtriCr.IsVisible);
+            Assert.True(vista.FindControl<DataGrid>("AnomalieGrid")!.Bounds.Height >= 32 + 5 * 33);
+            Assert.True(vista.FindControl<DataGrid>("ListaCr")!.Bounds.Height >= 32 + 5 * 33);
+            var pagina = vista.FindControl<ScrollViewer>("PaginaScroll")!;
+            Assert.True(pagina.Extent.Height > pagina.Viewport.Height, "la pagina scorre");
         }
         finally
         {
@@ -1242,21 +1278,21 @@ public class LayoutAnomalieCrHeadlessTests
             LayoutHeadlessSessione.Assesta(finestra);
 
             var area = vista.FindControl<Grid>("AreaSchede")!;
-            // Simula lo spostamento della maniglia: 65% alle anomalie, 35% alla CR.
-            area.RowDefinitions[0].Height = new GridLength(65, GridUnitType.Star);
-            area.RowDefinitions[2].Height = new GridLength(35, GridUnitType.Star);
+            // Simula lo spostamento della maniglia: 60% alle anomalie, 40% alla CR.
+            area.RowDefinitions[0].Height = new GridLength(60, GridUnitType.Star);
+            area.RowDefinitions[2].Height = new GridLength(40, GridUnitType.Star);
             LayoutHeadlessSessione.Assesta(finestra);
             vista.RegistraRapportoTrascinato();
             Assert.True(double.TryParse(ViewStateService.LeggiPerOperatore("Anomalie.RapportoSchede"), System.Globalization.NumberStyles.Float,
                 System.Globalization.CultureInfo.InvariantCulture, out var salvato), "rapporto non salvato");
-            Assert.True(Math.Abs(salvato - 0.65) < 0.01, $"rapporto salvato {salvato:0.000}, atteso 0,650");
+            Assert.True(Math.Abs(salvato - 0.60) < 0.01, $"rapporto salvato {salvato:0.000}, atteso 0,600");
 
             // Un aggiornamento del riepilogo (un filtro di testo) non deve riportare al rapporto predefinito.
             nc.FiltroTesto = "x";
             LayoutHeadlessSessione.Assesta(finestra);
             LayoutHeadlessSessione.Assesta(finestra);
             var quota = area.RowDefinitions[0].Height.Value / (area.RowDefinitions[0].Height.Value + area.RowDefinitions[2].Height.Value);
-            Assert.True(Math.Abs(quota - 0.65) < 0.01, $"dopo un aggiornamento la quota delle anomalie e' {quota:0.000}, attesa 0,650");
+            Assert.True(Math.Abs(quota - 0.60) < 0.01, $"dopo un aggiornamento la quota delle anomalie e' {quota:0.000}, attesa 0,600");
 
             vista.RipristinaRapportoPredefinito();
             LayoutHeadlessSessione.Assesta(finestra);
@@ -1347,6 +1383,7 @@ public class LayoutAnomalieCrHeadlessTests
             LayoutHeadlessSessione.Assesta(finestra);
             vista.DataContext = nc;
             LayoutHeadlessSessione.Assesta(finestra);
+            LayoutHeadlessSessione.Assesta(finestra); // le righe prendono l'altezza definitiva
             LayoutHeadlessSessione.Assesta(finestra);
 
             var lista = vista.FindControl<DataGrid>("ListaCr")!;

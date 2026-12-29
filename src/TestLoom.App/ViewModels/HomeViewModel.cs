@@ -383,9 +383,9 @@ public partial class HomeViewModel : ViewModelBase, IPaginaAggiornabile, IScorci
                 if (ModalitaPercentualeConformita is 3 or 4)
                 {
                     var filtroTempo = FiltroRiepilogoTestata();
-                    var veicoliPerGamma = _state.Master.Veicoli.Load()
+                    var veicoliPerGamma = _state.Master.Veicoli.LoadSnapshot()
                         .ToDictionary(v => v.Nome, v => v.GammaNome, StringComparer.OrdinalIgnoreCase);
-                    var categorie = _state.Master.Funzionalita.Load()
+                    var categorie = _state.Master.Funzionalita.LoadSnapshot()
                         .ToDictionary(f => f.Nome, f => f.Categorie, StringComparer.OrdinalIgnoreCase);
                     string? GammaDiHome(string nome) => veicoliPerGamma.GetValueOrDefault(nome);
                     IEnumerable<string> CategorieHome(string nome) =>
@@ -400,11 +400,11 @@ public partial class HomeViewModel : ViewModelBase, IPaginaAggiornabile, IScorci
                     : ModalitaPercentualeConformita == 1
                     ? HomeConformitySummaryService.CalcolaTestPercentuale(contati)
                     : HomeConformitySummaryService.CalcolaStatoCorrenteFiltrato(tutti, FiltroStatoConformita(),
-                        _state.Master.Veicoli.Load(), _state.Master.Funzionalita.Load(), _state.Master.Componente.Load(),
-                        _state.Master.StatiFunzionalitaEcuVeicolo.Load()));
+                        _state.Master.Veicoli.LoadSnapshot(), _state.Master.Funzionalita.LoadSnapshot(), _state.Master.Componente.LoadSnapshot(),
+                        _state.Master.StatiFunzionalitaEcuVeicolo.LoadSnapshot()));
             }
             if (copertura)
-                CoperturaRequisitiPercentuale = CoverageService.PerRequisito(_state.Master.Requisiti.Load(), tutti).PercentualeCompletamento;
+                CoperturaRequisitiPercentuale = CoverageService.PerRequisito(_state.Master.Requisiti.LoadSnapshot(), tutti).PercentualeCompletamento;
         }
         OnPropertyChanged(nameof(TotaleTestCase));
         OnPropertyChanged(nameof(TotaleNcAperte));
@@ -850,7 +850,7 @@ public partial class HomeViewModel : ViewModelBase, IPaginaAggiornabile, IScorci
         // interrogato rifa' per conto suo la scansione della cartella condivisa (vedi MasterLetturaScope).
         using var letturaMaster = MasterLetturaScope.Apri();
 
-        var veicoli = _state.Master.Veicoli.Load();
+        var veicoli = _state.Master.Veicoli.LoadSnapshot();
         var gammaPerVeicolo = veicoli.ToDictionary(v => v.Nome, v => v.GammaNome, StringComparer.OrdinalIgnoreCase);
         string? GammaDi(string veicolo) => gammaPerVeicolo.GetValueOrDefault(veicolo);
         IEnumerable<string> CategorieDiFunzionalita(string nome) => _categoriaPerFunzionalita.GetValueOrDefault(nome) ?? Enumerable.Empty<string>();
@@ -866,7 +866,7 @@ public partial class HomeViewModel : ViewModelBase, IPaginaAggiornabile, IScorci
         OnPropertyChanged(nameof(TestCaseNelFiltro));
         OnPropertyChanged(nameof(TestoFiltroAttivo));
 
-        var requisiti = _state.Master.Requisiti.Load();
+        var requisiti = _state.Master.Requisiti.LoadSnapshot();
 
         if (coperturaSelezionata)
         {
@@ -879,7 +879,7 @@ public partial class HomeViewModel : ViewModelBase, IPaginaAggiornabile, IScorci
             IReadOnlyList<NonConformita> nonConformita;
             if (testCases.Count == _state.TestCases.Count())
             {
-                nonConformita = _state.NonConformita.GetAll();
+                nonConformita = _state.NonConformita.PeekAllReadOnly();
             }
             else
             {
@@ -1309,7 +1309,7 @@ public partial class HomeViewModel : ViewModelBase, IPaginaAggiornabile, IScorci
         }
         if (TryAggiornaDaFareEFattiScalabile()) return;
 
-        var veicoli = _state.Master.Veicoli.Load();
+        var veicoli = _state.Master.Veicoli.LoadSnapshot();
         string? GammaDi(string veicolo) => veicoli.FirstOrDefault(v => v.Nome == veicolo)?.GammaNome;
 
         var visibili = _state.TestCases.GetAll().Where(tc => NelloScopeGamma(tc, GammaDi));

@@ -43,14 +43,16 @@
                             <TextBlock Text="{Binding Source={x:Static services:LocalizationService.Instance}, Path=Lingua, Converter={x:Static services:TraduciConverter.Instance}, ConverterParameter=OperatoreAttivo}" Foreground="{DynamicResource TextMutedBrush}" FontSize="11" Classes="SidebarTesto" />
                             <TextBlock Text="{Binding OperatoreAttivo}" Foreground="White" FontSize="13" FontWeight="SemiBold" Classes="FullTextTip SidebarTesto" />
                             <TextBlock Text="{Binding RuoloAttivo}" Foreground="{DynamicResource TextMutedBrush}" FontSize="12" Classes="FullTextTip SidebarTesto" />
-                            <Button HorizontalAlignment="Stretch" HorizontalContentAlignment="Left" Margin="0,5,0,0" Background="#334155" Foreground="White"
+                            <Button Classes="Colorato" HorizontalAlignment="Stretch" HorizontalContentAlignment="Stretch" Margin="0,5,0,0" Background="#334155" Foreground="White"
                                     AutomationProperties.Name="{Binding TestoMenuAccount}"
                                     services:Spotlight.TargetId="account-menu"
                                     AutomationProperties.AutomationId="Main_AccountMenu_Button"
                                     ToolTip.Tip="{Binding Source={x:Static services:LocalizationService.Instance}, Path=Lingua, Converter={x:Static services:TraduciConverter.Instance}, ConverterParameter=MenuAccount}">
-                                <Grid>
-                                    <TextBlock Text="{Binding TestoMenuAccount}" Classes="SidebarTesto" />
-                                    <TextBlock Text="👤" FontSize="15" HorizontalAlignment="Center" Classes="SidebarIcona" />
+                                <!-- Il nome si accorcia, il numero delle notifiche resta sempre leggibile. -->
+                                <Grid ColumnDefinitions="*,Auto">
+                                    <TextBlock Text="{Binding OperatoreAttivo, StringFormat='👤 {0}'}" TextTrimming="CharacterEllipsis" Classes="SidebarTesto" />
+                                    <TextBlock Grid.Column="1" Margin="6,0,0,0" Text="{Binding NotificheNonLette, StringFormat='🔔 {0}'}" Classes="SidebarTesto" />
+                                    <TextBlock Grid.ColumnSpan="2" Text="👤" FontSize="15" HorizontalAlignment="Center" Classes="SidebarIcona" />
                                 </Grid>
                                 <Button.Flyout>
                                     <MenuFlyout>
@@ -77,7 +79,7 @@
 
                     <!-- Chip di stato operativo dello storage (StorageHealthService): uno stato alla volta, colorato, cliccabile per i dettagli.
                          Nel modo minimo della sidebar resta solo il pallino. -->
-                    <Button DockPanel.Dock="Bottom" Margin="0,0,0,4" Padding="8,4" HorizontalAlignment="Stretch" HorizontalContentAlignment="Left"
+                    <Button Classes="Colorato" DockPanel.Dock="Bottom" Margin="0,0,0,4" Padding="8,4" HorizontalAlignment="Stretch" HorizontalContentAlignment="Left"
                             CornerRadius="10" Foreground="White" Background="{Binding SfondoChipSalute}"
                             IsVisible="{Binding MostraChipSalute}" Click="OnApriStatoStorage"
                             AutomationProperties.AutomationId="Main_StatoStorage_Chip"
@@ -164,6 +166,7 @@
                             </Style>
                             <Style Selector="ListBoxItem:selected /template/ ContentPresenter">
                                 <Setter Property="Background" Value="#2563EB" />
+                                <Setter Property="Foreground" Value="White" />
                             </Style>
                             <Style Selector="ListBoxItem:selected">
                                 <Setter Property="Foreground" Value="White" />
@@ -177,67 +180,18 @@
             </Border>
 
             <!-- Content -->
-            <Grid Grid.Column="1" RowDefinitions="Auto,Auto,Auto,Auto,Auto,*" Background="{DynamicResource SurfaceMutedBrush}">
+            <Grid Grid.Column="1" RowDefinitions="*,Auto,Auto,Auto,Auto,Auto" Background="{DynamicResource SurfaceMutedBrush}">
+                <!-- Gli avvisi della shell stanno SOTTO la pagina: quando compaiono (es. dopo un salvataggio non riuscito) il contenuto non si sposta. -->
                 <!-- Cliccabili (Addendum: audit UX 2026-08-26, punto 7): prima erano solo testo informativo,
                      e la sezione che li risolve vive in fondo a Impostazioni → Generale, facile da non trovare
                      al volo. Un Button trasparente sopra tutto il banner invece di un link testuale, così tutta
                      l'area (non solo una parola) è cliccabile. -->
-                <Border Grid.Row="0" IsVisible="{Binding MostraFileConProblemi}" Classes="Banner BannerErrore" Margin="20,16,20,0" Padding="0">
-                    <Button Command="{Binding VaiAImpostazioniGeneraleCommand}" Background="Transparent" BorderThickness="0" Padding="14,10" HorizontalContentAlignment="Left" HorizontalAlignment="Stretch" Cursor="Hand">
-                        <Grid ColumnDefinitions="*,Auto">
-                            <TextBlock Grid.Column="0" Text="{Binding TestoFileConProblemi}" />
-                            <TextBlock Grid.Column="1" Text="{Binding Source={x:Static services:LocalizationService.Instance}, Path=Lingua, Converter={x:Static services:TraduciConverter.Instance}, ConverterParameter=RisolviBannerBtn}" FontWeight="SemiBold" Margin="12,0,0,0" />
-                        </Grid>
-                    </Button>
-                </Border>
-                <Border Grid.Row="1" IsVisible="{Binding MostraDuplicatiId}" Classes="Banner BannerAvviso" Margin="20,16,20,0" Padding="0">
-                    <Button Command="{Binding VaiAImpostazioniGeneraleCommand}" Background="Transparent" BorderThickness="0" Padding="14,10" HorizontalContentAlignment="Left" HorizontalAlignment="Stretch" Cursor="Hand">
-                        <Grid ColumnDefinitions="*,Auto">
-                            <TextBlock Grid.Column="0" Text="{Binding TestoDuplicatiId}" />
-                            <TextBlock Grid.Column="1" Text="{Binding Source={x:Static services:LocalizationService.Instance}, Path=Lingua, Converter={x:Static services:TraduciConverter.Instance}, ConverterParameter=RisolviBannerBtn}" FontWeight="SemiBold" Margin="12,0,0,0" />
-                        </Grid>
-                    </Button>
-                </Border>
-                <Border Grid.Row="2" IsVisible="{Binding MostraStatoCondivisione}" Classes="Banner BannerAvviso" Margin="20,16,20,0" AutomationProperties.AutomationId="Main_StatoCondivisione_Banner">
-                    <!-- Il Border non espone il proprio AutomationId a UIA: l'id stabile per i test sta sul testo del banner. -->
-                    <Grid ColumnDefinitions="*,Auto">
-                        <TextBlock Grid.Column="0" Text="{Binding TestoStatoCondivisione}" TextWrapping="Wrap" VerticalAlignment="Center" AutomationProperties.AutomationId="Main_StatoCondivisione_Text" />
-                        <!-- Sola lettura per OneDrive non allineato all'avvio: "Riprova" ripete verifica e forzatura della sincronizzazione. -->
-                        <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="10" Margin="12,0,0,0" IsVisible="{Binding MostraRiprovaOneDrive}">
-                            <TextBlock Text="{Binding TestoRiprovaOneDrive}" VerticalAlignment="Center" IsVisible="{Binding RiprovaOneDriveInCorso}"
-                                       AutomationProperties.AutomationId="Main_OneDrive_Avanzamento_Text" />
-                            <Button Command="{Binding RiprovaOneDriveCommand}" IsEnabled="{Binding !RiprovaOneDriveInCorso}"
-                                    Content="{Binding Source={x:Static services:LocalizationService.Instance}, Path=Lingua, Converter={x:Static services:TraduciConverter.Instance}, ConverterParameter=OneDriveRiprovaBtn}"
-                                    AutomationProperties.AutomationId="Main_OneDrive_Riprova_Button" />
-                        </StackPanel>
-                    </Grid>
-                </Border>
-
-                <!-- Nominato perché Ctrl+F (ScorciatoieTastiera.PortaFuocoAlFiltro) cerchi il campo filtro
-                     solo dentro la pagina corrente, senza rischiare di agganciare un campo della sidebar. -->
-                <!-- Salvataggio interrotto da un ALTRO PC: avviso informativo non bloccante (in attesa di risoluzione automatica o risolto). -->
-                <Border Grid.Row="3" IsVisible="{Binding MostraAvvisoInterrotto}" Classes="Banner BannerAvviso" Margin="20,16,20,0"
-                        AutomationProperties.AutomationId="Main_SalvataggioInterrotto_Banner">
-                    <Grid ColumnDefinitions="*,Auto">
-                        <TextBlock Grid.Column="0" Text="{Binding TestoAvvisoInterrotto}" TextWrapping="Wrap" AutomationProperties.AutomationId="Main_SalvataggioInterrotto_Text" />
-                        <Button Grid.Column="1" Margin="12,0,0,0" Click="OnAvvisoCapito" IsVisible="{Binding PuoSegnareAvvisoCapito}"
-                                Content="{Binding Source={x:Static services:LocalizationService.Instance}, Path=Lingua, Converter={x:Static services:TraduciConverter.Instance}, ConverterParameter=SaluteBannerHoCapito}"
-                                AutomationProperties.AutomationId="Main_SalvataggioInterrotto_Capito_Button" />
-                    </Grid>
-                </Border>
-                <!-- Salvataggio di QUESTO PC rimasto a meta': passi chiari per metterlo al sicuro. -->
-                <Border Grid.Row="4" IsVisible="{Binding MostraGuidaIncidente}" Classes="Banner BannerAvviso" Margin="20,16,20,0"
-                        AutomationProperties.AutomationId="Main_Incidente_Banner">
-                    <Grid ColumnDefinitions="*,Auto">
-                        <TextBlock Grid.Column="0" Text="{Binding Source={x:Static services:LocalizationService.Instance}, Path=Lingua, Converter={x:Static services:TraduciConverter.Instance}, ConverterParameter=IncidenteBanner2Testo}" TextWrapping="Wrap" VerticalAlignment="Center"
-                                   AutomationProperties.AutomationId="Main_Incidente_Text" />
-                        <Button Grid.Column="1" Margin="12,0,0,0" Click="OnApriGuidaIncidente" Content="{Binding Source={x:Static services:LocalizationService.Instance}, Path=Lingua, Converter={x:Static services:TraduciConverter.Instance}, ConverterParameter=IncidenteApriPassiBtn}"
-                                AutomationProperties.AutomationId="Main_Incidente_Passi_Button" />
-                    </Grid>
-                </Border>
-                <Grid Grid.Row="5">
-                    <ContentControl x:Name="PaginaCorrenteHost" Content="{Binding CurrentPage}" Margin="0"
-                                    AutomationProperties.AutomationId="Main_PageHost_Content" />
+                <Grid Grid.Row="0">
+                    <!-- Schermi ingranditi (1366x768 al 150%): sotto l'altezza minima delle pagine si scorre invece di sovrapporre tabelle e comandi. -->
+                    <ScrollViewer x:Name="PaginaHostScroll" VerticalScrollBarVisibility="Disabled" HorizontalScrollBarVisibility="Disabled">
+                        <ContentControl x:Name="PaginaCorrenteHost" Content="{Binding CurrentPage}" Margin="0"
+                                        AutomationProperties.AutomationId="Main_PageHost_Content" />
+                    </ScrollViewer>
                     <!-- Stato OneDrive NON bloccante (sincronizzazione in corso, coda di caricamento, rete degradata): solo informativo. -->
                     <TextBlock Text="{Binding TestoStatoOneDriveInformativo}" IsVisible="{Binding MostraStatoOneDriveInformativo}"
                                HorizontalAlignment="Left" VerticalAlignment="Bottom" Margin="12,0,0,6" FontSize="11" Opacity="0.75" TextWrapping="Wrap"
@@ -264,6 +218,59 @@
                         </StackPanel>
                     </Border>
                 </Grid>
+                <Border Grid.Row="1" IsVisible="{Binding MostraFileConProblemi}" Classes="Banner BannerErrore" Margin="20,8" Padding="0">
+                    <Button Command="{Binding VaiAiFileConProblemiCommand}" Background="Transparent" BorderThickness="0" Padding="14,10" HorizontalContentAlignment="Left" HorizontalAlignment="Stretch" Cursor="Hand">
+                        <Grid ColumnDefinitions="*,Auto">
+                            <TextBlock Grid.Column="0" Text="{Binding TestoFileConProblemi}" />
+                            <TextBlock Grid.Column="1" Text="{Binding Source={x:Static services:LocalizationService.Instance}, Path=Lingua, Converter={x:Static services:TraduciConverter.Instance}, ConverterParameter=RisolviBannerBtn}" FontWeight="SemiBold" Margin="12,0,0,0" />
+                        </Grid>
+                    </Button>
+                </Border>
+                <Border Grid.Row="2" IsVisible="{Binding MostraDuplicatiId}" Classes="Banner BannerAvviso" Margin="20,8" Padding="0">
+                    <Button Command="{Binding VaiAiFileConProblemiCommand}" Background="Transparent" BorderThickness="0" Padding="14,10" HorizontalContentAlignment="Left" HorizontalAlignment="Stretch" Cursor="Hand">
+                        <Grid ColumnDefinitions="*,Auto">
+                            <TextBlock Grid.Column="0" Text="{Binding TestoDuplicatiId}" />
+                            <TextBlock Grid.Column="1" Text="{Binding Source={x:Static services:LocalizationService.Instance}, Path=Lingua, Converter={x:Static services:TraduciConverter.Instance}, ConverterParameter=RisolviBannerBtn}" FontWeight="SemiBold" Margin="12,0,0,0" />
+                        </Grid>
+                    </Button>
+                </Border>
+                <Border Grid.Row="3" IsVisible="{Binding MostraStatoCondivisione}" Classes="Banner BannerAvviso" Margin="20,8" AutomationProperties.AutomationId="Main_StatoCondivisione_Banner">
+                    <!-- Il Border non espone il proprio AutomationId a UIA: l'id stabile per i test sta sul testo del banner. -->
+                    <Grid ColumnDefinitions="*,Auto">
+                        <TextBlock Grid.Column="0" Text="{Binding TestoStatoCondivisione}" TextWrapping="Wrap" VerticalAlignment="Center" AutomationProperties.AutomationId="Main_StatoCondivisione_Text" />
+                        <!-- Sola lettura per OneDrive non allineato all'avvio: "Riprova" ripete verifica e forzatura della sincronizzazione. -->
+                        <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="10" Margin="12,0,0,0" IsVisible="{Binding MostraRiprovaOneDrive}">
+                            <TextBlock Text="{Binding TestoRiprovaOneDrive}" VerticalAlignment="Center" IsVisible="{Binding RiprovaOneDriveInCorso}"
+                                       AutomationProperties.AutomationId="Main_OneDrive_Avanzamento_Text" />
+                            <Button Command="{Binding RiprovaOneDriveCommand}" IsEnabled="{Binding !RiprovaOneDriveInCorso}"
+                                    Content="{Binding Source={x:Static services:LocalizationService.Instance}, Path=Lingua, Converter={x:Static services:TraduciConverter.Instance}, ConverterParameter=OneDriveRiprovaBtn}"
+                                    AutomationProperties.AutomationId="Main_OneDrive_Riprova_Button" />
+                        </StackPanel>
+                    </Grid>
+                </Border>
+
+                <!-- Nominato perché Ctrl+F (ScorciatoieTastiera.PortaFuocoAlFiltro) cerchi il campo filtro
+                     solo dentro la pagina corrente, senza rischiare di agganciare un campo della sidebar. -->
+                <!-- Salvataggio interrotto da un ALTRO PC: avviso informativo non bloccante (in attesa di risoluzione automatica o risolto). -->
+                <Border Grid.Row="4" IsVisible="{Binding MostraAvvisoInterrotto}" Classes="Banner BannerAvviso" Margin="20,8"
+                        AutomationProperties.AutomationId="Main_SalvataggioInterrotto_Banner">
+                    <Grid ColumnDefinitions="*,Auto">
+                        <TextBlock Grid.Column="0" Text="{Binding TestoAvvisoInterrotto}" TextWrapping="Wrap" AutomationProperties.AutomationId="Main_SalvataggioInterrotto_Text" />
+                        <Button Grid.Column="1" Margin="12,0,0,0" Click="OnAvvisoCapito" IsVisible="{Binding PuoSegnareAvvisoCapito}"
+                                Content="{Binding Source={x:Static services:LocalizationService.Instance}, Path=Lingua, Converter={x:Static services:TraduciConverter.Instance}, ConverterParameter=SaluteBannerHoCapito}"
+                                AutomationProperties.AutomationId="Main_SalvataggioInterrotto_Capito_Button" />
+                    </Grid>
+                </Border>
+                <!-- Salvataggio di QUESTO PC rimasto a meta': passi chiari per metterlo al sicuro. -->
+                <Border Grid.Row="5" IsVisible="{Binding MostraGuidaIncidente}" Classes="Banner BannerAvviso" Margin="20,8"
+                        AutomationProperties.AutomationId="Main_Incidente_Banner">
+                    <Grid ColumnDefinitions="*,Auto">
+                        <TextBlock Grid.Column="0" Text="{Binding Source={x:Static services:LocalizationService.Instance}, Path=Lingua, Converter={x:Static services:TraduciConverter.Instance}, ConverterParameter=IncidenteBanner2Testo}" TextWrapping="Wrap" VerticalAlignment="Center"
+                                   AutomationProperties.AutomationId="Main_Incidente_Text" />
+                        <Button Grid.Column="1" Margin="12,0,0,0" Click="OnApriGuidaIncidente" Content="{Binding Source={x:Static services:LocalizationService.Instance}, Path=Lingua, Converter={x:Static services:TraduciConverter.Instance}, ConverterParameter=IncidenteApriPassiBtn}"
+                                AutomationProperties.AutomationId="Main_Incidente_Passi_Button" />
+                    </Grid>
+                </Border>
             </Grid>
         </Grid>
 
@@ -319,7 +326,7 @@
                         <StackPanel Spacing="10">
                             <Grid ColumnDefinitions="*,Auto">
                                 <TextBlock Text="{Binding Source={x:Static services:LocalizationService.Instance}, Path=Lingua, Converter={x:Static services:TraduciConverter.Instance}, ConverterParameter=GuidaRapidaTitolo}" FontSize="18" FontWeight="Bold" />
-                                <Button Grid.Column="1" Content="✕" Classes="Link" Command="{Binding ChiudiAiutoCommand}" />
+                                <Button Grid.Column="1" Content="✕" ToolTip.Tip="{Binding Source={x:Static services:LocalizationService.Instance}, Path=Lingua, Converter={x:Static services:TraduciConverter.Instance}, ConverterParameter=ChiudiMessaggioTip}" Classes="Link" Command="{Binding ChiudiAiutoCommand}" />
                             </Grid>
                             <TextBlock Text="{Binding Help.TitoloContestuale}" Foreground="{DynamicResource AccentBrush}" FontWeight="SemiBold" />
                             <TextBox Classes="Field" Text="{Binding Help.Ricerca}" PlaceholderText="{Binding Source={x:Static services:LocalizationService.Instance}, Path=Lingua, Converter={x:Static services:TraduciConverter.Instance}, ConverterParameter=CercaNellaGuida}" />
@@ -353,7 +360,7 @@
                             <TextBlock Text="{Binding Source={x:Static services:LocalizationService.Instance}, Path=Lingua, Converter={x:Static services:TraduciConverter.Instance}, ConverterParameter=NotificheTitolo}" FontSize="18" FontWeight="Bold" />
                             <Button Grid.Column="1" Content="{Binding Source={x:Static services:LocalizationService.Instance}, Path=Lingua, Converter={x:Static services:TraduciConverter.Instance}, ConverterParameter=SegnaTutteLetteBtn}" Classes="Link" Command="{Binding SegnaTutteNotificheLetteCommand}" AutomationProperties.AutomationId="Main_Notifiche_SegnaTutte_Button" />
                             <Button Grid.Column="2" Content="{Binding Source={x:Static services:LocalizationService.Instance}, Path=Lingua, Converter={x:Static services:TraduciConverter.Instance}, ConverterParameter=NotificheEliminaLette}" Classes="Link" Command="{Binding EliminaNotificheLetteCommand}" AutomationProperties.AutomationId="Main_Notifiche_EliminaLette_Button" ToolTip.Tip="{Binding Source={x:Static services:LocalizationService.Instance}, Path=Lingua, Converter={x:Static services:TraduciConverter.Instance}, ConverterParameter=NotificheEliminaLetteTooltip}" />
-                            <Button Grid.Column="3" Content="✕" Classes="Link" Command="{Binding ChiudiNotificheCommand}" AutomationProperties.AutomationId="Main_NotificationsClose_Button" />
+                            <Button Grid.Column="3" Content="✕" ToolTip.Tip="{Binding Source={x:Static services:LocalizationService.Instance}, Path=Lingua, Converter={x:Static services:TraduciConverter.Instance}, ConverterParameter=ChiudiMessaggioTip}" Classes="Link" Command="{Binding ChiudiNotificheCommand}" AutomationProperties.AutomationId="Main_NotificationsClose_Button" />
                         </Grid>
                     </Border>
                     <ScrollViewer Padding="20">

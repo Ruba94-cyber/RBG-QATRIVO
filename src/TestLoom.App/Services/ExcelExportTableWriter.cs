@@ -183,7 +183,7 @@ public sealed class ExcelExportTableWriter
     // QuotePrefix di ClosedXML: i testi dell'operatore rimangono TESTO
     // quando aperti in Excel, anche se iniziano con = + - @ (CSV/formula injection).
     // Controlla senza allocare una stringa intermedia per ogni cella esportata.
-    private static string SanitizeExcelText(string value)
+    internal static string SanitizeExcelText(string value)
     {
         var i = 0;
         while (i < value.Length && char.IsWhiteSpace(value[i])) i++;

@@ -55,7 +55,11 @@ public partial class ImpostazioniViewModel : ViewModelBase, IDisposable
 
     [ObservableProperty] private OpzioneModalitaCondivisione? modalitaCondivisioneSelezionata;
 
-    public sealed record OpzioneBrowser(string Valore, string Etichetta);
+    public sealed record OpzioneBrowser(string Valore, string Etichetta)
+    {
+        /// <summary>Testo mostrato dal menu a tendina.</summary>
+        public override string ToString() => Etichetta;
+    }
 
     /// <summary>Browser del profilo TestLoom dedicato per la compilazione automatica di Ticketing (config locale del PC).</summary>
     public IReadOnlyList<OpzioneBrowser> OpzioniBrowserPolarion { get; } = new[]
@@ -624,6 +628,7 @@ public partial class ImpostazioniViewModel : ViewModelBase, IDisposable
             _polarionApiLoaded = settings;
             CaricaProgettiPolarion();   // riallinea l'editor all'elenco normalizzato e salvato
             RequisitoPolarionCache.Invalida(_state.Paths);
+            PolarionGridLifecycleConverter.Invalidate();
             PolarionApiNewToken = "";
             OnPropertyChanged(nameof(PolarionApiTokenIndicator));
             OnPropertyChanged(nameof(PolarionApiPendingStatus));
@@ -966,6 +971,15 @@ public partial class ImpostazioniViewModel : ViewModelBase, IDisposable
         OnPropertyChanged(nameof(TipiNotificaContatore));
         OnPropertyChanged(nameof(TipiRiepilogoNotifiche));
         NotificaForkProperties();
+        foreach (var testo in new[]
+                 {
+                     nameof(TabAspetto), nameof(TabCartella), nameof(TabConflitti), nameof(TabManutenzione), nameof(ConfrontaERisolviTesto),
+                     nameof(ConflittiCopieTitolo), nameof(ConflittiCopieNota), nameof(ConflittiCopieNessuno), nameof(GuidaConflittiPasso1),
+                     nameof(GuidaConflittiPasso2), nameof(GuidaConflittiPasso3), nameof(FileConProblemiGuida), nameof(ApriFileConProblemiTip),
+                     nameof(FileConProblemi), nameof(RecordForks)
+                 })
+            OnPropertyChanged(testo);
+        ConflittiMaster = ConflittiMaster.Select(r => new MasterConflittoRiga(r.Conflitto)).ToList(); // righe con testi nella nuova lingua
     }
 
     public ObservableCollection<NavItem> SottoSezioni { get; }
@@ -1136,7 +1150,7 @@ public partial class ImpostazioniViewModel : ViewModelBase, IDisposable
         CaricaFiltriNotifichePolarion();
         CaricaModalitaAccesso();
         _ = CaricaConflittiMasterAsync();
-        _ = CaricaConflittiCopieAsync(ritira: false);
+        _ = ComandoAsincrono.EseguiAsync(() => CaricaConflittiCopieAsync(ritira: false), "Lettura iniziale dei file in conflitto", m => MessaggioErrore = m);
     }
 
     /// <summary>Persiste l'ordine corrente delle due barre (Addendum: grill-me 2026-08-18, follow-up:
@@ -1487,13 +1501,25 @@ public partial class ImpostazioniViewModel : ViewModelBase, IDisposable
     /// l'indice così la riga sparisce dalla lista se il file torna leggibile (feedback utente 2026-08-18,
     /// punto 5).</summary>
     [RelayCommand]
-    private void ProvaRiparaFileConProblemi(Models.FileConProblemi? file)
+    private Task ProvaRiparaFileConProblemi(Models.FileConProblemi? file) =>
+        ComandoAsincrono.EseguiAsync(() => ProvaRiparaFileConProblemiCoreAsync(file), "Riparazione di un file illeggibile", m => MessaggioErrore = m);
+
+    private async Task ProvaRiparaFileConProblemiCoreAsync(Models.FileConProblemi? file)
     {
         if (file == null) return;
+        if (!await ConfirmService.Chiedi(LocalizationService.Instance.Traduci("FileConProblemiRiparaTitolo"),
+                GuidaDecisioni.Componi(
+                    string.Format(LocalizationService.Instance.Traduci("FileConProblemiRiparaCosaFmt"), file.CosaRiguarda, file.NomeFile),
+                    LocalizationService.Instance.Traduci("FileConProblemiRiparaPerditaMsg"),
+                    LocalizationService.Instance.Traduci("FileConProblemiRiparaIndietroMsg"),
+                    LocalizationService.Instance.Traduci("FileConProblemiRiparaConsiglioMsg")),
+                LocalizationService.Instance.Traduci("ProvaRiparaBtn"), LocalizationService.Instance.Traduci("Annulla")))
+            return;
         var risultato = FileRepairService.ProvaRipara(file.Percorso);
         if (!risultato.Riuscita)
         {
-            MessaggioErrore = risultato.Messaggio;
+            Messaggio = null;
+            MessaggioErrore = string.Format(LocalizationService.Instance.Traduci("FileConProblemiNonRiparatoFmt"), file.NomeFile, risultato.Messaggio);
             return;
         }
         Messaggio = string.Format(LocalizationService.Instance.Traduci("FileConProblemiRiparatoFmt"), Path.GetFileName(file.Percorso), Path.GetFileName(risultato.Messaggio));
@@ -1550,4 +1576,6 @@ public partial class ImpostazioniViewModel : ViewModelBase, IDisposable
         MessaggioErrore = null;
         Messaggio = LocalizationService.Instance.Traduci("AllegatiLiberaSpazioFattoMsg");
     }
+
 }
+

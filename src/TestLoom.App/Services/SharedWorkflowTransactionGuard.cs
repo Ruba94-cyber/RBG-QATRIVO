@@ -24,11 +24,19 @@ public static class SharedWorkflowTransactionGuard
     /// </summary>
     private static readonly int[] MarkerReadRetryDelaysMs = [75, 225];
 
-    public static bool CanReadConsistently(DataPaths paths, out string message)
+    public static bool CanReadConsistently(DataPaths paths, out string message) =>
+        CanReadConsistently(paths, out message, out _);
+
+    /// <summary>
+    /// Come sopra; <paramref name="salvataggioDiQuestaApp"/> e' vero se l'UNICO blocco e' un salvataggio ancora in corso in questo processo
+    /// (visto da un altro thread): la fotografia non va letta ora, ma il workspace non e' in sola lettura. Un marker di un altro PC prevale sempre.
+    /// </summary>
+    public static bool CanReadConsistently(DataPaths paths, out string message, out bool salvataggioDiQuestaApp)
     {
         // Lettura: un marker scaduto ma confermato dal ledger non blocca, però il marker non viene rimosso qui.
         var blocking = FindBlocking(paths, WorkflowTransactionService.ActiveId, rimuoviScaduti: false);
         message = blocking.Message;
+        salvataggioDiQuestaApp = blocking.SalvataggioDiQuestaApp;
         return !blocking.Blocked;
     }
 
@@ -96,6 +104,7 @@ public static class SharedWorkflowTransactionGuard
             var dir = Path.Combine(paths.Root, "_ditm", "transactions");
             if (!Directory.Exists(dir)) return BarrierResult.Clear;
 
+            var proprioInCorso = BarrierResult.Clear;
             var ignoreName = ignoreId.HasValue ? $"{ignoreId.Value:N}.pending.json" : null;
             foreach (var file in Directory.EnumerateFiles(dir, "*.pending.json", SearchOption.TopDirectoryOnly)
                          .OrderBy(p => p, StringComparer.OrdinalIgnoreCase))
@@ -286,10 +295,19 @@ public static class SharedWorkflowTransactionGuard
                     return new BarrierResult(true, MessaggioMarkerScaduto(marker, motivoBlocco));
                 }
 
-                return new BarrierResult(true, MessaggioMarkerAttivo(marker));
+                var attivo = new BarrierResult(true, MessaggioMarkerAttivo(marker));
+                if (!rimuoviScaduti && !bloccaIllegibili && ProprietarioLocaleAttivo(marker))
+                {
+                    // Lettura: un salvataggio di questa app blocca, ma si cerca ancora se c'e' anche quello di un altro PC (che prevale).
+                    proprioInCorso = attivo with { SalvataggioDiQuestaApp = true };
+                    continue;
+                }
+                // Lettura: il commit elimina il marker PRIMA di dichiarare chiusa la transazione. Se nel frattempo e' sparito non blocca piu'.
+                if (!rimuoviScaduti && !bloccaIllegibili && !File.Exists(file)) continue;
+                return attivo;
             }
 
-            return BarrierResult.Clear;
+            return proprioInCorso;
         }
         catch (Exception ex)
         {
@@ -819,7 +837,7 @@ public static class SharedWorkflowTransactionGuard
         public static MarkerReadResult Bloccante(string message) => new(null, false, false, message);
     }
 
-    private readonly record struct BarrierResult(bool Blocked, string Message)
+    private readonly record struct BarrierResult(bool Blocked, string Message, bool SalvataggioDiQuestaApp = false)
     {
         public static BarrierResult Clear => new(false, "");
     }

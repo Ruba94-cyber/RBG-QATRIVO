@@ -44,17 +44,17 @@ public sealed class AuditMatriceResizeHeadlessTests
 
                 Assert.DoesNotContain(Id(vista), id => id.StartsWith("Audit_Matrice_Resize", StringComparison.Ordinal)
                     || id.StartsWith("Audit_Matrice_Reorder", StringComparison.Ordinal));
-                var resizeEcu = Intestazione(vista, "AUDIT:COLONNA:componente:componente01");
+                var resizeEcu = Intestazione(vista, "AUDIT:COLONNA:componente:" + "Componente01");
                 Assert.True(resizeEcu.Focusable, "l'intestazione ridimensionabile non e' raggiungibile da tastiera");
                 Assert.False(string.IsNullOrWhiteSpace(AutomationProperties.GetName(resizeEcu)), "l'intestazione non ha un nome accessibile");
 
-                var larghezzaIniziale = Intestazione(vista, "AUDIT:COLONNA:componente:componente01").Width;
+                var larghezzaIniziale = Intestazione(vista, "AUDIT:COLONNA:componente:" + "Componente01").Width;
                 var sw = Stopwatch.StartNew();
                 Drag(vista, resizeEcu, new Point(1, resizeEcu.Bounds.Height / 2), 34, 0);
                 LayoutHeadlessSessione.Assesta(finestra);
-                Assert.Equal(larghezzaIniziale + 34, Intestazione(vista, "AUDIT:COLONNA:componente:componente01").Width, 1);
-                Assert.Equal(Intestazione(vista, "AUDIT:COLONNA:componente:componente01").Width,
-                    Cella(vista, "ST0001", "AUDIT:CELLA:componente:componente01").Width, 1);
+                Assert.Equal(larghezzaIniziale + 34, Intestazione(vista, "AUDIT:COLONNA:componente:" + "Componente01").Width, 1);
+                Assert.Equal(Intestazione(vista, "AUDIT:COLONNA:componente:" + "Componente01").Width,
+                    Cella(vista, "ST0001", "AUDIT:CELLA:componente:" + "Componente01").Width, 1);
 
                 var resizeRequisito = Intestazione(vista, "AUDIT:COLONNA:REQUISITO");
                 var larghezzaRequisitoIniziale = Intestazione(vista, "AUDIT:COLONNA:REQUISITO").Width;
@@ -64,18 +64,18 @@ public sealed class AuditMatriceResizeHeadlessTests
                 Assert.Equal(Intestazione(vista, "AUDIT:COLONNA:REQUISITO").Width,
                     Cella(vista, "ST0001", "AUDIT:COLONNA:REQUISITO").Width, 1);
 
-                var ordineEcu01 = Intestazione(vista, "AUDIT:COLONNA:componente:componente01");
+                var ordineEcu01 = Intestazione(vista, "AUDIT:COLONNA:componente:" + "Componente01");
                 Assert.True(ordineEcu01.Focusable, "l'intestazione non e' raggiungibile da tastiera");
                 var ordineIniziale = HeaderTags(vista).ToList();
-                var target = Intestazione(vista, "AUDIT:COLONNA:componente:componente03");
+                var target = Intestazione(vista, "AUDIT:COLONNA:componente:" + "Componente03");
                 var start = PosizioneCentrale(ordineEcu01, vista);
                 var end = target.TranslatePoint(new Point(target.Bounds.Width / 2, target.Bounds.Height / 2), vista)!.Value;
                 Drag(vista, ordineEcu01, new Point(ordineEcu01.Bounds.Width / 2, ordineEcu01.Bounds.Height / 2), end.X - start.X, end.Y - start.Y);
                 LayoutHeadlessSessione.Assesta(finestra);
                 var ordineDopoDrag = HeaderTags(vista).ToList();
-                Assert.Equal("AUDIT:COLONNA:componente:componente02", ordineDopoDrag[1]);
-                Assert.Equal("AUDIT:COLONNA:componente:componente03", ordineDopoDrag[2]);
-                Assert.Equal("AUDIT:COLONNA:componente:componente01", ordineDopoDrag[3]);
+                Assert.Equal("AUDIT:COLONNA:componente:" + "Componente02", ordineDopoDrag[1]);
+                Assert.Equal("AUDIT:COLONNA:componente:" + "Componente03", ordineDopoDrag[2]);
+                Assert.Equal("AUDIT:COLONNA:componente:" + "Componente01", ordineDopoDrag[3]);
                 Assert.NotEqual(string.Join("|", ordineIniziale), string.Join("|", ordineDopoDrag));
 
                 var layoutDopoColonne = ViewStateService.LeggiPerOperatore(ChiaveLayout);
@@ -121,10 +121,10 @@ public sealed class AuditMatriceResizeHeadlessTests
                 {
                     LayoutHeadlessSessione.Mostra(finestraRipristinata);
                     LayoutHeadlessSessione.Assesta(finestraRipristinata);
-                    Assert.Equal(larghezzaIniziale + 34, Intestazione(vistaRipristinata, "AUDIT:COLONNA:componente:componente01").Width, 1);
+                    Assert.Equal(larghezzaIniziale + 34, Intestazione(vistaRipristinata, "AUDIT:COLONNA:componente:" + "Componente01").Width, 1);
                     Assert.Equal(larghezzaRequisitoIniziale + 24, Intestazione(vistaRipristinata, "AUDIT:COLONNA:REQUISITO").Width, 1);
                     Assert.Equal(70, Riga(vistaRipristinata, "ST0001").Height, 1);
-                    Assert.Equal("AUDIT:COLONNA:componente:componente02", HeaderTags(vistaRipristinata).ElementAt(1));
+                    Assert.Equal("AUDIT:COLONNA:componente:" + "Componente02", HeaderTags(vistaRipristinata).ElementAt(1));
                 }
                 finally
                 {

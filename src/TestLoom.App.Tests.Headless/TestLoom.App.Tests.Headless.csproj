@@ -34,6 +34,7 @@
     <Compile Include="..\TestLoom.App.Tests\TestStateFactory.cs" Link="TestStateFactory.cs" />
     <Compile Include="..\TestLoom.App.Tests\TestLocalAppDataFixture.cs" Link="TestLocalAppDataFixture.cs" />
     <Compile Include="..\TestLoom.App.Tests\TestOperatori.cs" Link="TestOperatori.cs" />
+    <!-- Report di prova della suite (dati sintetici). -->
   </ItemGroup>
 
   <ItemGroup>

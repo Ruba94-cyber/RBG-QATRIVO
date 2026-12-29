@@ -49,10 +49,10 @@ public sealed class AuditColonnePersonalizzabiliHeadlessTests
                     // Nasconde componente03 dal menu Colonne.
                     Click(Voce(vista, vm, "Componente03"), false);
                     LayoutHeadlessSessione.Assesta(finestra);
-                    Assert.DoesNotContain("AUDIT:COLONNA:componente:componente03", Intestazioni(vista));
+                    Assert.DoesNotContain("AUDIT:COLONNA:componente:" + "Componente03", Intestazioni(vista));
                     Assert.Equal(Componente, Intestazioni(vista).Count()); // Requisito + 5 componente
-                    Assert.Empty(CelleEcu(vista, "ST0001", "AUDIT:CELLA:componente:componente03"));
-                    Assert.Single(CelleEcu(vista, "ST0001", "AUDIT:CELLA:componente:componente02"));
+                    Assert.Empty(CelleEcu(vista, "ST0001", "AUDIT:CELLA:componente:" + "Componente03"));
+                    Assert.Single(CelleEcu(vista, "ST0001", "AUDIT:CELLA:componente:" + "Componente02"));
                     // Virtualizzazione e altezza compatta invariate.
                     Assert.False(TestoVisibile(vista, "ST0400"));
                     Assert.Equal(26, Riga(vista, "ST0001").Height, 1);
@@ -63,7 +63,7 @@ public sealed class AuditColonnePersonalizzabiliHeadlessTests
                     foreach (var e in new[] { "Componente01", "Componente02", "Componente04", "Componente05" }) Click(Voce(vista, vm, e), false);
                     Click(Voce(vista, vm, "Componente06"), false);
                     LayoutHeadlessSessione.Assesta(finestra);
-                    Assert.Equal(new[] { "AUDIT:COLONNA:REQUISITO", "AUDIT:COLONNA:componente:componente06" }, Intestazioni(vista));
+                    Assert.Equal(new[] { "AUDIT:COLONNA:REQUISITO", "AUDIT:COLONNA:componente:" + "Componente06" }, Intestazioni(vista));
                     Assert.True(Voce(vista, vm, "Componente06").IsChecked);
 
                     // Preferenza riapplicata a una vista nuova (riavvio / riapertura pagina).
@@ -74,7 +74,7 @@ public sealed class AuditColonnePersonalizzabiliHeadlessTests
                     {
                         LayoutHeadlessSessione.Mostra(finestra2);
                         LayoutHeadlessSessione.Assesta(finestra2);
-                        Assert.Equal(new[] { "AUDIT:COLONNA:REQUISITO", "AUDIT:COLONNA:componente:componente06" }, Intestazioni(vista2));
+                        Assert.Equal(new[] { "AUDIT:COLONNA:REQUISITO", "AUDIT:COLONNA:componente:" + "Componente06" }, Intestazioni(vista2));
 
                         // Ripristina predefinite: tutte le colonne tornano e la preferenza e' azzerata.
                         Click(vista2.CostruisciVociMenuColonne(vm).OfType<MenuItem>().Single(m =>

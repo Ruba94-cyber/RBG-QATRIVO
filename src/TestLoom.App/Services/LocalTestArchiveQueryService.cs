@@ -1118,8 +1118,7 @@ public sealed class LocalTestArchiveQueryService
 
         if (!string.IsNullOrWhiteSpace(q.Componente))
         {
-            var collation = q.MatchStringsOrdinal ? "BINARY" : "NOCASE";
-            clauses.Add($"EXISTS (SELECT 1 FROM test_ecu x WHERE x.test_uid = s.uid AND x.value COLLATE {collation} = $componente)");
+            clauses.Add("EXISTS (SELECT 1 FROM test_ecu x WHERE x.test_uid = s.uid AND x.value COLLATE NOCASE = $componente)");
             parameters["componente"] = q.MatchStringsOrdinal ? q.Componente : q.Componente.Trim();
         }
         if (q.AllowedEcus is { Count: > 0 })
@@ -1139,8 +1138,7 @@ public sealed class LocalTestArchiveQueryService
         }
         if (!string.IsNullOrWhiteSpace(q.Vehicle))
         {
-            var collation = q.MatchStringsOrdinal ? "BINARY" : "NOCASE";
-            clauses.Add($"EXISTS (SELECT 1 FROM test_vehicle x WHERE x.test_uid = s.uid AND x.value COLLATE {collation} = $vehicle)");
+            clauses.Add("EXISTS (SELECT 1 FROM test_vehicle x WHERE x.test_uid = s.uid AND x.value COLLATE NOCASE = $vehicle)");
             parameters["vehicle"] = q.MatchStringsOrdinal ? q.Vehicle : q.Vehicle.Trim();
         }
         if (!string.IsNullOrWhiteSpace(q.Requirement))
@@ -1272,6 +1270,7 @@ public sealed class LocalTestArchiveQueryService
         if (!string.IsNullOrWhiteSpace(q.Text))
         {
             var text = q.Text.Trim();
+            var prima = clauses.Count;
             if (IsFtsEnabled(connection))
             {
                 clauses.Add("s.uid IN (SELECT uid FROM test_search WHERE test_search MATCH $fts)");
@@ -1281,6 +1280,12 @@ public sealed class LocalTestArchiveQueryService
             {
                 clauses.Add("(s.id COLLATE NOCASE LIKE $like ESCAPE '\\' OR s.descrizione_breve COLLATE NOCASE LIKE $like ESCAPE '\\' OR s.descrizione COLLATE NOCASE LIKE $like ESCAPE '\\' OR s.assegnatario COLLATE NOCASE LIKE $like ESCAPE '\\' OR s.creato_da COLLATE NOCASE LIKE $like ESCAPE '\\' OR EXISTS (SELECT 1 FROM test_requirement rq WHERE rq.test_uid=s.uid AND rq.value COLLATE NOCASE LIKE $like ESCAPE '\\') OR EXISTS (SELECT 1 FROM test_functionality fn WHERE fn.test_uid=s.uid AND fn.value COLLATE NOCASE LIKE $like ESCAPE '\\'))");
                 parameters["like"] = "%" + EscapeLike(text) + "%";
+            }
+            // Un codice guasto trova anche i Test che lo hanno in un'operazione, non solo quelli che lo citano nel testo.
+            if (LocalTestSearchService.CodiceDtc(text) is { } guasto)
+            {
+                clauses[prima] = "(" + clauses[prima] + " OR s.uid IN (SELECT test_uid FROM test_dtc_operation WHERE instr(upper(guasto), upper($guasto)) > 0))";
+                parameters["guasto"] = guasto;
             }
         }
 
@@ -1310,7 +1315,7 @@ public sealed class LocalTestArchiveQueryService
         // Vedi lo stesso commento in LocalHomeDashboardQueryService.Open(): una connessione per chiamata su
         // un file da centinaia di MB altrimenti rilegge dal disco pagine già toccate poco prima nella stessa
         // apertura pagina. Sola lettura, nessuna implicazione sulla durabilità dei dati condivisi.
-        command.CommandText = $"PRAGMA busy_timeout={BusyTimeoutMs}; PRAGMA query_only=ON; PRAGMA cache_size=-131072; PRAGMA mmap_size=536870912;";
+        command.CommandText = $"PRAGMA busy_timeout={BusyTimeoutMs}; PRAGMA query_only=ON; PRAGMA cache_size=-32768; PRAGMA mmap_size=268435456;";
         command.ExecuteNonQuery();
         return connection;
     }
@@ -1415,7 +1420,7 @@ public sealed class LocalTestArchiveQuery
     /// <summary>Data a inclusiva (filtro Report): il giorno indicato è incluso per intero, vedi <see cref="DataAInclusiva"/>.</summary>
     public DateTime? CreatedAtOrBefore { get; init; }
     public IReadOnlyDictionary<string, IReadOnlyCollection<string>>? CustomFieldSelections { get; init; }
-    /// <summary>Semantica ordinale del fallback ReportFilter; gli altri consumer mantengono NOCASE.</summary>
+    /// <summary>Semantica del fallback ReportFilter: componente e veicolo senza distinzione di maiuscole, valore usato com'e' (nessun Trim).</summary>
     internal bool MatchStringsOrdinal { get; init; }
     public IReadOnlyCollection<string>? AllowedVehicles { get; init; }
     public IReadOnlyCollection<Guid>? ExcludedTemplateUids { get; init; }

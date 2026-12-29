@@ -68,6 +68,20 @@ internal static class LockGate
         finally { gate.Release(); }
     }
 
+    /// <summary>Attesa massima del rilascio che questo stesso processo sta gia' facendo: poco piu' di tutti i tentativi.</summary>
+    private static readonly TimeSpan _attesaRilascioProprio = TimeSpan.FromSeconds(4);
+
+    /// <summary>Se questo processo sta ancora rilasciando il lock di quel percorso (editor riaperto subito dopo Salva o Annulla), aspetta che
+    /// finisca: mentre si cancella, il file non e' leggibile e lo stato risulterebbe "non verificabile". Non decide nulla: chi chiama legge
+    /// comunque lo stato dopo, e uno stato sconosciuto resta non libero.</summary>
+    internal static async Task AttendiRilasciPropriAsync(string percorso)
+    {
+        var pieno = Path.GetFullPath(percorso);
+        var inCorso = _rilasciSessioneInCorso.Where(r => r.Key.Percorso.Equals(pieno, StringComparison.OrdinalIgnoreCase))
+            .Select(r => (Task)r.Value.Task).Where(t => !t.IsCompleted).ToArray();
+        if (inCorso.Length > 0) await Task.WhenAny(Task.WhenAll(inCorso), Task.Delay(_attesaRilascioProprio)).ConfigureAwait(false);
+    }
+
     /// <summary>
     /// Rilascio exact-session di proprietà del processo, non della view che lo avvia. Le chiamate simultanee
     /// per la stessa coppia path/session condividono un solo task; il gate del path resta detenuto per tutti i

@@ -49,7 +49,9 @@ public partial class TestCaseEditorViewModel
     {
         try
         {
+#pragma warning disable MVVMTK0034 // caricamento iniziale preferenza prima del binding attivo: evita notify/salvataggio ridondante
             mostraTuttiICampiRapido = string.Equals(ViewStateService.Leggi(_state, ChiavePreferenzaTuttiICampi), "1", StringComparison.Ordinal);
+#pragma warning restore MVVMTK0034
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
         {

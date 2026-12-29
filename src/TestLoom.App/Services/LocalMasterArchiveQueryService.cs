@@ -23,7 +23,7 @@ public sealed class LocalMasterArchiveQueryService
         {
             DataSource = databasePath,
             Mode = SqliteOpenMode.ReadOnly,
-            Cache = SqliteCacheMode.Shared,
+            Cache = SqliteCacheMode.Private,
             Pooling = true
         }.ToString();
     }
@@ -77,7 +77,7 @@ public sealed class LocalMasterArchiveQueryService
         // cache_size/mmap_size: una connessione per chiamata su un file condiviso da più tabelle non deve
         // ripartire ogni volta con la minuscola cache pagine di default (feedback utente 2026-09-17, volumi
         // 100k: stesso problema misurato e risolto in LocalHomeDashboardQueryService/LocalTestArchiveQueryService).
-        pragma.CommandText = $"PRAGMA query_only=ON; PRAGMA busy_timeout={BusyTimeoutMs}; PRAGMA cache_size=-131072; PRAGMA mmap_size=536870912;";
+        pragma.CommandText = $"PRAGMA query_only=ON; PRAGMA busy_timeout={BusyTimeoutMs}; PRAGMA cache_size=-32768; PRAGMA mmap_size=268435456;";
         pragma.ExecuteNonQuery();
         return connection;
     }

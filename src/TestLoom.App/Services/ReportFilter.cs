@@ -58,12 +58,16 @@ public class ReportFilter
     /// qui: la matrice lo applica per combinazione (Stato, Stato %) o per Test (Test %) e per tentativo (Tempo, base Tutte le esecuzioni).</summary>
     public bool CorrispondeMatrice(TestCase tc) => CorrispondeSenzaTempo(tc) && CorrispondeTempoTotale(tc);
 
+    public bool HaFiltriAttivi =>
+        Componente.Count > 0 || Veicoli.Count > 0 || TemplateUid.Count > 0 || DataDa.HasValue || DataA.HasValue ||
+        CampiCustom.Values.Any(v => v.Count > 0) || Operatore.Count > 0 || Strumento.Count > 0 || HaFiltroTempo;
+
     /// <summary>Criteri non TIME: componente, veicolo, tipo di Test, date, campi custom. L'indice li applica in SQL.</summary>
     public bool CorrispondeSenzaTempo(TestCase tc)
     {
         if (tc.Eliminato) return false;
-        if (Componente.Count > 0 && !tc.Componente.Any(Componente.Contains)) return false;
-        if (Veicoli.Count > 0 && !tc.VeicoliEffettivi.Any(Veicoli.Contains)) return false;
+        if (Componente.Count > 0 && !tc.Componente.Any(e => Componente.Contains(e, StringComparer.OrdinalIgnoreCase))) return false;
+        if (Veicoli.Count > 0 && !tc.VeicoliEffettivi.Any(v => Veicoli.Contains(v, StringComparer.OrdinalIgnoreCase))) return false;
         if (TemplateUid.Count > 0 && !TemplateUid.Contains(tc.TestTemplateUid)) return false;
         if (DataDa.HasValue && tc.DataCreazione < DataDa.Value) return false;
         if (DataA.HasValue && tc.DataCreazione >= DataAInclusiva.FineEsclusa(DataA.Value)) return false;

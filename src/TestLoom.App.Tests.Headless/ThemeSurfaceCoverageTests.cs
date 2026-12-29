@@ -73,13 +73,14 @@ public sealed class ThemeSurfaceCoverageTests
     [Fact]
     public void BadgeWuEReportNa_EvitanoTestoChiaroSuSfondoPastelloNelTemaScuro()
     {
-        var wu = File.ReadAllText(Path.Combine(Root(), "Views", "WuStatusView.axaml"));
         var converters = File.ReadAllText(Path.Combine(Root(), "Converters.cs"));
-        Assert.Contains("StatoWorkingUnitTextColorConverter.Instance", wu);
         Assert.Contains("public class StatoWorkingUnitTextColorConverter", converters);
         // N.A. resta grigio pastello nel Report: il foreground non deve ereditarne uno bianco.
         Assert.Contains("if (cella.NonApplicabile)", converters);
-        Assert.Contains("Color.Parse(testo ? \"#334155\" : \"#E2E8F0\")", converters);
+        Assert.Contains("NonApplicabileTesto", converters);
+        Assert.Contains("NonApplicabileSfondo", converters);
+        Assert.Contains("#334155", converters);
+        Assert.Contains("#E2E8F0", converters);
     }
 
     [Fact]

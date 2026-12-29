@@ -12,7 +12,7 @@
             <TextBlock x:Name="MessaggioText" TextWrapping="Wrap" FontSize="14" AutomationProperties.AutomationId="Confirm_Message_Text" />
         </ScrollViewer>
         <WrapPanel HorizontalAlignment="Right" ItemSpacing="10" LineSpacing="8">
-            <Button x:Name="NoButton" Classes="Secondary" Content="{Binding Source={x:Static services:LocalizationService.Instance}, Path=Lingua, Converter={x:Static services:TraduciConverter.Instance}, ConverterParameter=NoLabel}" AutomationProperties.AutomationId="Confirm_No_Button" />
+            <Button x:Name="NoButton" IsCancel="True" Classes="Secondary" Content="{Binding Source={x:Static services:LocalizationService.Instance}, Path=Lingua, Converter={x:Static services:TraduciConverter.Instance}, ConverterParameter=NoLabel}" AutomationProperties.AutomationId="Confirm_No_Button" />
             <Button x:Name="SiButton" Classes="Primary" Content="{Binding Source={x:Static services:LocalizationService.Instance}, Path=Lingua, Converter={x:Static services:TraduciConverter.Instance}, ConverterParameter=SiLabel}" AutomationProperties.AutomationId="Confirm_Yes_Button" />
         </WrapPanel>
     </StackPanel>

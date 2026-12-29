@@ -1,3 +1,4 @@
+using Avalonia;
 using System.Collections.Generic;
 using System.ComponentModel;
 using System.Globalization;
@@ -25,11 +26,13 @@ public partial class NonConformitaView
     private const double RapportoPredefinito = 0.45;
     private const double RapportoMinimo = 0.05;
     private const double RapportoMassimo = 0.95;
+    /// <summary>Quanto la maniglia puo' allungare la pagina rispetto alle due tabelle al minimo.</summary>
+    private const double AllungamentoMassimo = 1.5;
     private const double AltezzaAreaFiltriAperti = 700;
     /// <summary>Altezza minima di una riga CR, usata finche' la tabella non ne ha ancora realizzata una.</summary>
     private const double PassoCrPredefinito = 52;
-    private const double AltezzaMinimaAnomalieConCr = 112;
-    private const double AltezzaMinimaAnomalieViewportMinimo = 80;
+    /// <summary>Righe sempre visibili in ciascuna tabella con anomalie e CR aperte: sotto questo minimo scorre la pagina.</summary>
+    private const int RigheMinime = 5;
     private const double AltezzaMinimaTabellaAnomalie = 160;
     private NonConformitaViewModel? _vmRiepilogo;
     private bool _pannelloFiltriAperto = true;
@@ -40,8 +43,6 @@ public partial class NonConformitaView
     private bool _minimiAttivi;
     // I filtri NC possono comprimersi solo per il layout quando non entrano insieme a entrambe le tabelle.
     private bool _filtriRidottiAutomaticamentePerSpazio;
-    private bool _filtriCrRidottiAutomaticamentePerSpazio;
-    private bool _tabellaAnomalieCompattaAutomaticamente;
     private double _altezzaNecessariaPerFiltriAperti;
     // Quota delle anomalie nello spazio tra le due schede (0..1). Salvata per operatore, riapplicata come stelle a ogni aggiornamento.
     private double _rapportoAnomalie = RapportoPredefinito;
@@ -126,6 +127,21 @@ public partial class NonConformitaView
         _altezzaAnomalieInizio = AreaSchede.RowDefinitions[0].ActualHeight;
     }
 
+    /// <summary>Finestra bassa: le due tabelle sono gia' al minimo e la maniglia non avrebbe spazio da spostare. Trascinando in basso la
+    /// tabella delle anomalie cresce lo stesso e la pagina si allunga.</summary>
+    private void AllungaTrascinando(double spostamento)
+    {
+        var righe = AreaSchede.RowDefinitions;
+        var (anomalie, cr) = (righe[0].ActualHeight, righe[2].ActualHeight);
+        if (!_trascinamentoSchede || !_minimiAttivi || spostamento <= 0 || cr > righe[2].MinHeight + 0.5) return;
+        var nuova = Math.Min(anomalie + spostamento, AllungamentoMassimo * (righe[0].MinHeight + righe[2].MinHeight) - cr);
+        if (nuova <= anomalie) return;
+        righe[0].Height = new GridLength(nuova, GridUnitType.Star);
+        righe[2].Height = new GridLength(cr, GridUnitType.Star);
+        AreaSchede.MinHeight = nuova + SplitterSchede.Height + cr;
+        AdattaAltezzaPagina();
+    }
+
     private void ConcludiTrascinamentoSchede()
     {
         _trascinamentoSchede = false;
@@ -172,19 +188,16 @@ public partial class NonConformitaView
         // In Compatto la CR e i filtri avanzati non stanno insieme: con i filtri avanzati aperti la CR si mostra chiusa.
         var crAperta = !vm.MostraAnomalie || (_crEspansa && !(compatto && vm.FiltriEspansi));
         var entrambe = vm.MostraAnomalie && vm.MostraChangeRequest && crAperta;
-        if (!entrambe || AreaSchede.Bounds.Height >= _altezzaNecessariaPerFiltriAperti)
+        if (!entrambe || AltezzaDisponibile() >= _altezzaNecessariaPerFiltriAperti)
         {
             _filtriRidottiAutomaticamentePerSpazio = false;
-            _filtriCrRidottiAutomaticamentePerSpazio = false;
-            _tabellaAnomalieCompattaAutomaticamente = false;
             _altezzaNecessariaPerFiltriAperti = 0;
         }
         if (!entrambe) _anomalieRidotte = false;   // senza la CR aperta le anomalie tornano complete
         var ridotte = entrambe && _anomalieRidotte;
         // In Compatto o quando lo spazio verticale non basta, i filtri si comprimono senza cambiare la preferenza salvata.
-        var filtriAutoNascosti = _filtriRidottiAutomaticamentePerSpazio && AreaSchede.Bounds.Height < _altezzaNecessariaPerFiltriAperti;
+        var filtriAutoNascosti = _filtriRidottiAutomaticamentePerSpazio && AltezzaDisponibile() < _altezzaNecessariaPerFiltriAperti;
         ImpostaPannelloFiltri(_pannelloFiltriAperto && !(compatto && entrambe) && !filtriAutoNascosti);
-        FiltriCr.IsVisible = !_filtriCrRidottiAutomaticamentePerSpazio;
         ImpostaVisibilitaTabellaAnomalie(vm.MostraAnomalie && !ridotte);
 
         // Altezze. Con anomalie e CR aperte, la quota e' il rapporto (stelle) e la maniglia sta in mezzo; con le anomalie ridotte
@@ -198,6 +211,7 @@ public partial class NonConformitaView
                 : entrambe && !ridotte ? new GridLength(1 - _rapportoAnomalie, GridUnitType.Star) : new GridLength(1, GridUnitType.Star);
         }
         SplitterSchede.IsVisible = entrambe && !ridotte;
+        if (entrambe && !ridotte && !_minimiAttivi) _misureRighe = 40;
         _minimiAttivi = entrambe && !ridotte;
         if (_minimiAttivi) Dispatcher.UIThread.Post(AdattaMinimi, DispatcherPriority.Loaded);
         else
@@ -206,10 +220,11 @@ public partial class NonConformitaView
             righe[2].MinHeight = 0;
             AnomalieGrid.MinHeight = AltezzaMinimaTabellaAnomalie;
             ListaCr.MinHeight = PassoCrPredefinito;
+            AreaSchede.MinHeight = 0;
         }
 
         FrecciaCr.Text = crAperta ? "▾" : "▸";
-        FiltriCr.IsVisible = crAperta && !_filtriCrRidottiAutomaticamentePerSpazio;
+        FiltriCr.IsVisible = crAperta;
         ListaCr.IsVisible = PaginazioneCr.IsVisible = crAperta;
         VuotoCr.IsVisible = crAperta && vm.ChangeRequests.Count == 0;
         BottoneEspandiCr.IsVisible = entrambe;
@@ -237,66 +252,94 @@ public partial class NonConformitaView
         PaginazioneNc.IsVisible = mostra;
     }
 
-    /// <summary>Altezze minime con anomalie e CR aperte, misurate dopo il layout. Entrambe le tabelle restano usabili anche nel
-    /// viewport basso; la scheda CR conserva intestazione, filtri, paginazione e una riga. Il rapporto trascinato si applica sopra
-    /// questi minimi.</summary>
+    /// <summary>Altezza che l'area delle schede ha senza far scorrere la pagina.</summary>
+    private double AltezzaDisponibile()
+    {
+        var sopra = 0.0;
+        for (var i = 0; i < 3; i++) sopra += ContenutoPagina.RowDefinitions[i].ActualHeight;
+        return Bounds.Height - ContenutoPagina.Margin.Top - ContenutoPagina.Margin.Bottom - AreaSchede.Margin.Top - sopra;
+    }
+
+    /// <summary>La pagina e' alta quanto la vista; di piu' (e scorre) solo se l'area delle schede ha bisogno di spazio.</summary>
+    private void AdattaAltezzaPagina()
+    {
+        if (Bounds.Height <= 0) return;
+        var altezza = Bounds.Height - ContenutoPagina.Margin.Top - ContenutoPagina.Margin.Bottom + Math.Max(0, AreaSchede.MinHeight - AltezzaDisponibile());
+        if (altezza > 0 && !(Math.Abs(ContenutoPagina.Height - altezza) < 0.5)) ContenutoPagina.Height = altezza;
+    }
+
+    /// <summary>Una tabella visibile solo in parte non trattiene la rotella: prima la pagina la porta tutta in vista, poi scorrono le righe.</summary>
+    private void OnRotellaTabella(object? sender, Avalonia.Input.PointerWheelEventArgs e)
+    {
+        if (sender is not Control tabella || e.Delta.Y == 0 || e.KeyModifiers != Avalonia.Input.KeyModifiers.None
+            || tabella.TranslatePoint(default, PaginaScroll) is not { } inizio) return;
+        var mancante = e.Delta.Y < 0 ? inizio.Y + tabella.Bounds.Height - PaginaScroll.Viewport.Height : -inizio.Y;
+        if (mancante <= 1) return;
+        PaginaScroll.Offset = PaginaScroll.Offset.WithY(PaginaScroll.Offset.Y - Math.Sign(e.Delta.Y) * Math.Min(mancante, 50 * Math.Abs(e.Delta.Y)));
+        e.Handled = true;
+    }
+
+    /// <summary>Altezze minime con anomalie e CR aperte, misurate dopo il layout: ogni tabella mostra almeno cinque righe e, se non ci
+    /// stanno, scorre la pagina. Il rapporto trascinato si applica sopra questi minimi.</summary>
     private void AdattaMinimi()
     {
         if (!_minimiAttivi) return;
-        if ((_filtriRidottiAutomaticamentePerSpazio || _filtriCrRidottiAutomaticamentePerSpazio || _tabellaAnomalieCompattaAutomaticamente) &&
-            AreaSchede.Bounds.Height >= _altezzaNecessariaPerFiltriAperti)
+        if (_filtriRidottiAutomaticamentePerSpazio && AltezzaDisponibile() >= _altezzaNecessariaPerFiltriAperti)
         {
             _filtriRidottiAutomaticamentePerSpazio = false;
-            _filtriCrRidottiAutomaticamentePerSpazio = false;
-            _tabellaAnomalieCompattaAutomaticamente = false;
             _altezzaNecessariaPerFiltriAperti = 0;
             ImpostaPannelloFiltri(_pannelloFiltriAperto);
-            FiltriCr.IsVisible = true;
-            AnomalieGrid.MinHeight = AltezzaMinimaAnomalieConCr;
             Dispatcher.UIThread.Post(AdattaMinimi, DispatcherPriority.Loaded);
             return;
         }
-        var righe = AreaSchede.RowDefinitions;
-        // Con entrambe le tabelle aperte riserva spazio per almeno una riga NC e una riga CR. Il resto dello spazio
-        // rimane disponibile allo splitter: un minimo NC fisso di 160 px nascondeva la prima riga CR a 1366x800.
-        AnomalieGrid.MinHeight = _tabellaAnomalieCompattaAutomaticamente
-            ? AltezzaMinimaAnomalieViewportMinimo
-            : AltezzaMinimaAnomalieConCr;
-        var minimoAnomalie = MinimoAnomalie();
-        if (minimoAnomalie > 0 && Math.Abs(righe[0].MinHeight - minimoAnomalie) > 0.5) righe[0].MinHeight = minimoAnomalie;
-        var minimoCr = MinimoCr();
-        var altezzaNecessaria = minimoAnomalie + SplitterSchede.Bounds.Height + minimoCr;
-        var viewportBasso = AreaSchede.Bounds.Height < AltezzaAreaFiltriAperti;
-        var spazioInsufficiente = altezzaNecessaria > AreaSchede.Bounds.Height + 0.5;
-        if (spazioInsufficiente && (!_tabellaAnomalieCompattaAutomaticamente || FiltriCr.IsVisible || ScorrimentoFiltriNc.IsVisible))
+        if (ScorrimentoFiltriNc.IsVisible && AltezzaDisponibile() < AltezzaAreaFiltriAperti)
         {
-            // Alla dimensione minima di MainWindow non bastano il collasso dei soli filtri NC: compatta la griglia NC
-            // mantenendo intestazione e una riga, e nasconde temporaneamente i filtri CR. La preferenza dei filtri resta
-            // invariata e i controlli riappaiono quando la finestra supera la soglia misurata.
-            _tabellaAnomalieCompattaAutomaticamente = true;
-            _filtriCrRidottiAutomaticamentePerSpazio = FiltriCr.IsVisible;
-            FiltriCr.IsVisible = false;
-            AnomalieGrid.MinHeight = AltezzaMinimaAnomalieViewportMinimo;
-            if (ScorrimentoFiltriNc.IsVisible)
-            {
-                _filtriRidottiAutomaticamentePerSpazio = true;
-                ImpostaPannelloFiltri(false);
-            }
-            _altezzaNecessariaPerFiltriAperti = Math.Max(altezzaNecessaria, AltezzaAreaFiltriAperti);
-            Dispatcher.UIThread.Post(AdattaMinimi, DispatcherPriority.Loaded);
-            return;
-        }
-        if (ScorrimentoFiltriNc.IsVisible && (spazioInsufficiente || viewportBasso))
-        {
-            // I filtri restano nella preferenza dell'operatore, ma un viewport basso li comprime per lasciare spazio a entrambe
-            // le tabelle. Si riaprono automaticamente quando torna disponibile l'altezza misurata qui.
+            // I filtri restano nella preferenza dell'operatore, ma in una finestra bassa si comprimono per lasciare spazio a entrambe
+            // le tabelle. Si riaprono da soli quando torna disponibile l'altezza.
             _filtriRidottiAutomaticamentePerSpazio = true;
-            _altezzaNecessariaPerFiltriAperti = Math.Max(altezzaNecessaria, AltezzaAreaFiltriAperti);
+            _altezzaNecessariaPerFiltriAperti = AltezzaAreaFiltriAperti;
             ImpostaPannelloFiltri(false);
             Dispatcher.UIThread.Post(AdattaMinimi, DispatcherPriority.Loaded);
             return;
         }
-        if (minimoCr > 0 && Math.Abs(righe[2].MinHeight - minimoCr) > 0.5) righe[2].MinHeight = minimoCr;
+        AnomalieGrid.MinHeight = AltezzaRigheMinime(AnomalieGrid, 33);
+        ListaCr.MinHeight = AltezzaRigheMinime(ListaCr, 33);
+        var minimoAnomalie = MinimoAnomalie();
+        var minimoCr = MinimoCr();
+        if (!(minimoAnomalie > 0 && minimoCr > 0)) return;   // ancora senza layout, lo ripete il prossimo aggiornamento
+        var righe = AreaSchede.RowDefinitions;
+        if (Math.Abs(righe[0].MinHeight - minimoAnomalie) > 0.5) righe[0].MinHeight = minimoAnomalie;
+        if (Math.Abs(righe[2].MinHeight - minimoCr) > 0.5) righe[2].MinHeight = minimoCr;
+        if (_trascinamentoSchede) return;   // mentre si trascina l'altezza la decide la maniglia
+        // Il rapporto scelto con la maniglia vale anche quando la pagina scorre: l'area cresce quanto serve per rispettarlo.
+        var schede = Math.Abs(_rapportoAnomalie - RapportoPredefinito) < 0.0005 ? minimoAnomalie + minimoCr
+            : Math.Min(AllungamentoMassimo * (minimoAnomalie + minimoCr),
+                Math.Max(minimoAnomalie + minimoCr, Math.Max(minimoAnomalie / _rapportoAnomalie, minimoCr / (1 - _rapportoAnomalie))));
+        var area = schede + SplitterSchede.Height;
+        if (Math.Abs(AreaSchede.MinHeight - area) > 0.5) AreaSchede.MinHeight = area;
+        AdattaAltezzaPagina();
+    }
+
+    private int _misureRighe;
+
+    /// <summary>Appena aperte le due tabelle le righe non hanno ancora l'altezza definitiva: si rimisurano per i primi aggiornamenti
+    /// soltanto, cosi' scorrere fino a righe piu' alte non sposta la pagina.</summary>
+    private void RimisuraRighe()
+    {
+        if (!_minimiAttivi || _misureRighe <= 0) return;
+        _misureRighe--;
+        if (Math.Abs(AltezzaRigheMinime(AnomalieGrid, 33) - AnomalieGrid.MinHeight) > 0.5 || Math.Abs(AltezzaRigheMinime(ListaCr, 33) - ListaCr.MinHeight) > 0.5)
+            Dispatcher.UIThread.Post(AdattaMinimi, DispatcherPriority.Loaded);
+    }
+
+    /// <summary>Intestazione, cinque righe (con l'altezza vera delle righe realizzate) e la barra orizzontale.</summary>
+    private static double AltezzaRigheMinime(DataGrid tabella, double altezzaRiga)
+    {
+        var intestazione = tabella.GetVisualDescendants().OfType<DataGridColumnHeader>().Select(i => i.Bounds.Height).FirstOrDefault(h => h > 0);
+        // La mediana delle righe visibili, piu' il poco in cui la piu' alta la supera: una riga con molte linee non gonfia il minimo.
+        var altezze = tabella.GetVisualDescendants().OfType<DataGridRow>().Where(r => r.IsVisible && r.Bounds.Height > 0).Select(r => r.Bounds.Height).Order().ToList();
+        var riga = altezze.Count > 0 ? altezze[altezze.Count / 2] : altezzaRiga;
+        return (intestazione > 0 ? intestazione : 34) + RigheMinime * riga + (altezze.Count > 0 ? Math.Min(altezze[^1] - riga, 16) : 0) + 24;
     }
 
     /// <summary>Fuori dalla tabella anomalie piu' la tabella al suo minimo. Si sommano le righe della griglia, non le misure della
@@ -311,24 +354,14 @@ public partial class NonConformitaView
         return misurate > 0 ? fuori + misurate + AnomalieGrid.MinHeight : 0;   // 0: ancora senza layout, lo ripete il prossimo SizeChanged
     }
 
-    /// <summary>Intestazione, filtri, paginazione e una riga CR. Le righe successive usano lo spazio disponibile senza
-    /// diventare un vincolo che impedisce di ridimensionare le schede.</summary>
+    /// <summary>Intestazione, filtri, paginazione e tabella CR al suo minimo.</summary>
     private double MinimoCr()
     {
         if (CardChangeRequest.Child is not Grid interna) return 0;
-        var indiceLista = Grid.GetRow(ListaCr);
-        var fuori = CardChangeRequest.Padding.Top + CardChangeRequest.Padding.Bottom + CardChangeRequest.BorderThickness.Top + CardChangeRequest.BorderThickness.Bottom;
-        var fissa = fuori + SommaRighe(interna, indiceLista);
-        if (!(fissa > fuori)) return 0;   // ancora senza layout
-        var altezzaIntestazione = ListaCr.GetVisualDescendants().OfType<DataGridColumnHeader>()
-            .Select(i => i.Bounds.Height).FirstOrDefault(h => h > 0);
-        if (altezzaIntestazione <= 0) altezzaIntestazione = 34;
-        // Usa l'altezza della riga realizzata, quando disponibile, per evitare di assegnare alla lista un viewport in cui la
-        // prima azione resta tagliata. Due pixel di margine coprono il bordo inferiore del DataGrid senza limitare lo splitter.
-        var altezzaRiga = ListaCr.GetVisualDescendants().OfType<DataGridRow>()
-            .Select(r => r.Bounds.Height).Where(h => h > 0).DefaultIfEmpty(PassoCrPredefinito).Max();
-        ListaCr.MinHeight = altezzaIntestazione + Math.Max(PassoCrPredefinito, altezzaRiga) + 2;
-        return fissa + ListaCr.MinHeight;
+        var fuori = CardChangeRequest.Padding.Top + CardChangeRequest.Padding.Bottom + CardChangeRequest.BorderThickness.Top + CardChangeRequest.BorderThickness.Bottom
+                    + ListaCr.Margin.Top + ListaCr.Margin.Bottom;
+        var misurate = SommaRighe(interna, Grid.GetRow(ListaCr));
+        return misurate > 0 ? fuori + misurate + ListaCr.MinHeight : 0;
     }
 
     private static double SommaRighe(Grid griglia, int escludi)

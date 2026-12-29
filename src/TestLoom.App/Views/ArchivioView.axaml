@@ -10,7 +10,7 @@
         <Grid Grid.Row="0" ColumnDefinitions="*,Auto">
             <StackPanel Grid.Column="0">
                 <TextBlock Text="{Binding Source={x:Static services:LocalizationService.Instance}, Path=Lingua, Converter={x:Static services:TraduciConverter.Instance}, ConverterParameter=CestinoTitolo}" Classes="PageTitle" AutomationProperties.AutomationId="Archivio_Title_Text" />
-                <TextBlock Text="{Binding Source={x:Static services:LocalizationService.Instance}, Path=Lingua, Converter={x:Static services:TraduciConverter.Instance}, ConverterParameter=CestinoSottotitolo}" Classes="Muted FullTextTip" />
+                <TextBlock Text="{Binding Source={x:Static services:LocalizationService.Instance}, Path=Lingua, Converter={x:Static services:TraduciConverter.Instance}, ConverterParameter=CestinoSottotitolo}" Classes="Muted" TextWrapping="Wrap" Margin="0,0,12,0" />
             </StackPanel>
             <Button Grid.Column="1" Content="{Binding Source={x:Static services:LocalizationService.Instance}, Path=Lingua, Converter={x:Static services:TraduciConverter.Instance}, ConverterParameter=SvuotaArchivioBtn}" Classes="Secondary"
                     Command="{Binding SvuotaArchivioCommand}" IsVisible="{Binding MostraSvuota}" VerticalAlignment="Top" AutomationProperties.AutomationId="Archivio_Svuota_Button" />
@@ -40,11 +40,11 @@
         <DataGrid x:Name="Archivio_Grid" services:TableLayoutPreferences.TableId="archive" CanUserResizeColumns="True" Grid.Row="2" MinHeight="{DynamicResource AltezzaMinimaTabella}" Margin="0,12,0,0" ItemsSource="{Binding Voci}" IsReadOnly="True"
                   AutoGenerateColumns="False" GridLinesVisibility="Horizontal" HeadersVisibility="Column">
             <DataGrid.Columns>
-                <DataGridTextColumn Header="{Binding Source={x:Static services:LocalizationService.Instance}, Path=Lingua, Converter={x:Static services:TraduciConverter.Instance}, ConverterParameter=ColTipoEntita}" Binding="{Binding TipoEntita}" Width="140" />
-                <DataGridTextColumn Header="{Binding Source={x:Static services:LocalizationService.Instance}, Path=Lingua, Converter={x:Static services:TraduciConverter.Instance}, ConverterParameter=ColId}" Binding="{Binding Etichetta}" Width="200" MinWidth="200" />
-                <DataGridTextColumn Header="{Binding Source={x:Static services:LocalizationService.Instance}, Path=Lingua, Converter={x:Static services:TraduciConverter.Instance}, ConverterParameter=ColArchiviatoIl}" Binding="{Binding UltimaModifica, Mode=OneWay, StringFormat={}{0:dd/MM/yy HH:mm}}" Width="205" MinWidth="200" />
-                <DataGridTextColumn Header="{Binding Source={x:Static services:LocalizationService.Instance}, Path=Lingua, Converter={x:Static services:TraduciConverter.Instance}, ConverterParameter=ColArchiviatoDa}" Binding="{Binding ModificatoDa}" Width="205" MinWidth="200" />
-                <DataGridTemplateColumn Header="" Width="100" MinWidth="95">
+                <DataGridTextColumn Header="{Binding Source={x:Static services:LocalizationService.Instance}, Path=Lingua, Converter={x:Static services:TraduciConverter.Instance}, ConverterParameter=ColTipoEntita}" Binding="{Binding TipoEntita}" Width="120" />
+                <DataGridTextColumn Header="{Binding Source={x:Static services:LocalizationService.Instance}, Path=Lingua, Converter={x:Static services:TraduciConverter.Instance}, ConverterParameter=ColId}" Binding="{Binding Etichetta}" Width="180" MinWidth="160" />
+                <DataGridTextColumn Header="{Binding Source={x:Static services:LocalizationService.Instance}, Path=Lingua, Converter={x:Static services:TraduciConverter.Instance}, ConverterParameter=ColArchiviatoIl}" Binding="{Binding UltimaModifica, Mode=OneWay, StringFormat={}{0:dd/MM/yy HH:mm}}" Width="150" MinWidth="130" />
+                <DataGridTextColumn Header="{Binding Source={x:Static services:LocalizationService.Instance}, Path=Lingua, Converter={x:Static services:TraduciConverter.Instance}, ConverterParameter=ColArchiviatoDa}" Binding="{Binding ModificatoDa}" Width="150" MinWidth="130" />
+                <DataGridTemplateColumn Header="" Width="130" MinWidth="125">
                     <DataGridTemplateColumn.CellTemplate>
                         <DataTemplate x:DataType="vm:VoceArchivio">
                             <Button Content="{Binding Source={x:Static services:LocalizationService.Instance}, Path=Lingua, Converter={x:Static services:TraduciConverter.Instance}, ConverterParameter=RipristinaBtn}" Classes="Link"
@@ -59,7 +59,7 @@
                         </DataTemplate>
                     </DataGridTemplateColumn.CellTemplate>
                 </DataGridTemplateColumn>
-                <DataGridTemplateColumn Header="" Width="175" MinWidth="165">
+                <DataGridTemplateColumn Header="" Width="200" MinWidth="190">
                     <DataGridTemplateColumn.CellTemplate>
                         <DataTemplate x:DataType="vm:VoceArchivio">
                             <Button Content="{Binding Source={x:Static services:LocalizationService.Instance}, Path=Lingua, Converter={x:Static services:TraduciConverter.Instance}, ConverterParameter=EliminaDefinitivamenteBtn}" Classes="Link"

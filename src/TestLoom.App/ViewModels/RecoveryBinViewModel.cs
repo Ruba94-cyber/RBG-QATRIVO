@@ -6,8 +6,8 @@ using TestLoom.App.Services;
 namespace TestLoom.App.ViewModels;
 
 /// <summary>
-/// Vista amministrativa del recovery-bin condiviso. Non espone mai PayloadBase64: la UI lavora soltanto con
-/// RecoveryId e metadati, mentre DomainRecoveryService rilegge/verifica l'envelope dal disco al momento del
+/// Vista amministrativa (solo Master) del recovery-bin condiviso. Non espone mai PayloadBase64: la UI lavora con
+/// RecoveryId e metadati e, a richiesta, con il contenuto in forma leggibile (mai JSON), mentre DomainRecoveryService rilegge/verifica l'envelope dal disco al momento del
 /// ripristino. Nessuna funzione di purge è intenzionalmente esposta.
 /// </summary>
 public partial class RecoveryBinViewModel : ViewModelBase, IDisposable
@@ -58,23 +58,23 @@ public partial class RecoveryBinViewModel : ViewModelBase, IDisposable
     public int Disponibili => Elementi.Count(x => !x.Ripristinato);
     public int Ripristinati => Elementi.Count(x => x.Ripristinato);
 
-    public string Titolo => T("Recovery cancellazioni", "Deletion recovery", "Récupération des suppressions");
+    public string Titolo => T("Cestino di recupero", "Recovery bin", "Corbeille de récupération");
     public string Sottotitolo => T(
-        "Ogni cancellazione distruttiva di TestLoom conserva una copia condivisa verificata. Un ripristino non sovrascrive mai un record diverso già presente.",
-        "Every destructive TestLoom deletion keeps a verified shared recovery copy. A restore never overwrites a different record already present.",
-        "Chaque suppression destructive de TestLoom conserve une copie de récupération partagée et vérifiée. Une restauration n'écrase jamais un enregistrement différent déjà présent.");
+        "Qui restano le copie di Test, non conformità e Change Request eliminati e delle versioni scartate nei conflitti. «Ripristina» rimette al suo posto un record eliminato e non sovrascrive mai un record esistente. Per una versione scartata usa «Vedi contenuto» e riscrivi a mano ciò che ti serve.",
+        "Copies of deleted Tests, non-conformities and Change Requests, and of versions discarded in conflicts, stay here. \"Restore\" puts a deleted record back in place and never overwrites an existing record. For a discarded version use \"View content\" and retype what you need.",
+        "Ici restent les copies des Tests, non-conformités et Change Requests supprimés et des versions écartées dans les conflits. « Restaurer » remet en place un enregistrement supprimé et n'écrase jamais un enregistrement existant. Pour une version écartée, utilisez « Voir le contenu » et ressaisissez ce qui est utile.");
     public string NotaRetention => T(
-        "I recovery non vengono mai eliminati automaticamente e sono inclusi anche nei backup JSON di TestLoom. Usa \"Elimina definitivamente\" su una riga per togliere per sempre quella copia — non è reversibile.",
-        "Recovery records are never purged automatically, and are also included in TestLoom JSON backups. Use \"Delete permanently\" on a row to remove that one copy for good — it cannot be undone.",
-        "Les copies de récupération ne sont jamais purgées automatiquement et sont aussi incluses dans les sauvegardes JSON de TestLoom. Utilisez « Supprimer définitivement » sur une ligne pour supprimer cette seule copie : l'action est irréversible.");
+        "Le copie non vengono mai eliminate automaticamente e sono incluse anche nei backup di TestLoom. Usa \"Elimina definitivamente\" su una riga per togliere per sempre quella copia — non è reversibile.",
+        "Copies are never deleted automatically and are also included in TestLoom backups. Use \"Delete permanently\" on a row to remove that one copy for good — it cannot be undone.",
+        "Les copies de récupération ne sont jamais purgées automatiquement et sont aussi incluses dans les sauvegardes de TestLoom. Utilisez « Supprimer définitivement » sur une ligne pour supprimer cette seule copie : l'action est irréversible.");
     public string AggiornaTesto => T("Aggiorna", "Refresh", "Actualiser");
     public string MostraRipristinatiTesto => T("Mostra anche gli elementi già ripristinati", "Show already restored entries", "Afficher aussi les éléments déjà restaurés");
-    public string NessunElementoTesto => T("Non sono presenti elementi nel recovery-bin.", "No recovery entries are present.", "Aucun élément de récupération n'est présent.");
+    public string NessunElementoTesto => T("Il cestino di recupero è vuoto.", "The recovery bin is empty.", "La corbeille de récupération est vide.");
     public string SoloMasterTesto => T("Questa sezione è disponibile solo agli utenti Master.", "This section is available to Master users only.", "Cette section est réservée aux utilisateurs Master.");
     public string SolaLetturaTesto => T(
-        "Il workspace è attualmente in sola lettura: i recovery sono consultabili ma non ripristinabili.",
-        "The workspace is currently read-only: recovery entries can be inspected but not restored.",
-        "L'espace de travail est actuellement en lecture seule : les éléments de récupération peuvent être consultés mais pas restaurés.");
+        "La cartella dati è in sola lettura: puoi guardare le copie ma non ripristinarle.",
+        "The data folder is read-only: you can view the copies but not restore them.",
+        "Le dossier de données est en lecture seule : vous pouvez consulter les copies mais pas les restaurer.");
     public string RiepilogoTesto => T(
         $"{Disponibili} disponibili · {Ripristinati} già ripristinati",
         $"{Disponibili} available · {Ripristinati} already restored",
@@ -143,7 +143,7 @@ public partial class RecoveryBinViewModel : ViewModelBase, IDisposable
                 if (errore != null)
                 {
                     CrashLogService.Registra("Recovery-bin: lettura", errore);
-                    MessaggioErrore = T($"Elenco recovery non caricato: {errore.Message}", $"Recovery list not loaded: {errore.Message}", $"Liste de récupération non chargée : {errore.Message}");
+                    MessaggioErrore = T($"Elenco del cestino di recupero non caricato: {errore.Message}", $"Recovery list not loaded: {errore.Message}", $"Liste de récupération non chargée : {errore.Message}");
                 }
                 else ApplicaElementi(records!);
                 CaricamentoInCorso = false;
@@ -182,9 +182,13 @@ public partial class RecoveryBinViewModel : ViewModelBase, IDisposable
 
         var confermato = await ConfirmService.Chiedi(
             T("Ripristina elemento cancellato", "Restore deleted item", "Restaurer l'élément supprimé"),
-            T($"Ripristinare {row.Categoria} nel percorso '{row.PercorsoOriginale}'?\n\nTestLoom non sovrascriverà mai un record diverso già presente. Se viene rilevata una collisione, questa copia di recovery resterà intatta.",
-              $"Restore {row.Categoria} to '{row.PercorsoOriginale}'?\n\nTestLoom will never overwrite a different record already present. If a collision is found, this recovery copy will remain untouched.",
-              $"Restaurer {row.Categoria} vers '{row.PercorsoOriginale}' ?\n\nTestLoom n'écrasera jamais un enregistrement différent déjà présent. En cas de collision, cette copie de récupération restera intacte."),
+            GuidaDecisioni.Componi(
+                string.Format(row.VersioneScartata
+                    ? T("Questa versione di {0} torna in uso, ma solo se il record non esiste più: {1}", "This version of {0} is used again, but only if the record no longer exists: {1}", "Cette version de {0} est réutilisée, mais seulement si l'enregistrement n'existe plus : {1}")
+                    : T("{0} torna al suo posto, com'era quando è stato eliminato: {1}", "{0} goes back in place, as it was when deleted: {1}", "{0} est remis en place, tel qu'au moment de la suppression : {1}"), row.Categoria, row.PercorsoOriginale),
+                T("Nulla. Se al suo posto esiste già un record diverso, TestLoom si ferma e non cambia niente.", "Nothing. If a different record already exists in its place, TestLoom stops and changes nothing.", "Rien. Si un enregistrement différent existe déjà à sa place, TestLoom s'arrête et ne modifie rien."),
+                T("Sì: il record ripristinato si può eliminare di nuovo.", "Yes: the restored record can be deleted again.", "Oui : l'enregistrement restauré peut être supprimé à nouveau."),
+                row.VersioneScartata ? row.Spiegazione : null),
             T("Ripristina", "Restore", "Restaurer"),
             T("Annulla", "Cancel", "Annuler"));
         if (!confermato) return;
@@ -224,7 +228,7 @@ public partial class RecoveryBinViewModel : ViewModelBase, IDisposable
                 $"recovery={restored.Record.RecoveryId:N}; category={restored.Record.Category}; path={restored.Record.OriginalRelativePath}; alreadyPresent={restored.AlreadyPresent}");
             _state.NotificaDatiRicaricati();
             Messaggio = restored.AlreadyPresent
-                ? T("Lo stesso record era già presente: recovery verificato senza riscriverlo.", "The exact same record was already present. Recovery was verified without rewriting it.", "Le même enregistrement était déjà présent : la récupération a été vérifiée sans le réécrire.")
+                ? T("Lo stesso record era già presente: non serviva ripristinarlo.", "The exact same record was already present. There was no need to restore it.", "Le même enregistrement était déjà présent : il n'était pas nécessaire de le restaurer.")
                 : T("Elemento ripristinato e verificato correttamente.", "Item restored and verified successfully.", "Élément restauré et vérifié avec succès.");
         }
         catch (Exception ex)
@@ -253,10 +257,10 @@ public partial class RecoveryBinViewModel : ViewModelBase, IDisposable
         if (row == null || !_state.EMaster || !_state.PuoScrivere || RipristinoInCorso) return;
 
         var confermato = await ConfirmService.Chiedi(
-            T("Elimina definitivamente la copia di recovery", "Permanently delete recovery copy", "Supprimer définitivement la copie de récupération"),
-            T($"Eliminare per sempre la copia di recovery di {row.Categoria} ('{row.PercorsoOriginale}')?\n\nL'operazione NON è reversibile: dopo, l'elemento cancellato non potrà più essere ripristinato da qui.",
-              $"Permanently delete the recovery copy of {row.Categoria} ('{row.PercorsoOriginale}')?\n\nThis CANNOT be undone: after this, the deleted item can no longer be restored from here.",
-              $"Supprimer définitivement la copie de récupération de {row.Categoria} ('{row.PercorsoOriginale}') ?\n\nCette opération est IRRÉVERSIBLE : ensuite, l'élément supprimé ne pourra plus être restauré depuis cet écran."),
+            T("Eliminare per sempre questa copia?", "Permanently delete this copy?", "Supprimer définitivement la copie de récupération"),
+            T($"Eliminare per sempre la copia di {row.Categoria} ('{row.PercorsoOriginale}')?\n\nL'operazione NON è reversibile: se il record è stato eliminato, questa è la copia da cui si potrebbe ripristinarlo. Il record ancora in uso, se esiste, non viene toccato.\n\nNon serve fare spazio: se hai dubbi premi Annulla.",
+              $"Permanently delete the recovery copy of {row.Categoria} ('{row.PercorsoOriginale}')?\n\nThis CANNOT be undone: if the record was deleted, this is the copy it could be restored from. The record still in use, if any, is not touched.\n\nThere is no need to free space: if in doubt press Cancel.",
+              $"Supprimer définitivement la copie de récupération de {row.Categoria} ('{row.PercorsoOriginale}') ?\n\nCette opération est IRRÉVERSIBLE : si l'enregistrement a été supprimé, c'est la copie qui permettrait de le restaurer. L'enregistrement encore utilisé, s'il existe, n'est pas touché.\n\nInutile de libérer de l'espace : en cas de doute, cliquez sur Annuler."),
             T("Elimina definitivamente", "Delete permanently", "Supprimer définitivement"),
             T("Annulla", "Cancel", "Annuler"));
         if (!confermato) return;
@@ -270,7 +274,7 @@ public partial class RecoveryBinViewModel : ViewModelBase, IDisposable
                 "PurgeDomainRecovery",
                 row.PercorsoOriginale,
                 $"recovery={row.RecoveryId:N}; category={row.Categoria}");
-            Messaggio = T("Copia di recovery eliminata definitivamente.", "Recovery copy permanently deleted.", "Copie de récupération supprimée définitivement.");
+            Messaggio = T("Copia eliminata per sempre.", "Copy permanently deleted.", "Copie supprimée définitivement.");
         }
         catch (Exception ex)
         {
@@ -341,6 +345,33 @@ public partial class RecoveryBinEntryViewModel : ViewModelBase
             $"Restored {Record.RestoredUtc!.Value.ToLocalTime():dd/MM/yyyy HH:mm} by {(string.IsNullOrWhiteSpace(Record.RestoredBy) ? "—" : Record.RestoredBy)}",
             $"Restauré le {Record.RestoredUtc!.Value.ToLocalTime():dd/MM/yyyy HH:mm} par {(string.IsNullOrWhiteSpace(Record.RestoredBy) ? "—" : Record.RestoredBy)}")
         : LocalizationService.Instance.Scegli("Disponibile", "Available", "Disponible");
+    public bool VersioneScartata => Record.VersioneScartata;
+    /// <summary>Cosa si puo' fare con questa copia: una versione scartata non si rimette al suo posto finche' il record esiste.</summary>
+    public string Spiegazione => Record.Category == DomainRecoveryCategory.CatalogoMaster
+        ? LocalizationService.Instance.Scegli("Voce di catalogo: puoi rileggerla e correggere a mano il catalogo; non si ripristina da qui.",
+            "Catalog entry: you can read it and correct the catalog by hand; it cannot be restored from here.",
+            "Entrée de catalogue : vous pouvez la relire et corriger le catalogue à la main ; elle ne se restaure pas d'ici.")
+        : VersioneScartata
+            ? LocalizationService.Instance.Scegli("Versione scartata: serve per rileggere i dati. «Ripristina» funziona solo se il record non esiste più.",
+                "Discarded version: use it to read the data. \"Restore\" works only if the record no longer exists.",
+                "Version écartée : elle sert à relire les données. « Restaurer » ne fonctionne que si l'enregistrement n'existe plus.")
+            : LocalizationService.Instance.Scegli("Record eliminato: «Ripristina» lo rimette al suo posto.",
+                "Deleted record: \"Restore\" puts it back in place.",
+                "Enregistrement supprimé : « Restaurer » le remet en place.");
+
+    [ObservableProperty] private bool contenutoVisibile;
+    partial void OnContenutoVisibileChanged(bool value)
+    {
+        OnPropertyChanged(nameof(Contenuto));
+        OnPropertyChanged(nameof(ContenutoTesto));
+    }
+    public string ContenutoTesto => ContenutoVisibile
+        ? LocalizationService.Instance.Scegli("Nascondi contenuto", "Hide content", "Masquer le contenu")
+        : LocalizationService.Instance.Scegli("Vedi contenuto", "View content", "Voir le contenu");
+    /// <summary>Contenuto in forma leggibile, composto solo quando viene richiesto.</summary>
+    public string? Contenuto => ContenutoVisibile ? DomainRecoveryService.AnteprimaContenuto(Record) : null;
+    [RelayCommand] private void MostraContenuto() => ContenutoVisibile = !ContenutoVisibile;
+
     public string RipristinaTesto => LocalizationService.Instance.Scegli("Ripristina", "Restore", "Restaurer");
     public bool PuoRipristinare => !Ripristinato && _workspaceWritable && Record.Category != DomainRecoveryCategory.CatalogoMaster;
 

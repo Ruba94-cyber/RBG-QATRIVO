@@ -12,6 +12,8 @@ namespace TestLoom.App.Views;
 public partial class AnomaliaDettaglioWindow : Window
 {
     private readonly TaskCompletionSource<bool> _tcs = new();
+    private bool _chiusuraAutorizzata;
+    private bool _confermaInCorso;
 
     public AnomaliaDettaglioWindow()
     {
@@ -22,6 +24,9 @@ public partial class AnomaliaDettaglioWindow : Window
         // passata di dispatcher, cosi il valore e gia nel modello quando il ViewModel lo legge.
         AddHandler(TextBox.TextChangedEvent, OnCampoModificato, Avalonia.Interactivity.RoutingStrategies.Bubble);
         AddHandler(Avalonia.Controls.Primitives.SelectingItemsControl.SelectionChangedEvent, OnCampoModificato, Avalonia.Interactivity.RoutingStrategies.Bubble);
+        AddHandler(KeyDownEvent, OnTastieraTunnel, Avalonia.Interactivity.RoutingStrategies.Tunnel);
+        AddHandler(KeyDownEvent, OnTastieraBubble, Avalonia.Interactivity.RoutingStrategies.Bubble);
+        Closing += OnChiusura;
         Closed += (_, _) =>
         {
             if (DataContext is AnomaliaDettaglioViewModel vm) vm.ChiusuraRichiesta -= Chiudi;
@@ -29,7 +34,61 @@ public partial class AnomaliaDettaglioWindow : Window
         };
     }
 
-    private void Chiudi() => Close();
+    private void OnTastieraTunnel(object? sender, Avalonia.Input.KeyEventArgs e)
+    {
+        if (e.Key != Avalonia.Input.Key.S) return;
+        var mod = e.KeyModifiers;
+        var salvaMod = mod.HasFlag(Avalonia.Input.KeyModifiers.Control) || mod.HasFlag(Avalonia.Input.KeyModifiers.Meta);
+        if (!salvaMod || mod.HasFlag(Avalonia.Input.KeyModifiers.Shift) || mod.HasFlag(Avalonia.Input.KeyModifiers.Alt)) return;
+        if (DataContext is AnomaliaDettaglioViewModel vm && vm.PuoModificare)
+        {
+            vm.SalvaCommand.Execute(null);
+            e.Handled = true;
+        }
+    }
+
+    private void OnTastieraBubble(object? sender, Avalonia.Input.KeyEventArgs e)
+    {
+        if (e.Handled || e.Key != Avalonia.Input.Key.Escape) return;
+        if (e.Source is Avalonia.Visual v)
+        {
+            var combo = Avalonia.VisualTree.VisualExtensions.FindAncestorOfType<ComboBox>(v, includeSelf: true);
+            var auto = Avalonia.VisualTree.VisualExtensions.FindAncestorOfType<AutoCompleteBox>(v, includeSelf: true);
+            if (combo is { IsDropDownOpen: true } || auto is { IsDropDownOpen: true })
+                return;
+        }
+        if (DataContext is not AnomaliaDettaglioViewModel vm) return;
+        e.Handled = true;
+        if (vm.HaModificheNonSalvate) Close(); // chiede conferma in OnChiusura
+        else vm.AnnullaCommand.Execute(null);
+    }
+
+    /// <summary>Chiusura chiesta dal ViewModel (Salva, Chiudi, Riapri, Elimina, Annulla): nessuna domanda.</summary>
+    private void Chiudi()
+    {
+        _chiusuraAutorizzata = true;
+        Close();
+    }
+
+    /// <summary>Chiusura dalla X o con Esc: stessa conferma della finestra di modifica rapida (NonConformitaView).</summary>
+    private async void OnChiusura(object? sender, WindowClosingEventArgs e)
+    {
+        if (_chiusuraAutorizzata || DataContext is not AnomaliaDettaglioViewModel { HaModificheNonSalvate: true }) return;
+        e.Cancel = true;
+        if (_confermaInCorso) return;
+        _confermaInCorso = true;
+        try
+        {
+            var loc = LocalizationService.Instance;
+            if (await ConfirmService.Chiedi(
+                    loc.Scegli("Annulla modifiche", "Discard changes", "Annuler les modifications"),
+                    loc.Scegli("Scartare le modifiche non salvate?", "Discard unsaved changes?", "Abandonner les modifications non enregistrées ?"),
+                    loc.Scegli("Scarta", "Discard", "Abandonner"),
+                    loc.Traduci("Annulla")))
+                Chiudi();
+        }
+        finally { _confermaInCorso = false; }
+    }
 
     private void OnEntraInModifica(object? sender, RoutedEventArgs e)
     {

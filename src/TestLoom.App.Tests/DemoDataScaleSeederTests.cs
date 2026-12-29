@@ -20,7 +20,7 @@ namespace TestLoom.App.Tests;
 /// ("-Scale-").
 ///
 /// Comando per rigenerare il banco:
-///   $env:TestLoom_SEED_SCALE_DATASET = "C:\Users\tester\Desktop\DemoData"
+///   $env:TestLoom_SEED_SCALE_DATASET = "C:\DemoData"
 ///   dotnet test src/TestLoom.App.Tests --filter FullyQualifiedName~DemoDataScaleSeederTests
 ///
 /// Controllo spazio disco (richiesta utente): si ferma con Assert.Fail se lo spazio libero sul drive della

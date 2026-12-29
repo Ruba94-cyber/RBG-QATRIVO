@@ -60,6 +60,7 @@ public sealed class CampoSistemaDefinizioneViewModelTests : IDisposable
         pianificazione.NuovoCommand.Execute(null);
         pianificazione.Items.Last().Etichetta = "Colore";
         await pianificazione.SalvaCommand.ExecuteAsync(null);
+        if (pianificazione.RilascioSessioneLockInCorso is { } rilascio) await rilascio.WaitAsync(TimeSpan.FromSeconds(30));
 
         var dettagli = new CampoSistemaDefinizioneViewModel(state, GruppoCampoSistema.Dettagli);
         dettagli.IniziaModificaCommand.AttendiModifica();

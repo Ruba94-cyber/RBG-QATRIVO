@@ -35,51 +35,58 @@ public static class MasterUnioneService
             throw new ArgumentException("La voce scartata e la voce corretta coincidono.");
 
         using var tx = WorkflowTransactionService.Begin(state.Paths, $"merge-master:{catalogo}:{scartata}->{corretta}");
-
-        var catalogoElementi = repo.Load();
-        var attesoCatalogo = EntityStateFingerprint.Clone(catalogoElementi);
-        var elementoScartato = catalogoElementi.FirstOrDefault(e => keyOf(e).Equals(scartata, StringComparison.OrdinalIgnoreCase))
-            ?? throw new InvalidOperationException($"La voce '{scartata}' non è più disponibile nel catalogo.");
-        var elementoCorretto = catalogoElementi.FirstOrDefault(e => keyOf(e).Equals(corretta, StringComparison.OrdinalIgnoreCase))
-            ?? throw new InvalidOperationException($"La voce '{corretta}' non è più disponibile nel catalogo.");
-
-        if (elementoScartato is Requisito rs && elementoCorretto is Requisito rc && RifiutoUnioneTipiDiversi(state, rs, rc) is { } rifiuto)
-            throw new InvalidOperationException(rifiuto);
-
-        FondiProprietaSpecifiche(elementoScartato, elementoCorretto, avvisi);
-        // Requisiti Extra: i guasti vivono nell'archivio per requisito. La destinazione riceve le voci dell'origine (unione per
-        // Codice|componente) con scrittura dell'archivio PRIMA del commit; l'archivio dell'origine si tombstona solo a commit riuscito.
+        CompletaCataloghiInSospeso(state);
         var rimuoviArchivioOrigine = false;
-        if (elementoScartato is Requisito reqScartato && elementoCorretto is Requisito reqCorretto)
+        MasterEntity? entitaOrigine = null;
+        using (var phaseDBatch = PhaseDMasterDeferredBatchScope.Begin())
         {
-            try { state.Master.RequisitiDtc.UnisciInDestinazione(reqScartato, reqCorretto, state.Config.OperatoreAttivo); }
-            catch (MasterDataConflictException ex)
+            var catalogoElementi = repo.Load();
+            var attesoCatalogo = EntityStateFingerprint.Clone(catalogoElementi);
+            var elementoScartato = catalogoElementi.FirstOrDefault(e => keyOf(e).Equals(scartata, StringComparison.OrdinalIgnoreCase))
+                ?? throw new InvalidOperationException($"La voce '{scartata}' non è più disponibile nel catalogo.");
+            var elementoCorretto = catalogoElementi.FirstOrDefault(e => keyOf(e).Equals(corretta, StringComparison.OrdinalIgnoreCase))
+                ?? throw new InvalidOperationException($"La voce '{corretta}' non è più disponibile nel catalogo.");
+            entitaOrigine = elementoScartato;
+
+            if (elementoScartato is Requisito rs && elementoCorretto is Requisito rc && RifiutoUnioneTipiDiversi(state, rs, rc) is { } rifiuto)
+                throw new InvalidOperationException(rifiuto);
+
+            FondiProprietaSpecifiche(elementoScartato, elementoCorretto, avvisi);
+            // Requisiti Extra: i guasti vivono nell'archivio per requisito. La fusione in destinazione viene pianificata
+            // nello scope differito (pubblicata atomicamente con tutti gli altri cataloghi in PubblicaBatchUnico() dopo
+            // tx.Commit()); l'archivio dell'origine si tombstona solo dopo la chiusura dello scope a commit riuscito.
+            if (elementoScartato is Requisito reqScartato && elementoCorretto is Requisito reqCorretto)
             {
-                throw new InvalidOperationException($"Unione annullata: i guasti del requisito '{corretta}' sono stati modificati da un altro PC. Riprova ({ex.Message}).", ex);
+                try { state.Master.RequisitiDtc.UnisciInDestinazione(reqScartato, reqCorretto, state.Config.OperatoreAttivo); }
+                catch (MasterDataConflictException ex)
+                {
+                    throw new InvalidOperationException($"Unione annullata: i guasti del requisito '{corretta}' sono stati modificati da un altro PC. Riprova ({ex.Message}).", ex);
+                }
+                rimuoviArchivioOrigine = true;
             }
-            rimuoviArchivioOrigine = true;
+
+            var totaleStimato = StimaTotaleRecordCoinvolti(state, catalogo, scartata);
+            AggiornaRecordDominio(state, catalogo, scartata, new[] { corretta }, avvisi, progresso, totaleStimato);
+            MasterRiferimentiService.ApplicaSuCataloghiIncrociati(state.Master, catalogo, scartata, new[] { corretta }, avvisi, state.Config.OperatoreAttivo);
+            RipristinaInvarianteEcuAssociate(state, catalogo, avvisi);
+
+            catalogoElementi.Remove(elementoScartato);
+            elementoCorretto.Changelog.Add(new ChangelogEntry
+            {
+                Data = DateTime.Now,
+                Operatore = state.Config.OperatoreAttivo,
+                Campo = "(unione)",
+                ValorePrecedente = scartata,
+                ValoreNuovo = $"unita in questa voce ({corretta})"
+            });
+            elementoCorretto.UltimaModifica = DateTime.Now;
+            elementoCorretto.ModificatoDa = state.Config.OperatoreAttivo;
+
+            repo.Save(catalogoElementi, attesoCatalogo);
+            // Catalogo non ancora pubblicato: l'archivio guasto dell'origine resta (i guasti fusi sono solo nell'outbox).
+            if (!CommitEPubblica(state, tx, phaseDBatch, avvisi)) rimuoviArchivioOrigine = false;
         }
-
-        var totaleStimato = StimaTotaleRecordCoinvolti(state, catalogo, scartata);
-        AggiornaRecordDominio(state, catalogo, scartata, new[] { corretta }, avvisi, progresso, totaleStimato);
-        MasterRiferimentiService.ApplicaSuCataloghiIncrociati(state.Master, catalogo, scartata, new[] { corretta }, avvisi, state.Config.OperatoreAttivo);
-        RipristinaInvarianteEcuAssociate(state, catalogo, avvisi);
-
-        catalogoElementi.Remove(elementoScartato);
-        elementoCorretto.Changelog.Add(new ChangelogEntry
-        {
-            Data = DateTime.Now,
-            Operatore = state.Config.OperatoreAttivo,
-            Campo = "(unione)",
-            ValorePrecedente = scartata,
-            ValoreNuovo = $"unita in questa voce ({corretta})"
-        });
-        elementoCorretto.UltimaModifica = DateTime.Now;
-        elementoCorretto.ModificatoDa = state.Config.OperatoreAttivo;
-
-        repo.Save(catalogoElementi, attesoCatalogo);
-        tx.Commit();
-        if (rimuoviArchivioOrigine && elementoScartato is Requisito origine)
+        if (rimuoviArchivioOrigine && entitaOrigine is Requisito origine)
         {
             try { state.Master.RequisitiDtc.Rimuovi(origine, state.Config.OperatoreAttivo); }
             catch (Exception ex) { CrashLogService.Registra($"Archivio guasto del requisito unito '{scartata}' non rimosso (resta orfano, ignorato in lettura)", ex); }
@@ -121,6 +128,8 @@ public static class MasterUnioneService
             throw new ArgumentException("Il nuovo nome coincide con quello precedente.");
 
         using var tx = WorkflowTransactionService.Begin(state.Paths, $"rename-master:{catalogo}:{vecchio}->{nuovo}");
+        CompletaCataloghiInSospeso(state);
+        using var phaseDBatch = PhaseDMasterDeferredBatchScope.Begin();
 
         var catalogoElementi = repo.Load();
         var attesoCatalogo = EntityStateFingerprint.Clone(catalogoElementi);
@@ -147,7 +156,7 @@ public static class MasterUnioneService
         elemento.ModificatoDa = state.Config.OperatoreAttivo;
 
         repo.Save(catalogoElementi, attesoCatalogo);
-        tx.Commit();
+        CommitEPubblica(state, tx, phaseDBatch, avvisi);
     }
 
     /// <summary>Divide <paramref name="originale"/> aggiungendo <paramref name="nuovi"/> (almeno una): decisione
@@ -169,6 +178,8 @@ public static class MasterUnioneService
         if (nuovi.Count < 1) throw new ArgumentException("Dividi richiede almeno una nuova voce di destinazione, diversa dall'originale.");
 
         using var tx = WorkflowTransactionService.Begin(state.Paths, $"split-master:{catalogo}:{originale}->{string.Join("+", nuovi)}");
+        CompletaCataloghiInSospeso(state);
+        using var phaseDBatch = PhaseDMasterDeferredBatchScope.Begin();
 
         var catalogoElementi = repo.Load();
         var attesoCatalogo = EntityStateFingerprint.Clone(catalogoElementi);
@@ -208,7 +219,35 @@ public static class MasterUnioneService
         catalogoElementi.AddRange(nuoveVociCreate);
 
         repo.Save(catalogoElementi, attesoCatalogo);
-        tx.Commit();
+        CommitEPubblica(state, tx, phaseDBatch, avvisi);
+    }
+
+    /// <summary>Un'operazione precedente con i record aggiornati ma il catalogo non ancora pubblicato va completata prima.</summary>
+    private static void CompletaCataloghiInSospeso(AppState state)
+    {
+        var esito = PhaseDMasterPendingBatchOutbox.PubblicaPendenti(state.Paths);
+        state.SegnalaEsitoCataloghiMaster(esito);
+        if (esito.InSospeso > 0)
+            throw new InvalidOperationException(LocalizationService.Instance.Scegli(
+                "Il catalogo di un'operazione precedente non è ancora completato: riprova più tardi.",
+                "The catalog of a previous operation is not completed yet: retry later.",
+                "Le catalogue d'une opération précédente n'est pas encore complété : réessayez plus tard.") + $" ({esito.UltimoErrore})");
+    }
+
+    /// <summary>Batch in outbox, commit dei record, pubblicazione del catalogo. False = catalogo ancora da completare.</summary>
+    private static bool CommitEPubblica(AppState state, WorkflowTransactionService.WorkflowTransactionScope tx,
+        PhaseDMasterDeferredBatchScope batch, List<string> avvisi)
+    {
+        var id = tx.Id;
+        batch.PreparaCommit(state.Paths, id, tx.StartedUtc);
+        try { tx.Commit(); }
+        catch (Exception)
+        {
+            // La ricevuta puo' essere gia' pubblicata: lo decide il rollback, che in quel caso completa il commit.
+            tx.Rollback();
+            if (!PhaseDMasterPendingBatchOutbox.ECommittata(state.Paths, id)) throw;
+        }
+        return batch.PubblicaDopoCommit(avvisi);
     }
 
     /// <summary>Totale usato solo per l'avanzamento "n/N" mostrato in UI (review 2026-09-23, MEDIUM: nessun
@@ -216,7 +255,7 @@ public static class MasterUnioneService
     /// dell'anteprima già mostrata al Master prima della conferma — nessuna doppia scansione più pesante.</summary>
     private static int StimaTotaleRecordCoinvolti(AppState state, string catalogo, string valore)
     {
-        var impatto = MasterRiferimentiService.ContaImpatto(catalogo, valore, state.TestCases.GetAll(), state.NonConformita.GetAll(), state.ChangeRequests.PeekAllReadOnly());
+        var impatto = MasterRiferimentiService.ContaImpatto(catalogo, valore, state.TestCases.GetAll(), state.NonConformita.PeekAllReadOnly(), state.ChangeRequests.PeekAllReadOnly());
         return Math.Max(1, impatto.TestAggiornati + impatto.NonConformitaAggiornate + impatto.ChangeRequestAggiornate);
     }
 
@@ -229,6 +268,8 @@ public static class MasterUnioneService
     {
         var fatti = 0;
         void SegnalaAvanzamento() => progresso?.Report((++fatti, totaleStimato));
+
+        WorkflowTransactionService.ProteggiUltimoFile(UltimoRecordDaRiscrivere(state, catalogo, vecchio, nuovi));
 
         // Pre-filtro economico PRIMA di clonare (MasterRiferimentiService.*Referenzia, nessuna (de)serializzazione):
         // su 100k+ record il costo dominante deve restare "clona e riscrivi solo chi useràdavvero il nuovo
@@ -281,6 +322,22 @@ public static class MasterUnioneService
             }
             SegnalaAvanzamento();
         }
+    }
+
+    /// <summary>File dell'ultimo record che <see cref="AggiornaRecordDominio"/> riscrivera' davvero (stesso ordine: Test, NC, CR); null se
+    /// nessuno. Gli avvisi della prova si scartano: li raccoglie il giro vero.</summary>
+    private static string? UltimoRecordDaRiscrivere(AppState state, string catalogo, string vecchio, IReadOnlyList<string> nuovi)
+    {
+        var scarto = new List<string>();
+        var cr = state.ChangeRequests.GetAll().LastOrDefault(x => MasterRiferimentiService.ChangeRequestReferenzia(x, catalogo, vecchio)
+            && MasterRiferimentiService.ApplicaSuChangeRequest(EntityStateFingerprint.Clone(x), catalogo, vecchio, nuovi, scarto));
+        if (cr != null) return state.Paths.ChangeRequestFile(cr.Id);
+        var nc = state.NonConformita.GetAll().LastOrDefault(x => MasterRiferimentiService.NonConformitaReferenzia(x, catalogo, vecchio)
+            && MasterRiferimentiService.ApplicaSuNonConformita(x.Clona(), catalogo, vecchio, nuovi, scarto));
+        if (nc != null) return state.Paths.NonConformitaFile(nc.Id);
+        var tc = state.TestCases.GetAll().LastOrDefault(x => MasterRiferimentiService.TestCaseReferenzia(x, catalogo, vecchio)
+            && MasterRiferimentiService.ApplicaSuTestCase(EntityStateFingerprint.Clone(x), catalogo, vecchio, nuovi, scarto));
+        return tc == null ? null : state.TestCases.PercorsoPer(tc);
     }
 
     /// <summary>Unico punto di salvataggio di un Test in cui cambia un riferimento di catalogo (Unisci/Rinomina/Dividi dei

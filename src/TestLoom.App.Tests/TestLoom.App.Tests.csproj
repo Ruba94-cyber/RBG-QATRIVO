@@ -26,7 +26,7 @@
        coprire il caso reale segnalato dall'utente 2026-09-16 (un file .xlsx che in realtà è un vecchio .xls)
        senza dover costruire il formato binario a mano nel test. -->
   <ItemGroup>
-    <None Include="Fixtures\*.xls;Fixtures\*.json;Fixtures\*.sql">
+    <None Include="Fixtures\*.xls;Fixtures\*.xlsx;Fixtures\*.json;Fixtures\*.sql">
       <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
     </None>
     <None Update="xunit.runner.json">

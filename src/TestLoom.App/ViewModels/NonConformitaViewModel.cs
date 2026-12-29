@@ -510,6 +510,15 @@ public partial class NonConformitaViewModel : ViewModelBase, IPaginaAggiornabile
         Ricarica();
     }
 
+    [RelayCommand]
+    private void UltimaPaginaRighe()
+    {
+        var ultima = PagineTotaliRighe;
+        if (PaginaRighe >= ultima) return;
+        PaginaRighe = ultima;
+        Ricarica();
+    }
+
     /// <summary>Paginazione della lista Change Request, stesso schema e stessa dimensione pagina di Righe
     /// (feedback utente 2026-09-24, coerenza con la correzione prestazioni Anomalie): prima RicaricaChangeRequest
     /// materializzava l'intero elenco filtrato in un ItemsControl non virtualizzato — con poche centinaia di CR
@@ -555,6 +564,15 @@ public partial class NonConformitaViewModel : ViewModelBase, IPaginaAggiornabile
     {
         if (PaginaCr == 1) return;
         PaginaCr = 1;
+        RicaricaChangeRequest();
+    }
+
+    [RelayCommand]
+    private void UltimaPaginaCr()
+    {
+        var ultima = PagineTotaliCr;
+        if (PaginaCr >= ultima) return;
+        PaginaCr = ultima;
         RicaricaChangeRequest();
     }
 
@@ -604,6 +622,15 @@ public partial class NonConformitaViewModel : ViewModelBase, IPaginaAggiornabile
     {
         if (PaginaSegnalazioni == 1) return;
         PaginaSegnalazioni = 1;
+        AggiornaPaginaSegnalazioni();
+    }
+
+    [RelayCommand]
+    private void UltimaPaginaSegnalazioni()
+    {
+        var ultima = PagineTotaliSegnalazioni;
+        if (PaginaSegnalazioni >= ultima) return;
+        PaginaSegnalazioni = ultima;
         AggiornaPaginaSegnalazioni();
     }
 
@@ -835,18 +862,18 @@ public partial class NonConformitaViewModel : ViewModelBase, IPaginaAggiornabile
                 funzionalitaCr = cr.SelectMany(c => c.FunzionalitaImpattate).Where(f => !string.IsNullOrWhiteSpace(f)).ToList();
             }
             var veicoliCrSet = new HashSet<string>(veicoliCr, StringComparer.OrdinalIgnoreCase);
-            var veicoliMaster = _state.CartellaValida ? _state.Master.Veicoli.Load() : Enumerable.Empty<Veicolo>();
+            var veicoliMaster = _state.CartellaValida ? _state.Master.Veicoli.LoadSnapshot() : Enumerable.Empty<Veicolo>();
             var opzioniGamma = (_state.CartellaValida
-                    ? _state.Master.Gamma.Load().Where(g => !g.Archiviata).Select(g => g.Nome)
+                    ? _state.Master.Gamma.LoadSnapshot().Where(g => !g.Archiviata).Select(g => g.Nome)
                     : Enumerable.Empty<string>())
                 .Concat(veicoliMaster.Where(v => veicoliCrSet.Contains(v.Nome)).Select(v => v.GammaNome));
             var opzioniVeicolo = veicoliMaster.Where(v => !v.Archiviata).Select(v => v.Nome).Concat(veicoliCr);
             var opzioniEcu = (_state.CartellaValida
-                    ? _state.Master.Componente.Load().Where(e => !e.Archiviata).Select(e => e.Nome)
+                    ? _state.Master.Componente.LoadSnapshot().Where(e => !e.Archiviata).Select(e => e.Nome)
                     : Enumerable.Empty<string>())
                 .Concat(ecuCr);
             var opzioniFunzionalita = (_state.CartellaValida
-                    ? _state.Master.Funzionalita.Load().Select(f => f.Nome)
+                    ? _state.Master.Funzionalita.LoadSnapshot().Select(f => f.Nome)
                     : Enumerable.Empty<string>())
                 .Concat(funzionalitaCr);
             static IEnumerable<string> UniciOrdinati(IEnumerable<string> valori) => valori
@@ -1046,7 +1073,7 @@ public partial class NonConformitaViewModel : ViewModelBase, IPaginaAggiornabile
     private IReadOnlyDictionary<string, string> LeggiGammaDiVeicolo()
     {
         GammaDiVeicoloLetti++;
-        return _state.Master.Veicoli.Load().ToDictionary(v => v.Nome, v => v.GammaNome, StringComparer.OrdinalIgnoreCase);
+        return _state.Master.Veicoli.LoadSnapshot().ToDictionary(v => v.Nome, v => v.GammaNome, StringComparer.OrdinalIgnoreCase);
     }
 
     private AnomalieQueryRichiesta CostruisciRichiesta(IReadOnlyDictionary<string, string>? gammaDiVeicolo)
@@ -1771,7 +1798,7 @@ public partial class NonConformitaViewModel : ViewModelBase, IPaginaAggiornabile
                 if (Ha(AnomalieSezioniExport.DatiNc))
                     NonConformitaExportService.ScriviFoglio(workbook, risultato.Righe.Select(r => r.Nc), _state, ct: ct,
                         colonne: scelta?.ColonneDi(AnomalieSezioniExport.DatiNc));
-                var gammaExport = _state.Master.Veicoli.Load()
+                var gammaExport = _state.Master.Veicoli.LoadSnapshot()
                     .ToDictionary(v => v.Nome, v => v.GammaNome, StringComparer.OrdinalIgnoreCase);
                 if (Ha(AnomalieSezioniExport.DatiCr))
                     ChangeRequestExportService.ScriviFoglio(workbook, elencoCr, ct, gammaExport, scelta?.ColonneDi(AnomalieSezioniExport.DatiCr));

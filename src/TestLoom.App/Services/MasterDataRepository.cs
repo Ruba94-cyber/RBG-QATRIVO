@@ -1,5 +1,6 @@
 using System.Runtime.CompilerServices;
 using System.Security.Cryptography;
+using System.Text;
 using System.Text.Json;
 using TestLoom.App.Models;
 
@@ -70,7 +71,14 @@ public class MasterDataRepository<T> where T : MasterEntity
     /// modificare usa <see cref="Load"/>, che restituisce sempre copie private con la baseline causale per il salvataggio.
     /// Nei workspace non ancora su Phase D equivale a <see cref="Load"/> (lista nuova a ogni chiamata).
     /// </summary>
-    public IReadOnlyList<T> LoadSnapshot() => CaricaSnapshot()?.Items ?? Load();
+    public IReadOnlyList<T> LoadSnapshot()
+    {
+        // Come Load(): dentro uno scope differito aperto valgono le righe gia' staged.
+        if (PhaseDMasterDeferredBatchScope.Current is { } scope && TryGetPhaseDEngine(out _) &&
+            scope.TryGetStagedItems<T>(_phaseDRoot!, _phaseDCatalog!, out var staged))
+            return staged;
+        return CaricaSnapshot()?.Items ?? Load();
+    }
 
     /// <summary>Snapshot condiviso completo (revisione, stato causale, verifica di integrita'); null se il workspace non e' su Phase D.</summary>
     internal MasterCatalogSnapshot<T>? CaricaSnapshot()
@@ -97,6 +105,9 @@ public class MasterDataRepository<T> where T : MasterEntity
         PerfContatori.IncrementaMasterLoad();
         if (TryGetPhaseDEngine(out var phaseD))
         {
+            if (PhaseDMasterDeferredBatchScope.Current is { } scope &&
+                scope.TryGetStagedItems<T>(_phaseDRoot!, _phaseDCatalog!, out var staged))
+                return staged;
             var loaded = phaseD.Load();
             TrackPhaseDLoadedList(loaded.Items, loaded.State);
             return loaded.Items;
@@ -282,6 +293,18 @@ public class MasterDataRepository<T> where T : MasterEntity
 
         try
         {
+            if (PhaseDMasterDeferredBatchScope.Current is { } scope)
+            {
+                if (expectedSnapshot == null && listState == null)
+                    throw new InvalidOperationException($"Salvataggio differito Phase D su {_phaseDCatalog} senza baseline tracciata.");
+                var baseline = expectedSnapshot
+                    ?? listState!.Entities.Values.Select(e => JsonIo.TryParse<T>(Encoding.UTF8.GetBytes(e.BaselinePayloadJson), out _))
+                        .Where(x => x != null).Cast<T>().ToList();
+                scope.Stage(phaseD, _phaseDRoot!, _phaseDCatalog!, items, baseline, allowSilentRemoteMerge,
+                    baselineSourceFingerprint ?? listState?.SourceFingerprint);
+                DiagnosticTraceService.Registra("MasterData.StagePhaseD", $"{typeof(T).Name} righe={items.Count}");
+                return;
+            }
             phaseD.Save(items, listState, expectedSnapshot, derived, allowSilentRemoteMerge, baselineSourceFingerprint);
             DiagnosticTraceService.Registra("MasterData.Save", $"{typeof(T).Name} righe={items.Count}");
         }
@@ -720,7 +743,7 @@ public class MasterDataRepository<T> where T : MasterEntity
     {
         var previousPath = _path + ".prev";
         var dir = Path.GetDirectoryName(previousPath)!;
-        Directory.CreateDirectory(dir);
+        WorkspaceRootGuard.CreateDirectoryUnderRoot(dir);
         var temp = previousPath + ".tmp-" + Guid.NewGuid().ToString("N")[..8];
         try
         {

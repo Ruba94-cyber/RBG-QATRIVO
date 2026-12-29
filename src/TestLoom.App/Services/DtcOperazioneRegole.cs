@@ -29,6 +29,13 @@ public static class DtcOperazioneRegole
         return c.All(ch => (ch < 128 && char.IsLetterOrDigit(ch)) || ch is '.' or ':' or '_' or '-');
     }
 
+    /// <summary>Forma di un guasto riconoscibile dentro un testo: P0123, U0100-00, 9A0211, 0x9A0211. Piu' stretta di <see cref="CodiceValido"/>,
+    /// che accetta anche parole: serve dove il codice non e' stato indicato da solo.</summary>
+    public const string FormaDtc = @"(?:[PCBU][0-9A-F]{4}(?:[-:]?[0-9A-F]{2})?|(?:0x)?(?=[0-9A-F]*[0-9])[0-9A-F]{6})(?![0-9A-Za-z_-])";
+
+    public static bool HaFormaDtc(string? testo) => testo != null
+        && System.Text.RegularExpressions.Regex.IsMatch(testo.Trim(), "^" + FormaDtc + "$", System.Text.RegularExpressions.RegexOptions.IgnoreCase);
+
     /// <summary>Abbina il codice digitato al guasto di un requisito Extra COLLEGATO al test per codice + componente dell'operazione
     /// (componente vuote = qualunque). Ritorna l'id del requisito o null (nessuna corrispondenza: il guasto resta valido e finisce in
     /// Audit (i guasti liberi non entrano in Audit ne sono segnalati); oppure abbinamento ambiguo, vedi <see cref="AbbinaConEsito"/>).</summary>

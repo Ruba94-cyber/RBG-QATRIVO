@@ -23,6 +23,8 @@ public partial class ConfirmDialog : Window
         d.SiButton.Content = testoSi;
         d.NoButton.Content = testoNo;
         d.NoButton.IsVisible = !string.IsNullOrEmpty(testoNo);
+        // Avviso a un solo pulsante: Esc lo chiude.
+        d.SiButton.IsCancel = string.IsNullOrEmpty(testoNo);
         return d;
     }
 }

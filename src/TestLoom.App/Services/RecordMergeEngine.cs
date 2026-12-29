@@ -450,48 +450,56 @@ public static class RecordValueFormatter
         return sb.ToString();
     }
 
-    public static string Format(JsonNode? node) => Truncate(FormatCore(node, 0));
+    public static string Format(JsonNode? node) => Truncate(FormatCore(node, 0, false));
+
+    /// <summary>Come <see cref="Format"/> ma senza alcun taglio: serve per rileggere e ricopiare una versione scartata.</summary>
+    public static string FormatCompleto(JsonNode? node) => FormatCore(node, 0, true);
+
+    private static string Vuoto => LocalizationService.Instance.Scegli("(vuoto)", "(empty)", "(vide)");
+    private static string Nessuno => LocalizationService.Instance.Scegli("(nessuno)", "(none)", "(aucun)");
 
     private static string Truncate(string s) => s.Length <= MaxChars ? s : s[..MaxChars] + "\n…";
 
-    private static string FormatCore(JsonNode? node, int depth)
+    private static string FormatCore(JsonNode? node, int depth, bool completo)
     {
         switch (node)
         {
-            case null: return "(vuoto)";
+            case null: return Vuoto;
             case JsonValue v: return FormatScalar(v);
             case JsonArray arr:
-                if (arr.Count == 0) return "(nessuno)";
+                if (arr.Count == 0) return Nessuno;
                 var righe = new List<string>();
-                foreach (var item in arr.Take(MaxItems))
-                    righe.Add("• " + Inline(item, depth + 1));
-                if (arr.Count > MaxItems) righe.Add($"… altre {arr.Count - MaxItems} voci");
+                foreach (var item in arr.Take(completo ? int.MaxValue : MaxItems))
+                    righe.Add("• " + Inline(item, depth + 1, completo));
+                if (!completo && arr.Count > MaxItems)
+                    righe.Add(string.Format(LocalizationService.Instance.Scegli("… altre {0} voci", "… {0} more entries", "… {0} autres éléments"), arr.Count - MaxItems));
                 return string.Join("\n", righe);
             case JsonObject obj:
                 var campi = obj.Where(p => p.Value != null && !IsEmpty(p.Value) && !p.Key.StartsWith("_ditm", StringComparison.OrdinalIgnoreCase))
-                    .Select(p => $"{Label(p.Key)}: {Inline(p.Value, depth + 1)}").ToList();
-                return campi.Count == 0 ? "(vuoto)" : string.Join("\n", campi);
+                    .Select(p => $"{Label(p.Key)}: {Inline(p.Value, depth + 1, completo)}").ToList();
+                return campi.Count == 0 ? Vuoto : string.Join("\n", campi);
             default: return node.ToString();
         }
     }
 
-    private static string Inline(JsonNode? node, int depth)
+    private static string Inline(JsonNode? node, int depth, bool completo)
     {
         string testo;
         switch (node)
         {
             case JsonObject obj:
                 testo = string.Join("; ", obj.Where(p => p.Value != null && !IsEmpty(p.Value) && !p.Key.StartsWith("_ditm", StringComparison.OrdinalIgnoreCase))
-                    .Take(8).Select(p => $"{Label(p.Key)}: {(depth > 3 ? "…" : Inline(p.Value, depth + 1))}"));
-                if (testo.Length == 0) testo = "(vuoto)";
+                    .Take(completo ? int.MaxValue : 8).Select(p => $"{Label(p.Key)}: {(!completo && depth > 3 ? "…" : Inline(p.Value, depth + 1, completo))}"));
+                if (testo.Length == 0) testo = Vuoto;
                 break;
             case JsonArray arr:
-                testo = arr.Count == 0 ? "(nessuno)" : string.Join(", ", arr.Take(6).Select(x => Inline(x, depth + 1))) + (arr.Count > 6 ? $" … (+{arr.Count - 6})" : "");
+                testo = arr.Count == 0 ? Nessuno : string.Join(", ", arr.Take(completo ? int.MaxValue : 6).Select(x => Inline(x, depth + 1, completo))) + (!completo && arr.Count > 6 ? $" … (+{arr.Count - 6})" : "");
                 break;
             default:
-                testo = FormatCore(node, depth);
+                testo = FormatCore(node, depth, completo);
                 break;
         }
+        if (completo) return testo;
         return testo.Length <= 240 ? testo.Replace('\n', ' ') : testo[..240].Replace('\n', ' ') + "…";
     }
 
@@ -505,13 +513,13 @@ public static class RecordValueFormatter
 
     private static string FormatScalar(JsonValue v)
     {
-        if (v.TryGetValue<bool>(out var b)) return b ? "Sì" : "No";
+        if (v.TryGetValue<bool>(out var b)) return b ? LocalizationService.Instance.Scegli("Sì", "Yes", "Oui") : LocalizationService.Instance.Scegli("No", "No", "Non");
         if (v.TryGetValue<string>(out var s))
         {
-            if (string.IsNullOrEmpty(s)) return "(vuoto)";
+            if (string.IsNullOrEmpty(s)) return Vuoto;
             if (s.Length >= 19 && s[4] == '-' && s[10] == 'T' &&
                 DateTime.TryParse(s, CultureInfo.InvariantCulture, DateTimeStyles.RoundtripKind, out var dt))
-                return dt.Year <= 1 ? "(vuoto)" : (dt.Kind == DateTimeKind.Utc ? dt.ToLocalTime() : dt).ToString("dd/MM/yyyy HH:mm", CultureInfo.CurrentCulture);
+                return dt.Year <= 1 ? Vuoto : (dt.Kind == DateTimeKind.Utc ? dt.ToLocalTime() : dt).ToString("dd/MM/yyyy HH:mm", CultureInfo.CurrentCulture);
             return s;
         }
         return v.ToString();

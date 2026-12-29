@@ -58,6 +58,20 @@ public partial class ImpostazioniViewModel
 
     private async Task CaricaConflittiCopieAsync(bool ritira)
     {
+        try
+        {
+            await LeggiConflittiCopieAsync(ritira);
+            VerificaCopie = StatoVerificaConflitti.Completata;
+        }
+        catch
+        {
+            VerificaCopie = StatoVerificaConflitti.Fallita;
+            throw;
+        }
+    }
+
+    private async Task LeggiConflittiCopieAsync(bool ritira)
+    {
         if (!_state.CartellaValida)
         {
             ConflittiCopie = Array.Empty<ConflittoCopiaRiga>();

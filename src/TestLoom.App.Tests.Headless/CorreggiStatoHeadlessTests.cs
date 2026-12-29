@@ -220,20 +220,17 @@ public class CorreggiStatoHeadlessTests
             Veicoli = ["V0000", "V0001"],
             Funzionalita = ["Funzione"],
         };
-        var dataBase = new DateTime(2026, 1, 1);
-        for (var i = 0; i < candidati; i++)
+        // Nei report conta solo l'ultima revisione (7.9.0): i candidati sono i tentativi di una stessa revisione.
+        test.Esecuzioni.Add(new Esecuzione
         {
-            test.Esecuzioni.Add(new Esecuzione
+            Data = new DateTime(2026, 1, 1),
+            Condizioni = Enumerable.Range(0, candidati).Select(_ => new Condizione
             {
-                Data = dataBase.AddTicks(i),
-                Condizioni = [new Condizione
-                {
-                    Funzionalita = "Funzione",
-                    Esito = Esito.NonConforme,
-                    Componente = new EcuSelection(["BCM"]),
-                }],
-            });
-        }
+                Funzionalita = "Funzione",
+                Esito = Esito.NonConforme,
+                Componente = new EcuSelection(["BCM"]),
+            }).ToList(),
+        });
 
         var veicoli = Enumerable.Range(0, veicoliDestinazione).Select(i => $"V{i:D4}").ToList();
         var destinazioni = veicoli
@@ -312,6 +309,53 @@ public class CorreggiStatoHeadlessTests
             Assert.Equal(Esito.Conforme, manuali[0].Esito);
             Assert.Equal("verificato sul banco", manuali[0].Nota);
             Assert.Equal(OrigineStatoFunzionalita.Manuale, manuali[0].Origine);
+        }
+        finally
+        {
+            pannello.Close();
+            finestra0.Hide();
+        }
+    });
+
+    [Fact]
+    public void Pannello_nonRilasciatoConDueDate_SiSalvaESiRivedeNelPannelloENellaMatrice() => LayoutHeadlessSessione.Esegui(() =>
+    {
+        using var stato = CreaStato(master: true);
+        var vm = new ReportViewModel(stato.State);
+        vm.IndiceModalitaMatrice = 1;
+        var finestra0 = new Window { Width = 1280, Height = 672, Content = new ReportView { DataContext = vm } };
+        LayoutHeadlessSessione.Mostra(finestra0);
+        AttendiMatrice(vm, finestra0);
+        var due = new DateTime(2027, 1, 31);
+        var righe = vm.RigheCorrezioneCella(vm.RigheMatrice.First().Celle.First(c => c.Colonna == "BCM"));
+        Assert.All(righe, r => Assert.True(r.AmmetteRilascio));
+        var pannello = new CorreggiStatoWindow(vm, "Verifica", righe);
+        LayoutHeadlessSessione.Mostra(pannello);
+        try
+        {
+            var data = PerId(pannello, "CorreggiStato_DueDate_0").OfType<CalendarDatePicker>().Single();
+            Assert.False(data.IsVisible);
+            PerId(pannello, "CorreggiStato_Esito_0").OfType<ComboBox>().Single().SelectedIndex = 4; // Non rilasciato
+            Assert.True(data.IsVisible);
+            data.SelectedDate = due;
+            var salva = (Button)PerId(pannello, "CorreggiStato_Salva_Button").Single();
+            Assert.False(salva.IsEnabled); // manca la motivazione
+            PerId(pannello, "CorreggiStato_Nota_TextBox").OfType<TextBox>().Single().Text = "SW previsto a gennaio";
+            LayoutHeadlessSessione.Assesta(pannello);
+            Assert.True(salva.IsEnabled);
+            salva.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            LayoutHeadlessSessione.Assesta(finestra0);
+
+            var salvata = Assert.Single(stato.State.Master.StatiFunzionalitaEcuVeicolo.Load());
+            Assert.Equal((StatoRilascio.NonRilasciato, due, Esito.DaEseguire), (salvata.Rilascio, salvata.DueDate, salvata.Esito));
+
+            using var riletto = new ReportViewModel(stato.State);
+            riletto.IndiceModalitaMatrice = 1;
+            finestra0.Content = new ReportView { DataContext = riletto };
+            AttendiMatrice(riletto, finestra0);
+            var cella = riletto.RigheMatrice.First().Celle.First(c => c.Colonna == "BCM");
+            Assert.Equal(1, cella.Stati.NonRilasciato);
+            Assert.Contains(riletto.RigheCorrezioneCella(cella), r => r.Decisione?.DueDate == due && r.Stato == StatoCombinazioneMatrice.NonRilasciato);
         }
         finally
         {

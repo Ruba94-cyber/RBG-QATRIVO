@@ -9,6 +9,19 @@ namespace TestLoom.App.ViewModels;
 /// </summary>
 public partial class TestCaseEditorViewModel : IConfirmedAbandonmentParticipant
 {
+    /// <summary>Cleanup confermata che attende il rilascio del lock di questa sessione. Il rilascio e' asincrono: il primo giro
+    /// UI puo' arrivare quando il lock esiste ancora e rinunciare, lasciando una bozza che l'utente ha scartato.</summary>
+    private Action? _puliziaAbbandonoConfermato;
+
+    /// <summary>Da chiamare solo a lock rilasciato. Un salvataggio successivo alla conferma annulla la cleanup in attesa.</summary>
+    private Action? PrelevaPuliziaAbbandono() => Interlocked.Exchange(ref _puliziaAbbandonoConfermato, null);
+
+    private static void AccodaPuliziaAbbandono(Action? pulizia)
+    {
+        if (pulizia != null)
+            Avalonia.Threading.Dispatcher.UIThread.Post(pulizia, Avalonia.Threading.DispatcherPriority.Background);
+    }
+
     void IConfirmedAbandonmentParticipant.PrepareConfirmedAbandonmentCleanup()
     {
         // Allegati staccati ma non ancora persistiti: il cleanup sotto li tratta come aggiunte di sessione.
@@ -50,16 +63,22 @@ public partial class TestCaseEditorViewModel : IConfirmedAbandonmentParticipant
         var locks = _state.Locks;
         var uid = TestCase.Uid;
 
-        Avalonia.Threading.Dispatcher.UIThread.Post(() =>
+        var eseguita = 0;
+        void Pulisci()
         {
             // Una conferma proveniente da un altro editor non deve toccare questa sessione: se il token del
             // lock è ancora lo stesso, questo editor non è stato abbandonato. Solo la scomparsa/cambio di QUEL
             // SessionId autorizza la cleanup della bozza e degli allegati di staging catturati sopra.
             var current = locks.GetActiveLock(path);
             if (current != null && string.Equals(current.SessionId, sessionId, StringComparison.Ordinal)) return;
+            if (Interlocked.Exchange(ref eseguita, 1) != 0) return;
 
             DraftAttachmentCleanupService.ReconcileAfterExplicitDiscard(paths, working, authoritative, added);
             drafts.EliminaModifica(operatore, uid);
-        }, Avalonia.Threading.DispatcherPriority.Background);
+        }
+
+        // Riprovata da Annulla/Dispose quando il lock e' davvero rilasciato.
+        Interlocked.Exchange(ref _puliziaAbbandonoConfermato, Pulisci);
+        AccodaPuliziaAbbandono(Pulisci);
     }
 }

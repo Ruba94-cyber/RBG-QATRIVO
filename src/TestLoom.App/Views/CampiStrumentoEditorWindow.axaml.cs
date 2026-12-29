@@ -249,8 +249,6 @@ public partial class CampiStrumentoEditorWindow : Window
             if (working.Campi.Count == 0)
                 tabella.Children.Add(new TextBlock { Text = T("NessunCampoDefinito"), Classes = { "Muted" }, Margin = new Avalonia.Thickness(0, 4) });
         }
-        Ridisegna();
-
         root.Children.Add(new Separator());
         var aggiungi = new Button { Content = T("AggiungiCampoBtn"), Classes = { "Secondary" }, HorizontalAlignment = HorizontalAlignment.Left };
         AutomationProperties.SetAutomationId(aggiungi, "CampiStrumento_Aggiungi_Button");
@@ -259,7 +257,11 @@ public partial class CampiStrumentoEditorWindow : Window
             CampoOrdinamentoService.InserisciInPosizione(working.Campi, new DefinizioneCampoStrumento { Nome = "", Tipo = TipoCampoStrumento.Testo });
             Ridisegna();
         };
-        root.Children.Add(aggiungi);
+        var pulsanti = new WrapPanel();
+        aggiungi.Margin = new Avalonia.Thickness(0, 0, 8, 0);
+        pulsanti.Children.Add(aggiungi);
+        root.Children.Add(pulsanti);
+        Ridisegna();
 
         return w.ShowDialog(owner);
     }

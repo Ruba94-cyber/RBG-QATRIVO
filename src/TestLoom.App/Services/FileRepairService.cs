@@ -16,7 +16,7 @@ public static class FileRepairService
     public static RisultatoRiparazione ProvaRipara(string percorso)
     {
         if (string.IsNullOrWhiteSpace(percorso))
-            return new RisultatoRiparazione(false, "Percorso file non valido.");
+            return new RisultatoRiparazione(false, LocalizationService.Instance.Scegli("Percorso file non valido.", "Invalid file path.", "Chemin de fichier non valide."));
 
         string fullPath;
         try { fullPath = Path.GetFullPath(percorso); }
@@ -26,11 +26,11 @@ public static class FileRepairService
         // registro diverso e far riapparire un tipo di test eliminato. Un marcatore corrotto resta fail-closed (Bloccata).
         if (string.Equals(Path.GetFileName(fullPath), "catalog-migrations.json", StringComparison.OrdinalIgnoreCase))
             return new RisultatoRiparazione(false,
-                "Riparazione rifiutata: il marcatore delle migrazioni del catalogo non viene riparato automaticamente.");
+                LocalizationService.Instance.Scegli("Riparazione rifiutata: il marcatore delle migrazioni del catalogo non viene riparato automaticamente.", "Repair refused: this internal catalog file is never repaired automatically.", "Réparation refusée : ce fichier interne du catalogue n'est jamais réparé automatiquement."));
 
         if (!TryResolveWorkspaceRoot(fullPath, out var root) || !TestLoomStorageOwnership.IsManagedJsonPath(root, fullPath))
             return new RisultatoRiparazione(false,
-                "Riparazione rifiutata: il file non è riconosciuto con certezza come JSON autorevole TestLoom.");
+                LocalizationService.Instance.Scegli("Riparazione rifiutata: il file non è riconosciuto con certezza come JSON autorevole TestLoom.", "Repair refused: the file is not recognized with certainty as a TestLoom data file.", "Réparation refusée : le fichier n'est pas reconnu avec certitude comme fichier de données TestLoom."));
 
         var paths = new DataPaths(root);
         try { WorkspaceWritePolicy.EnsureCanWrite(paths, "Riparazione JSON TestLoom"); }
@@ -50,7 +50,7 @@ public static class FileRepairService
         corretto = BilanciaParentesi(corretto);
 
         if (corretto == originale.Trim())
-            return new RisultatoRiparazione(false, "Nessuna correzione automatica applicabile: il file richiede una modifica manuale.");
+            return new RisultatoRiparazione(false, LocalizationService.Instance.Scegli("Nessuna correzione automatica applicabile: il file richiede una modifica manuale.", "No automatic fix applies: the file needs to be corrected by hand.", "Aucune correction automatique applicable : le fichier doit être corrigé à la main."));
 
         JsonElement repaired;
         try
@@ -60,7 +60,7 @@ public static class FileRepairService
         }
         catch (Exception ex)
         {
-            return new RisultatoRiparazione(false, $"Riparazione automatica non riuscita: {ex.Message}");
+            return new RisultatoRiparazione(false, LocalizationService.Instance.Scegli("Riparazione automatica non riuscita: ", "Automatic repair failed: ", "Échec de la réparation automatique : ") + ex.Message);
         }
 
         try
@@ -72,7 +72,7 @@ public static class FileRepairService
             var currentBytes = JsonIo.ReadAllBytesShared(fullPath);
             if (!currentBytes.AsSpan().SequenceEqual(originalBytes))
                 return new RisultatoRiparazione(false,
-                    "Riparazione annullata: il file è cambiato dopo la lettura iniziale. Ricarica i dati e riprova sulla versione corrente.");
+                    LocalizationService.Instance.Scegli("Riparazione annullata: il file è cambiato dopo la lettura iniziale. Ricarica i dati e riprova sulla versione corrente.", "Repair cancelled: the file changed after it was first read. Reload the data and try again.", "Réparation annulée : le fichier a changé après la première lecture. Rechargez les données et réessayez."));
 
             var backup = fullPath + $".corrotto-{DateTime.Now:yyyyMMdd-HHmmssfff}.bak";
             CopyDurable(fullPath, backup);
@@ -84,7 +84,7 @@ public static class FileRepairService
         }
         catch (Exception ex)
         {
-            return new RisultatoRiparazione(false, $"Riparazione non applicata: {ex.Message}");
+            return new RisultatoRiparazione(false, LocalizationService.Instance.Scegli("Riparazione non applicata: ", "Repair not applied: ", "Réparation non appliquée : ") + ex.Message);
         }
     }
 

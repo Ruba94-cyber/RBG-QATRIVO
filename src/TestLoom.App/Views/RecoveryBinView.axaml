@@ -91,8 +91,16 @@
                                             <TextBlock Text="{Binding EliminatoDa}" Classes="Muted" FontSize="11" />
                                             <TextBlock Text="{Binding Dispositivo}" Classes="Muted" FontSize="11" />
                                         </StackPanel>
+                                        <TextBlock Text="{Binding Spiegazione}" FontSize="12" TextWrapping="Wrap" />
+                                        <ScrollViewer IsVisible="{Binding ContenutoVisibile}" MaxHeight="320" Margin="0,6,0,0">
+                                            <SelectableTextBlock Text="{Binding Contenuto}" TextWrapping="Wrap" FontSize="12" AutomationProperties.AutomationId="Recovery_Contenuto_Text" />
+                                        </ScrollViewer>
                                     </StackPanel>
                                     <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="8" VerticalAlignment="Center">
+                                        <Button Content="{Binding ContenutoTesto}"
+                                                Classes="Link"
+                                                Command="{Binding MostraContenutoCommand}"
+                                                AutomationProperties.AutomationId="Recovery_Contenuto_Button" />
                                         <Button Content="{Binding RipristinaTesto}"
                                                 Classes="Secondary"
                                                 IsEnabled="{Binding PuoRipristinare}"

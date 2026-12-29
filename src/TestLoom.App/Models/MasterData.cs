@@ -430,6 +430,24 @@ public class StatoFunzionalitaEcuVeicolo : MasterEntity
 
     /// <summary>Momento della decisione (UTC): decide la precedenza rispetto agli esiti dei Test.</summary>
     public DateTime DataDecisione { get; set; }
+
+    /// <summary>Perche' la combinazione non e' ancora testata. Valorizzato solo con Esito = DaEseguire: non e' un esito, quindi un
+    /// Test eseguito prevale sempre. Additivo: una versione precedente conserva il campo e mostra "Da eseguire" con la nota.</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public StatoRilascio? Rilascio { get; set; }
+
+    /// <summary>Data prevista del rilascio, o di cio' che si aspetta. Null = nessuna due date.</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public DateTime? DueDate { get; set; }
+}
+
+public enum StatoRilascio
+{
+    /// <summary>La funzionalita' non e' ancora stata rilasciata: non si puo' provare.</summary>
+    NonRilasciato = 0,
+    /// <summary>La funzionalita' c'e' e tocca a noi provarla: la nota dice che cosa stiamo aspettando, se serve. Stesso stato
+    /// "Da eseguire" di un Test previsto, con in piu' motivo e due date.</summary>
+    DaEseguire = 1,
 }
 
 public enum OrigineStatoFunzionalita

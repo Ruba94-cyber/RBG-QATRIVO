@@ -52,7 +52,7 @@ public sealed class CampoSegnalazioneReteRiga : ViewModelBase
 /// esecuzione/condizione: la NC/CR serve qui a tracciare bug e richieste di miglioramento sia da Test sia da
 /// segnalazioni di rete, non a rieseguire nulla.
 /// </summary>
-public partial class SegnalazioneReteEditorViewModel : ViewModelBase
+public partial class SegnalazioneReteEditorViewModel : ViewModelBase, IScorciatoiePagina
 {
     private readonly AppState _state;
     private readonly Action _torna;
@@ -354,7 +354,7 @@ public partial class SegnalazioneReteEditorViewModel : ViewModelBase
         RicostruisciCampiStrumento();
 
         SegnalazioniSorelle = Nc.GruppoSegnalazioneUid.HasValue && state.CartellaValida
-            ? state.NonConformita.GetAll()
+            ? state.NonConformita.PeekAllReadOnly()
                 .Where(n => n.GruppoSegnalazioneUid == Nc.GruppoSegnalazioneUid && n.Id != Nc.Id)
                 .Select(n => n.Id).OrderBy(x => x, StringComparer.OrdinalIgnoreCase).ToList()
             : new List<string>();
@@ -546,6 +546,7 @@ public partial class SegnalazioneReteEditorViewModel : ViewModelBase
 
     private void AggiornaCampiVisualOperazione(OperazioneSegnalazione operazione)
     {
+        ScollegaCampiVisualOperazione(operazione);
         var strumento = _state.CartellaValida && !string.IsNullOrWhiteSpace(StrumentoSelezionato)
             ? _state.Master.Strumenti.Load().FirstOrDefault(s => s.Nome.Equals(StrumentoSelezionato, StringComparison.OrdinalIgnoreCase))
             : null;
@@ -554,6 +555,27 @@ public partial class SegnalazioneReteEditorViewModel : ViewModelBase
             strumenti, operazione.ValoriStrumenti, TipoAmbitoCampo.PerOperazione, _state.OperatoreCorrente?.ValoriDefaultCampi);
         operazione.CampiVisual = diretti;
         operazione.GruppiVisual = gruppi;
+        foreach (var campo in diretti) campo.PropertyChanged += OnCampoOperazioneChanged;
+        foreach (var gruppo in gruppi)
+            foreach (var campo in gruppo.Campi)
+                campo.PropertyChanged += OnCampoOperazioneChanged;
+    }
+
+    private void ScollegaCampiVisualOperazione(OperazioneSegnalazione operazione)
+    {
+        if (operazione.CampiVisual != null)
+            foreach (var campo in operazione.CampiVisual) campo.PropertyChanged -= OnCampoOperazioneChanged;
+        if (operazione.GruppiVisual != null)
+            foreach (var gruppo in operazione.GruppiVisual)
+                foreach (var campo in gruppo.Campi)
+                    campo.PropertyChanged -= OnCampoOperazioneChanged;
+    }
+
+    private void OnCampoOperazioneChanged(object? sender, System.ComponentModel.PropertyChangedEventArgs e)
+    {
+        if (!PuoModificare) return;
+        if (e.PropertyName is nameof(CampoStrumentoValore.Valore) or nameof(CampoStrumentoValore.ValoreCheckbox))
+            ModificheNonSalvate = true;
     }
 
     private void SincronizzaOperazioniVisual()
@@ -1201,7 +1223,7 @@ public partial class SegnalazioneReteEditorViewModel : ViewModelBase
     [RelayCommand]
     private void RimuoviAllegato(Allegato? allegato)
     {
-        if (allegato == null) return;
+        if (!PuoModificare || allegato == null) return;
         _rimozioniAllegati.Accoda(allegato);
         Nc.Allegati.Remove(allegato);
         AllegatiVisual.Remove(allegato);
@@ -1269,5 +1291,19 @@ public partial class SegnalazioneReteEditorViewModel : ViewModelBase
         var voce = await SelezionaDialogService.Scegli("Scegli owner",
             OperatoriDisponibili.Select(o => new VoceSelezionabile { Valore = o, TestoPrincipale = o, TestoRicerca = o }).ToList());
         if (voce != null) Owner = (string)voce.Valore;
+    }
+
+    bool IScorciatoiePagina.SalvaDaTastiera()
+    {
+        if (!PuoSalvare) return false;
+        SalvaCommand.Execute(null);
+        return true;
+    }
+
+    bool IScorciatoiePagina.AnnullaDaTastiera()
+    {
+        if (!PuoAnnullare) return false;
+        AnnullaCommand.Execute(null);
+        return true;
     }
 }

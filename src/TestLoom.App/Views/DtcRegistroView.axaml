@@ -37,6 +37,8 @@
                     IsVisible="{Binding PuoAssociareSelezionate}" AutomationProperties.AutomationId="DtcRegistro_AssociaSelezionate_Button" />
             <Button Classes="Secondary" Content="{Binding TestoAssociaDaRequisito}" Command="{Binding AssociaDaRequisitoCommand}"
                     IsEnabled="{Binding PuoAssociareDaRequisito}" AutomationProperties.AutomationId="DtcRegistro_AssociaDaRequisito_Button" />
+            <Button Classes="Secondary" Content="{Binding Source={x:Static services:LocalizationService.Instance}, Path=Lingua, Converter={x:Static services:TraduciConverter.Instance}, ConverterParameter=DtcRegistroEsportaDiagnosiDfc}"
+                    Click="OnEsportaDiagnosiDfc" IsEnabled="{Binding PuoEsportare}" AutomationProperties.AutomationId="DtcRegistro_EsportaDiagnosiDfc_Button" />
             <Button Classes="Primary" Content="{Binding Source={x:Static services:LocalizationService.Instance}, Path=Lingua, Converter={x:Static services:TraduciConverter.Instance}, ConverterParameter=DtcRegistroEsportaExcel}"
                     Click="OnEsportaExcel" IsEnabled="{Binding PuoEsportare}" AutomationProperties.AutomationId="DtcRegistro_EsportaExcel_Button" />
         </WrapPanel>
@@ -50,7 +52,7 @@
 
         <Grid Grid.Row="3" RowDefinitions="*,Auto,Auto" Margin="0,8,0,0">
             <TextBlock Grid.Row="0" Classes="Muted" HorizontalAlignment="Center" VerticalAlignment="Center" ZIndex="1" IsVisible="{Binding NessunRisultato}" Text="{Binding Source={x:Static services:LocalizationService.Instance}, Path=Lingua, Converter={x:Static services:TraduciConverter.Instance}, ConverterParameter=DtcRegistroNessunaOperazione}" AutomationProperties.AutomationId="DtcRegistro_Vuoto_Text" />
-            <DataGrid Grid.Row="0" x:Name="DtcRegistro_Righe_Grid" services:TableLayoutPreferences.TableId="guasto-registro" ItemsSource="{Binding Righe}" SelectedItem="{Binding Selezionata}" SelectionMode="Extended" SelectionChanged="OnSelezioneCambiata"
+            <DataGrid Grid.Row="0" x:Name="DtcRegistro_Righe_Grid" services:GrigliaStabile.Attiva="True" services:TableLayoutPreferences.TableId="guasto-registro" ItemsSource="{Binding Righe}" SelectedItem="{Binding Selezionata}" SelectionMode="Extended" SelectionChanged="OnSelezioneCambiata"
                       IsReadOnly="True" AutoGenerateColumns="False" CanUserResizeColumns="True"
                       HorizontalScrollBarVisibility="Auto" VerticalScrollBarVisibility="Auto"
                       GridLinesVisibility="Horizontal" HeadersVisibility="Column"
@@ -59,7 +61,7 @@
                     <DataGridTextColumn Header="{Binding Source={x:Static services:LocalizationService.Instance}, Path=Lingua, Converter={x:Static services:TraduciConverter.Instance}, ConverterParameter=DtcRegistroColVeicolo}" Binding="{Binding VeicoloVisualizzato}" Width="170" MinWidth="120" />
                     <DataGridTextColumn Header="{Binding Source={x:Static services:LocalizationService.Instance}, Path=Lingua, Converter={x:Static services:TraduciConverter.Instance}, ConverterParameter=DtcRegistroColEcu}" Binding="{Binding EcuVisualizzata}" Width="150" MinWidth="100" />
                     <DataGridTextColumn Header="{Binding Source={x:Static services:LocalizationService.Instance}, Path=Lingua, Converter={x:Static services:TraduciConverter.Instance}, ConverterParameter=DtcRegistroColRequisito}" Binding="{Binding RequisitoVisualizzato}" Width="190" MinWidth="130" />
-                    <DataGridTextColumn Header="{Binding Source={x:Static services:LocalizationService.Instance}, Path=Lingua, Converter={x:Static services:TraduciConverter.Instance}, ConverterParameter=DtcRegistroColAssociazione}" Binding="{Binding StatoAssociazioneTesto}" Width="130" MinWidth="100" />
+                    <DataGridTextColumn Header="{Binding Source={x:Static services:LocalizationService.Instance}, Path=Lingua, Converter={x:Static services:TraduciConverter.Instance}, ConverterParameter=DtcRegistroColAssociazione}" Binding="{Binding StatoAssociazioneTesto}" Width="150" MinWidth="100" />
                     <DataGridTextColumn Header="{Binding Source={x:Static services:LocalizationService.Instance}, Path=Lingua, Converter={x:Static services:TraduciConverter.Instance}, ConverterParameter=DtcRegistroColDtc}" Binding="{Binding Guasto}" Width="135" MinWidth="100" />
                     <DataGridTextColumn Header="{Binding Source={x:Static services:LocalizationService.Instance}, Path=Lingua, Converter={x:Static services:TraduciConverter.Instance}, ConverterParameter=DtcRegistroColPasso}" Binding="{Binding PassoTesto}" Width="155" MinWidth="120" />
                     <DataGridTextColumn Header="{Binding Source={x:Static services:LocalizationService.Instance}, Path=Lingua, Converter={x:Static services:TraduciConverter.Instance}, ConverterParameter=DtcRegistroColEsito}" Binding="{Binding EsitoTesto}" Width="190" MinWidth="130" />
@@ -115,12 +117,18 @@
 
         <Grid Grid.Row="4" ColumnDefinitions="Auto,*,Auto" Margin="0,10,0,0">
             <StackPanel Grid.Column="0" Orientation="Horizontal" Spacing="8">
-                <Button Classes="Secondary" Content="◀" Command="{Binding PaginaPrecedenteCommand}" IsEnabled="{Binding PuoPaginaPrecedente}"
-                        ToolTip.Tip="{Binding Source={x:Static services:LocalizationService.Instance}, Path=Lingua, Converter={x:Static services:TraduciConverter.Instance}, ConverterParameter=TestListPaginaPrecedenteTip}"
+                <Button Classes="Secondary" Content="⏮" Command="{Binding PrimaPaginaCommand}" IsEnabled="{Binding PuoPaginaPrecedente}"
+                        ToolTip.Tip="{Binding Source={x:Static services:LocalizationService.Instance}, Path=Lingua, Converter={x:Static services:TraduciConverter.Instance}, ConverterParameter=TestListPrimaPaginaTip}" AutomationProperties.Name="{Binding Source={x:Static services:LocalizationService.Instance}, Path=Lingua, Converter={x:Static services:TraduciConverter.Instance}, ConverterParameter=TestListPrimaPaginaTip}"
+                        AutomationProperties.AutomationId="DtcRegistro_PrimaPagina_Button" />
+                <Button Classes="Secondary" Content="‹" Command="{Binding PaginaPrecedenteCommand}" IsEnabled="{Binding PuoPaginaPrecedente}"
+                        ToolTip.Tip="{Binding Source={x:Static services:LocalizationService.Instance}, Path=Lingua, Converter={x:Static services:TraduciConverter.Instance}, ConverterParameter=TestListPaginaPrecedenteTip}" AutomationProperties.Name="{Binding Source={x:Static services:LocalizationService.Instance}, Path=Lingua, Converter={x:Static services:TraduciConverter.Instance}, ConverterParameter=TestListPaginaPrecedenteTip}"
                         AutomationProperties.AutomationId="DtcRegistro_PaginaPrecedente_Button" />
-                <Button Classes="Secondary" Content="▶" Command="{Binding PaginaSuccessivaCommand}" IsEnabled="{Binding PuoPaginaSuccessiva}"
-                        ToolTip.Tip="{Binding Source={x:Static services:LocalizationService.Instance}, Path=Lingua, Converter={x:Static services:TraduciConverter.Instance}, ConverterParameter=TestListPaginaSuccessivaTip}"
+                <Button Classes="Secondary" Content="›" Command="{Binding PaginaSuccessivaCommand}" IsEnabled="{Binding PuoPaginaSuccessiva}"
+                        ToolTip.Tip="{Binding Source={x:Static services:LocalizationService.Instance}, Path=Lingua, Converter={x:Static services:TraduciConverter.Instance}, ConverterParameter=TestListPaginaSuccessivaTip}" AutomationProperties.Name="{Binding Source={x:Static services:LocalizationService.Instance}, Path=Lingua, Converter={x:Static services:TraduciConverter.Instance}, ConverterParameter=TestListPaginaSuccessivaTip}"
                         AutomationProperties.AutomationId="DtcRegistro_PaginaSuccessiva_Button" />
+                <Button Classes="Secondary" Content="⏭" Command="{Binding UltimaPaginaCommand}" IsEnabled="{Binding PuoPaginaSuccessiva}"
+                        ToolTip.Tip="{Binding Source={x:Static services:LocalizationService.Instance}, Path=Lingua, Converter={x:Static services:TraduciConverter.Instance}, ConverterParameter=TestListUltimaPaginaTip}" AutomationProperties.Name="{Binding Source={x:Static services:LocalizationService.Instance}, Path=Lingua, Converter={x:Static services:TraduciConverter.Instance}, ConverterParameter=TestListUltimaPaginaTip}"
+                        AutomationProperties.AutomationId="DtcRegistro_UltimaPagina_Button" />
             </StackPanel>
             <TextBlock Grid.Column="1" HorizontalAlignment="Center" VerticalAlignment="Center" Classes="Muted"><Run Text="{Binding PaginaCorrente}" /><Run Text=" / " /><Run Text="{Binding PagineTotali}" /></TextBlock>
             <TextBlock Grid.Column="2" Classes="Muted" VerticalAlignment="Center" IsVisible="{Binding MessaggioPagina, Converter={x:Static conv:StringConverters.IsNotNullOrEmpty}}" Text="{Binding MessaggioPagina}" />

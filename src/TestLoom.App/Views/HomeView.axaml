@@ -150,7 +150,7 @@
                 <Border Margin="0,0,12,12" Classes="Card"><StackPanel><TextBlock Text="{Binding Source={x:Static services:LocalizationService.Instance}, Path=Lingua, Converter={x:Static services:TraduciConverter.Instance}, ConverterParameter=NcAperteLabel}" Classes="Muted" TextWrapping="Wrap"/><TextBlock Text="{Binding TotaleNcAperte}" AutomationProperties.AutomationId="Home_Kpi_TotaleNcAperte_Value" FontSize="{DynamicResource KpiNumero}" FontWeight="Bold" Foreground="{DynamicResource DangerBrush}"/></StackPanel></Border>
                 <!-- Change request aperte (non archiviate e non chiuse): cliccabile verso Anomalie / CR. -->
                 <Border Margin="0,0,12,12" Classes="Card">
-                    <Button Classes="Link" Padding="0" HorizontalAlignment="Stretch" HorizontalContentAlignment="Left"
+                    <Button Classes="Link" Padding="0" HorizontalAlignment="Stretch" HorizontalContentAlignment="Left" VerticalAlignment="Stretch" VerticalContentAlignment="Top"
                             Command="{Binding VaiAAnomalieCommand}" AutomationProperties.AutomationId="Home_KpiChangeRequest_Button">
                         <StackPanel>
                             <TextBlock Text="{Binding Source={x:Static services:LocalizationService.Instance}, Path=Lingua, Converter={x:Static services:TraduciConverter.Instance}, ConverterParameter=CrApertaLabel}" Classes="Muted" TextWrapping="Wrap"/>

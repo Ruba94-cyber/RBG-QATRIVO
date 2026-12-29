@@ -1890,14 +1890,34 @@ public partial class TestCaseEditorViewModel : ViewModelBase, IDisposable, IScor
     [RelayCommand]
     private async Task AggiungiDtc()
     {
-        if (await DtcManualeGuidatoAnnullatoAsync()) return; // creazione guidata (feedback 2026-11-30, B2)
-        var chiave = DtcInsScelto is { } s
-            ? AggiungiDtcInjection(s.Componente, s.Codice, s.RequisitoId, s.Veicolo ?? DtcInsVeicolo)
-            : AggiungiDtcInjection(DtcInsEcu, DtcInsCodiceManuale, RequisitoDaEtichetta(DtcInsRequisitoSel), DtcInsVeicolo);
+        // Piu' codici letti insieme (separati da spazio, virgola o punto e virgola): stessi componente, veicolo e requisito. Si divide solo se
+        // ogni parte ha l'aspetto di un codice, cosi' un refuso come "P 0123" resta un errore. Quelli non aggiunti restano nel campo.
+        var codici = DtcInsScelto != null ? new[] { "" } : (DtcInsCodiceManuale ?? "")
+            .Split(new[] { ' ', ',', ';', '\t', '\r', '\n' }, StringSplitOptions.RemoveEmptyEntries).Distinct(StringComparer.OrdinalIgnoreCase).ToArray();
+        if (codici.Length == 0) codici = new[] { "" };
+        else if (codici.Length > 1 && !codici.All(DtcOperazioneRegole.HaFormaDtc)) codici = new[] { DtcInsCodiceManuale!.Trim() };
+        var (componente, veicolo, requisito, elenco) = (DtcInsEcu, DtcInsVeicolo, DtcInsRequisitoSel, DtcInsScelto);
+        var rimasti = new List<string>();
+        string? chiave = null;
+        var aggiunti = 0;
+        foreach (var codice in codici)
+        {
+            if (elenco == null && codice.Length > 0) { DtcInsScelto = null; DtcInsCodiceManuale = codice; DtcInsRequisitoSel = requisito; }
+            if (await DtcManualeGuidatoAnnullatoAsync()) { rimasti.Add(codice); continue; } // creazione guidata (feedback 2026-11-30, B2)
+            var errore = DtcInsScelto is { } s
+                ? AggiungiDtcInjection(s.Componente, s.Codice, s.RequisitoId, s.Veicolo ?? DtcInsVeicolo)
+                : AggiungiDtcInjection(componente, codice, RequisitoDaEtichetta(requisito), veicolo);
+            if (errore == null) aggiunti++;
+            else { rimasti.Add(codice); chiave ??= errore; }
+        }
         ImpostaErroreDtcIns(chiave);
-        if (chiave != null) return;
+        if (aggiunti == 0)
+        {
+            if (codici.Length > 1) { DtcInsCodiceManuale = string.Join(", ", codici); DtcInsRequisitoSel = requisito; }
+            return;
+        }
         _dtcInsInAggiornamento = true;
-        try { DtcInsScelto = null; DtcInsCodiceManuale = ""; DtcInsRequisitoSel = NessunRequisitoEtichetta; }
+        try { DtcInsScelto = null; DtcInsCodiceManuale = string.Join(", ", rimasti); DtcInsRequisitoSel = rimasti.Count > 0 ? requisito : NessunRequisitoEtichetta; }
         finally { _dtcInsInAggiornamento = false; }
         _dtcInsCache = null;
         ProponiVeicoloEcuDtcIns(avanzaSeCoperta: true);
@@ -2177,9 +2197,9 @@ public partial class TestCaseEditorViewModel : ViewModelBase, IDisposable, IScor
     private static readonly string[] ChiaviGrigliaPianificazione =
         { CampiSistema.StatoLavoro, CampiSistema.Scadenza, CampiSistema.Assegnatario, CampiSistema.AssegnatoDa };
 
-    // Celle fisiche della griglia riservate a questi campi (le altre celle restano fisse: TipoTest in
+    // Celle fisiche della griglia riservate a questi campi (le altre celle restano fisse: TipoTest (0,0) in
     // Dettagli, Severità/Priorità/Data assegnazione in Pianificazione — mai stati configurabili).
-    private static readonly (int Riga, int Colonna)[] CelleDettagli = { (0, 0), (0, 1), (1, 0), (1, 1), (1, 2) };
+    private static readonly (int Riga, int Colonna)[] CelleDettagli = { (0, 1), (0, 2), (1, 0), (1, 1), (1, 2) };
     private static readonly (int Riga, int Colonna)[] CellePianificazione = { (0, 0), (0, 1), (1, 0), (1, 1) };
 
     private IReadOnlyDictionary<string, int> _rangoDettagli =
@@ -2243,15 +2263,15 @@ public partial class TestCaseEditorViewModel : ViewModelBase, IDisposable, IScor
     public int RigaAssegnatoDa => RigaCella(Cella(CellePianificazione, _rangoPianificazione, CampiSistema.AssegnatoDa));
     public int ColonnaAssegnatoDa => ColonnaCella(Cella(CellePianificazione, _rangoPianificazione, CampiSistema.AssegnatoDa));
     // Celle fisse fuori dalla griglia configurabile: Severita' (0,2), Data assegnazione (1,2), Priorita' (2,0) nella Pianificazione;
-    // Tipo test (0,2) nei campi classici di Dettagli.
+    // Tipo test (0,0) nei campi classici di Dettagli.
     public int RigaSeverita => RigaCella((0, 2));
     public int ColonnaSeverita => ColonnaCella((0, 2));
     public int RigaDataAssegnazione => RigaCella((1, 2));
     public int ColonnaDataAssegnazione => ColonnaCella((1, 2));
     public int RigaPriorita => RigaCella((2, 0));
     public int ColonnaPriorita => ColonnaCella((2, 0));
-    public int RigaTipoTest => RigaCella((0, 2));
-    public int ColonnaTipoTest => ColonnaCella((0, 2));
+    public int RigaTipoTest => RigaCella((0, 0));
+    public int ColonnaTipoTest => ColonnaCella((0, 0));
 
     /// <summary>Soglia di larghezza utile (DIP, pagina senza margini) sotto la quale le card multi-colonna dell'editor vanno a una
     /// colonna e i link di sezione diventano il menu "Vai a". Il test headless la verifica a 1280x672 (modo Compatto).</summary>
@@ -4446,6 +4466,7 @@ public partial class TestCaseEditorViewModel : ViewModelBase, IDisposable, IScor
         OnPropertyChanged(nameof(EcuDisponibili));
         OnPropertyChanged(nameof(FunzionalitaDisponibili));
         ValutaFuoriCategoria();
+        ValutaCandidati();
         ModificheNonSalvate = true;
     }
 
@@ -4800,8 +4821,10 @@ public partial class TestCaseEditorViewModel : ViewModelBase, IDisposable, IScor
             // Il coordinatore statico mantiene il gate per tutta la cleanup; il finally del recovery condivide
             // lo stesso task exact-session invece di lasciare il lock occupato mentre il dialogo termina.
             FermaHeartbeat();
-            RilascioLockDopoDisposePerTest = LockGate.RilasciaSessioneEsattaConRetryAsync(
-                _state.Locks, percorsoSessione, sessioneLock);
+            var rilascio = LockGate.RilasciaSessioneEsattaConRetryAsync(_state.Locks, percorsoSessione, sessioneLock);
+            RilascioLockDopoDisposePerTest = rilascio;
+            if (PrelevaPuliziaAbbandono() is { } pulizia)
+                _ = rilascio.ContinueWith(_ => AccodaPuliziaAbbandono(pulizia), TaskScheduler.Default);
         }
         else if (acquisizioneInCorso || recuperoInCorso)
             FermaHeartbeat(); // l'acquisizione ancora sotto gate o il finally del recovery gestiscono il rilascio esatto.
@@ -5273,6 +5296,23 @@ public partial class TestCaseEditorViewModel : ViewModelBase, IDisposable, IScor
                 $"The NC file {nuova.Id} cannot be read. Save stopped: {errore}",
                 $"Le fichier NC {nuova.Id} est illisible. Enregistrement interrompu : {errore}"));
         return esistente.Uid != nuova.Uid;
+    }
+
+    /// <summary>Ultimo record che SalvaCoreAsync scrivera' di sicuro dopo il Test, nello stesso ordine (segnalazioni e NC nuove, NC
+    /// aggiornate, NC eliminate, segnalazioni aggiornate). Le CR restano fuori: vengono riscritte solo se cambia il loro stato, che
+    /// e' ricalcolabile. Null se il salvataggio tocca solo il Test.</summary>
+    private string? UltimoFileCollegatoDelSalvataggio()
+    {
+        foreach (var uid in _segnalazioniDaAggiornare.Keys.Reverse())
+            if (!_segnalazioniNuove.Any(x => x.Uid == uid) && _state.Segnalazioni.Get(uid) != null) return _state.Paths.SegnalazioneFile(uid);
+        if (_anomalieDaEliminare.Count > 0) return null; // gia' protette prima del salvataggio (SalvaSicuro)
+        foreach (var uid in _anomalieDaAggiornare.Keys.Reverse())
+            if (!_anomalieNuove.Any(x => x.Uid == uid) && _state.NonConformita.GetByUid(uid) is { } nc) return _state.Paths.NonConformitaFile(nc.Id);
+        var ncNuova = _anomalieNuove.LastOrDefault(x => !_salvatiInQuestoSalva.Contains(x.Uid));
+        if (ncNuova != null && !string.IsNullOrWhiteSpace(ncNuova.Id) && !IdNuovaNcOccupatoDaAltra(ncNuova))
+            return _state.Paths.NonConformitaFile(ncNuova.Id);
+        var segNuova = _segnalazioniNuove.LastOrDefault(x => !_salvatiInQuestoSalva.Contains(x.Uid));
+        return segNuova == null ? null : _state.Paths.SegnalazioneFile(segNuova.Uid);
     }
 
     private void SalvaNcNuovaRisolvendoCollisioneId(NonConformita nuova)
@@ -5862,8 +5902,11 @@ public partial class TestCaseEditorViewModel : ViewModelBase, IDisposable, IScor
         ImpostaModificabilita(diretti, gruppi);
     }
 
-    private void AggiornaCampiVisualCondizione(Condizione condizione) => AggiornaCampiVisualCondizione(condizione,
-        _tuttiGliStrumenti.Where(s => StrumentiOptions.Any(o => o.Selezionato && o.Valore.Equals(s.Nome, StringComparison.OrdinalIgnoreCase))).ToList());
+    private void AggiornaCampiVisualCondizione(Condizione condizione)
+    {
+        AggiornaCampiVisualCondizione(condizione,
+            _tuttiGliStrumenti.Where(s => StrumentiOptions.Any(o => o.Selezionato && o.Valore.Equals(s.Nome, StringComparison.OrdinalIgnoreCase))).ToList());
+    }
 
     private void AggiornaCampiVisualCondizione(Condizione condizione, List<StrumentoDiagnostico> strumentiSelezionati)
     {
@@ -5884,7 +5927,9 @@ public partial class TestCaseEditorViewModel : ViewModelBase, IDisposable, IScor
     private (List<CampoStrumentoValore> Diretti, List<GruppoCampiStrumento> Gruppi) SpaccaPerGruppo(
         IEnumerable<StrumentoDiagnostico> strumenti, Dictionary<string, string> valori, TipoAmbitoCampo ambito,
         bool materializzaDefault = true) =>
-        CampoStrumentoValoreLayout.SpaccaPerGruppo(strumenti, valori, ambito,
+        CampoStrumentoValoreLayout.SpaccaPerGruppo(
+            strumenti,
+            valori, ambito,
             _state.OperatoreCorrente?.ValoriDefaultCampi, materializzaDefault);
 
     /// <summary>"Ricorda come mio default" (feedback utente 2026-08-24, punto 3): il valore corrente del campo
@@ -6394,7 +6439,11 @@ public partial class TestCaseEditorViewModel : ViewModelBase, IDisposable, IScor
     private Task<LetturaLockAltrui> LeggiLockAltroAsync(string percorso)
     {
         var operatore = _state.Config.OperatoreAttivo;
-        return Task.Run(() => _state.Locks.GetForeignActiveLock(percorso, operatore));
+        return Task.Run(async () =>
+        {
+            await LockGate.AttendiRilasciPropriAsync(percorso);
+            return _state.Locks.GetForeignActiveLock(percorso, operatore);
+        });
     }
 
     /// <summary>Aggiorna il banner non bloccante di AvvisoAltraPostazioneVisibile/Testo. Chiamato all'apertura
@@ -6768,16 +6817,17 @@ public partial class TestCaseEditorViewModel : ViewModelBase, IDisposable, IScor
         var baselineSw = RevisioneCorrente?.BaselineSw ?? "";
         var baselineHw = RevisioneCorrente?.BaselineHw ?? "";
         CandidatiIterazione = DuplicateDetectionService.TrovaCandidatiIterazione(
-            archivio, TestCase.Componente.AsEnumerable(), TestCase.RequisitoId, TestCase.Funzionalita, TestCase.TestTemplateUid, baselineSw, baselineHw, TestCase.Id);
+            archivio, TestCase.Componente.AsEnumerable(), TestCase.RequisitoId, TestCase.Funzionalita, TestCase.TestTemplateUid, baselineSw, baselineHw, TestCase.Id, TestCase.VeicoliEffettivi);
         CandidatiCorrelati = DuplicateDetectionService.TrovaCandidatiCorrelati(
             archivio, TestCase.Componente.AsEnumerable(), TestCase.RequisitoId, TestCase.Funzionalita, TestCase.TestTemplateUid, TestCase.Id);
     }
 
     [RelayCommand]
-    private void ApriCandidato(TestCase? candidato)
+    private void ContinuaCandidato(TestCaseCandidato? candidato)
     {
-        if (candidato == null) return;
-        _tornaAllaLista(); // torna alla lista; l'utente riapre il candidato da lì per aggiungere l'iterazione
+        // Passa al Test esistente gia' in modifica. La conferma per i dati inseriti qui la chiede la navigazione (una sola volta).
+        if (candidato == null || !IsNew || _navigaATestInModifica == null) return;
+        _navigaATestInModifica(candidato.TestCase.Id);
     }
 
     [RelayCommand]
@@ -6849,10 +6899,13 @@ public partial class TestCaseEditorViewModel : ViewModelBase, IDisposable, IScor
         if (TestCase.Veicoli.Count == 0) TestCase.Veicolo = "";
         TestCase.NormalizzaVeicoli();
         AllineaContestoVeicolo();
+#pragma warning disable MVVMTK0034 // reset silenzioso della selezione senza scatenare OnVeicoloSelezionatoChanged
         SetProperty(ref veicoloSelezionato, "", nameof(VeicoloSelezionato));
+#pragma warning restore MVVMTK0034
         OnPropertyChanged(nameof(EcuDisponibili));
         OnPropertyChanged(nameof(FunzionalitaDisponibili));
         ValutaFuoriCategoria();
+        ValutaCandidati();
         ModificheNonSalvate = true;
     }
 
@@ -6871,6 +6924,7 @@ public partial class TestCaseEditorViewModel : ViewModelBase, IDisposable, IScor
         OnPropertyChanged(nameof(EcuDisponibili));
         OnPropertyChanged(nameof(FunzionalitaDisponibili));
         ValutaFuoriCategoria();
+        ValutaCandidati();
         ModificheNonSalvate = true;
     }
 
@@ -7506,7 +7560,7 @@ public partial class TestCaseEditorViewModel : ViewModelBase, IDisposable, IScor
     private async Task DuplicaTestCoreAsync()
     {
         if (IsNew) return;
-        if (ModificheNonSalvate && !await ConfirmService.ConfermaAbbandonoModifiche()) return;
+        if (ModificheNonSalvate && !await ConfirmService.ConfermaAbbandonoModifiche(this)) return;
 
         var bozza = new TestCase
         {
@@ -8040,6 +8094,7 @@ public partial class TestCaseEditorViewModel : ViewModelBase, IDisposable, IScor
                 AccodaTestDifferito();
                 return;
             }
+            WorkflowTransactionService.ProteggiUltimoFile(UltimoFileCollegatoDelSalvataggio());
             _state.TestCases.Save(TestCase, !_salvatoSuDisco, _salvatoSuDisco ? _snapshot?.RevisioneDati : null);
             _salvatoSuDisco = true;
             EsitoSalvataggio = EsitoSalvataggioTest.SalvatoERiconciliato;
@@ -8319,6 +8374,7 @@ public partial class TestCaseEditorViewModel : ViewModelBase, IDisposable, IScor
                 MessaggioRilascioLock = LocalizationService.Instance.Traduci("LockSbloccoNonRiuscito");
                 return;
             }
+            AccodaPuliziaAbbandono(PrelevaPuliziaAbbandono());
             _tornaAllaLista();
         }
         finally
@@ -8366,7 +8422,7 @@ public partial class TestCaseEditorViewModel : ViewModelBase, IDisposable, IScor
     bool IScorciatoiePagina.SalvaDaTastiera()
     {
         if (!MostraAzioniModifica) return false;
-        SalvaCommand.Execute(null);
+        SalvaSicuroCommand.Execute(null);
         return true;
     }
 

@@ -99,6 +99,9 @@ public partial class TestCaseEditorViewModel
         if (e.PropertyName == nameof(RevisioneVisualizzata) && VisualizzaStorico)
             RimuoviDefaultMaterializzatiDallaRevisioneStorica();
 
+        // Salvato (o tornato pulito) dopo la conferma: non e' piu' un abbandono, nessuna cleanup ritardata.
+        if (e.PropertyName == nameof(ModificheNonSalvate) && !ModificheNonSalvate) PrelevaPuliziaAbbandono();
+
         if (e.PropertyName == nameof(InModifica) && !IsNew)
         {
             if (InModifica) AvviaAutosaveModificaEsistente();
@@ -381,6 +384,11 @@ public partial class TestCaseEditorViewModel
     /// </summary>
     [RelayCommand]
     private async Task SalvaSicuro()
+    {
+        await SalvaSicuroCoreAsync();
+    }
+
+    private async Task SalvaSicuroCoreAsync()
     {
         if (!_state.CartellaValida || !InModifica)
         {
@@ -712,8 +720,14 @@ public partial class TestCaseEditorViewModel
         RevisioneVisualizzata = RevisioneCorrente;
         SincronizzaCondizioniVisual();
 
-        AllegatiVisual.Clear();
-        foreach (var allegato in TestCase.Allegati) AllegatiVisual.Add(allegato);
+        var eraPronto = _attachmentTrackingReady;
+        _attachmentTrackingReady = false;
+        try
+        {
+            AllegatiVisual.Clear();
+            foreach (var allegato in TestCase.Allegati) AllegatiVisual.Add(allegato);
+        }
+        finally { _attachmentTrackingReady = eraPronto; }
         AggiornaEvidenzeOperazioni();
 
         try { _state.RicaricaTutto(); }

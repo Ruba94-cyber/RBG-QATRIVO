@@ -37,7 +37,8 @@ public sealed class SessioneOperatoreStaleHeadlessTests
             {
                 if (main is not null) main.Dispose();
                 else state.Dispose();
-                if (Directory.Exists(cartella)) Directory.Delete(cartella, recursive: true);
+                // Una lettura in background puo' tenere ancora aperto un file: la pulizia non decide l'esito del test.
+                try { Directory.Delete(cartella, recursive: true); } catch (IOException) { }
             }
         });
     }

@@ -193,7 +193,7 @@ public sealed class ImportExcelPosizionaleTests : IDisposable
         var wsIt = wb.Worksheets.Add("Italiano");
         wsIt.Cell(1, 1).Value = "ID"; wsIt.Cell(1, 2).Value = "Requisito";
         wsIt.Cell(2, 1).Value = "ST01"; wsIt.Cell(2, 2).Value = "La centralina deve essere programmabile via connettore EOBD.";
-        var percorso = Path.Combine(_dir, "req_import_bilingue.xlsx");
+        var percorso = Path.Combine(_dir, "req_bilingue.xlsx");
         wb.SaveAs(percorso);
 
         var vm = new RequisitiViewModel(state);

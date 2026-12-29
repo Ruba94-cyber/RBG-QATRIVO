@@ -328,4 +328,29 @@ public sealed class TestCaseAutoForkMergeServiceTests : IDisposable
         Assert.Equal(0, report.TotaleForkEsaminati);
         Assert.Single(a.Repo.JournalForks);
     }
+
+    [Fact]
+    public void RevisioneSuccessivaAlFork_NonEleggibile_NonSovrascriveModificheSuccessive()
+    {
+        var a = CreaPostazione("A", "device-aaaa");
+        var b = CreaPostazione("B", "device-bbbb");
+        var id = CreaBaseCondivisa(a, b, "TC-AUTO-REV3");
+
+        SalvaDueRamiDivergentiESincronizza(a, b, id,
+            mutaA: tc => tc.Descrizione = "modifica ramo A",
+            mutaB: tc => tc.DescrizioneBreve = "modifica ramo B");
+
+        // Una revisione 3 viene scritta sopra il ramo vincente prima che parta il merge automatico del fork rev 2.
+        var corrente = a.Repo.LoadCurrent(a.Repo.GetById(id)!)!;
+        corrente.Descrizione = "edit rev 3 da preservare";
+        a.Repo.Save(corrente, isNew: false, revisioneAttesa: corrente.RevisioneDati);
+        var revPrimaDelMerge = a.Repo.LoadCurrent(a.Repo.GetById(id)!)!.RevisioneDati;
+
+        var report = TestCaseAutoForkMergeService.EseguiSuForkNoti(a.Paths, a.Repo);
+
+        Assert.Equal(0, report.Applicati);
+        var dopo = a.Repo.LoadCurrent(a.Repo.GetById(id)!)!;
+        Assert.Equal(revPrimaDelMerge, dopo.RevisioneDati);
+        Assert.Equal("edit rev 3 da preservare", dopo.Descrizione);
+    }
 }

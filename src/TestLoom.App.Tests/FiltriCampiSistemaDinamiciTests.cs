@@ -54,6 +54,8 @@ public sealed class FiltriCampiSistemaDinamiciTests : IDisposable
         nuovo.Etichetta = etichetta;
         nuovo.UsabileComeFiltro = usabileComeFiltro;
         await vm.SalvaCommand.ExecuteAsync(null);
+        // Il lock si rilascia dopo il salvataggio: come fa l'app, si attende prima di riaprire l'editor.
+        if (vm.RilascioSessioneLockInCorso is { } rilascio) await rilascio.WaitAsync(TimeSpan.FromSeconds(30));
         Assert.False(vm.HaMessaggioErrore, vm.MessaggioErrore);
         Assert.False(string.IsNullOrWhiteSpace(nuovo.Chiave));
         return nuovo.Chiave;
@@ -68,6 +70,8 @@ public sealed class FiltriCampiSistemaDinamiciTests : IDisposable
         if (usabileComeFiltro is { } usabile) voce.UsabileComeFiltro = usabile;
         if (archivia) vm.ArchiviaCommand.Execute(voce);
         await vm.SalvaCommand.ExecuteAsync(null);
+        // Il lock si rilascia dopo il salvataggio: come fa l'app, si attende prima di riaprire l'editor.
+        if (vm.RilascioSessioneLockInCorso is { } rilascio) await rilascio.WaitAsync(TimeSpan.FromSeconds(30));
         Assert.False(vm.HaMessaggioErrore, vm.MessaggioErrore);
     }
 

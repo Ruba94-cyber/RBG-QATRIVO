@@ -7,10 +7,16 @@ namespace TestLoom.App.ViewModels;
 /// <summary>Riga del pannello di correzione del Master (6.6.1, fase 2): una combinazione sottostante a una cella della matrice.
 /// Fonte = esito eseguito più recente su un altro veicolo della stessa componente (propagazione del "!"), se esiste.</summary>
 public sealed record RigaCorrezioneStato(string Funzionalita, string Componente, string Veicolo, StatoCombinazioneMatrice Stato,
-    bool ManualeVincente, bool ManualeSuperato, bool Propagabile, FonteStatoPropagato? Fonte);
+    bool ManualeVincente, bool ManualeSuperato, bool Propagabile, FonteStatoPropagato? Fonte,
+    StatoFunzionalitaEcuVeicolo? Decisione = null)
+{
+    /// <summary>"Non rilasciato" e "Da eseguire" (con motivo) spiegano un test che manca: dopo un esito eseguito non hanno effetto.</summary>
+    public bool AmmetteRilascio => Stato is not (StatoCombinazioneMatrice.Conforme or StatoCombinazioneMatrice.NonConforme or StatoCombinazioneMatrice.ConformeConDeviazioni);
+}
 
 /// <summary>Scelta del Master per una riga del pannello: valore manuale oppure propagazione dalla fonte indicata.</summary>
-public sealed record CorrezioneRigaStato(string Funzionalita, string Componente, string Veicolo, Esito? EsitoManuale, bool Propaga, FonteStatoPropagato? Fonte);
+public sealed record CorrezioneRigaStato(string Funzionalita, string Componente, string Veicolo, Esito? EsitoManuale, bool Propaga, FonteStatoPropagato? Fonte,
+    StatoRilascio? Rilascio = null, DateTime? DueDate = null);
 
 /// <summary>Indice dei migliori candidati di propagazione per le combinazioni della cella aggregata. Costruito con una
 /// sola enumerazione dell'archivio prima di comporre le righe del pannello.</summary>
@@ -286,11 +292,14 @@ public partial class ReportViewModel
             .ToArray();
         var manuali = _state.Master.StatiFunzionalitaEcuVeicolo.Load();
         var indiceFonti = IndiceFontiStatoPropagato.Crea(
-            _state.TestCases.GetAll(), _state.Master.Componente.Load(), manuali, combinazioni);
+            _state.TestCases.GetAll(), _state.Master.Componente.LoadSnapshot(), manuali, combinazioni);
 
+        var decisioni = manuali.GroupBy(StatoFunzionaleManualeService.ChiaveCombinazione, StringComparer.OrdinalIgnoreCase)
+            .ToDictionary(g => g.Key, g => g.OrderByDescending(m => m.UltimaModifica).First(), StringComparer.OrdinalIgnoreCase);
         return combinazioni.Select(c => new RigaCorrezioneStato(
             c.Funzionalita, c.Componente, c.Veicolo, c.Stato, c.ManualeVincente, c.ManualeSuperato, c.Propagabile,
-            indiceFonti.FonteDi(c.Funzionalita, c.Componente, c.Veicolo))).ToArray();
+            indiceFonti.FonteDi(c.Funzionalita, c.Componente, c.Veicolo),
+            decisioni.GetValueOrDefault(c.Funzionalita + "|" + c.Componente + "|" + c.Veicolo))).ToArray();
     }
 
     /// <summary>Applica le scelte del pannello: valori manuali (un'unica decisione per funzionalità ed componente) e propagazioni.
@@ -307,7 +316,7 @@ public partial class ReportViewModel
         }
         if (lista.Any(s => string.IsNullOrWhiteSpace(s.Funzionalita)
                 || string.IsNullOrWhiteSpace(s.Componente) || string.IsNullOrWhiteSpace(s.Veicolo)
-                || (s.Propaga == s.EsitoManuale.HasValue)))
+                || (s.Propaga ? 1 : 0) + (s.EsitoManuale.HasValue ? 1 : 0) + (s.Rilascio.HasValue ? 1 : 0) != 1))
         {
             errore = "Ogni combinazione deve avere un solo esito manuale o una fonte di propagazione valida.";
             return false;
@@ -328,7 +337,7 @@ public partial class ReportViewModel
                 s.Funzionalita, s.Componente, s.Veicolo, StatoCombinazioneMatrice.DaDecidere,
                 false, false, true)).ToArray();
             var indiceCorrente = IndiceFontiStatoPropagato.Crea(
-                _state.TestCases.GetAll(), _state.Master.Componente.Load(),
+                _state.TestCases.GetAll(), _state.Master.Componente.LoadSnapshot(),
                 _state.Master.StatiFunzionalitaEcuVeicolo.Load(), combinazioni);
             foreach (var scelta in richiestePropagazione)
             {
@@ -350,7 +359,7 @@ public partial class ReportViewModel
         // di WorkflowTransactionService: un involucro esterno non sarebbe atomico.
         var decisioni = lista.Select(s => new DecisioneStatoFunzionale(
             s.Funzionalita, s.Componente, s.Veicolo, s.EsitoManuale,
-            s.Propaga ? s.Fonte : null)).ToList();
+            s.Propaga ? s.Fonte : null, s.Rilascio, s.DueDate)).ToList();
         if (!StatoFunzionaleManualeService.ApplicaDecisioni(
                 _state.Master.StatiFunzionalitaEcuVeicolo, decisioni, nota,
                 _state.Config.OperatoreAttivo, _state.EMaster, out errore))

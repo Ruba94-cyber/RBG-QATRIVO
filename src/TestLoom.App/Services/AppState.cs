@@ -22,6 +22,7 @@ public class AppState : IDisposable
     private IReadOnlyList<(string WorkingUnitRev, string Firma)> _wuDaDecidereCorrenti = Array.Empty<(string, string)>();
     private readonly bool _runBackgroundMaintenance;
     private Task? _backgroundMaintenanceTask;
+    private int _manutenzionePeriodicaInCorso;
     // Annullamento cooperativo della manutenzione in background alla chiusura: fra una fase e l'altra, vedi Dispose.
     private readonly CancellationTokenSource _annullaManutenzione = new();
     private CancellationTokenSource? _backupCts;
@@ -119,8 +120,14 @@ public class AppState : IDisposable
 
     private void FermaCodaModificheLocali()
     {
-        try { _replayCodaModifiche?.Dispose(); } catch { }
+        var replay = _replayCodaModifiche;
         _replayCodaModifiche = null;
+        if (replay == null) return;
+        DatiRicaricati -= replay.Poke;
+        CambiamentiSuDiscoRilevati -= replay.Poke;
+        replay.ConflictDetected -= SegnalaConflittoCoda;
+        replay.AttentionNeeded -= SegnalaCodaBloccata;
+        try { replay.Dispose(); } catch { }
     }
 
     private void AvviaCodaModificheLocali()
@@ -134,6 +141,7 @@ public class AppState : IDisposable
             var replay = new PendingChangeReplayService(coda, new IPendingChangeApplier[] { new TestPendingChangeApplier(TestCases) },
                 AutorizzaReplayCoda, () => !_disposed && InizializzazioneWorkspaceCompletata && WorkspaceWritePolicy.CanWrite(Paths));
             replay.ConflictDetected += SegnalaConflittoCoda;
+            replay.AttentionNeeded += SegnalaCodaBloccata;
             _replayCodaModifiche = replay;
             DatiRicaricati += replay.Poke;
             CambiamentiSuDiscoRilevati += replay.Poke;
@@ -145,7 +153,7 @@ public class AppState : IDisposable
     /// <summary>Autorizzazione RIVALUTATA al replay: l'operatore deve esistere, essere attivo e non Viewer.</summary>
     private PendingAuthorization AutorizzaReplayCoda(string nome)
     {
-        var op = Master.Operatori.Load().FirstOrDefault(o => string.Equals(o.Nome, nome, StringComparison.Ordinal));
+        var op = Master.Operatori.LoadSnapshot().FirstOrDefault(o => string.Equals(o.Nome, nome, StringComparison.Ordinal));
         if (op == null) return new(false, "operatore inesistente");
         if (op.Disattivo) return new(false, "operatore disattivato");
         if (op.RuoloEffettivo == RuoloOperatore.Viewer) return new(false, "ruolo Viewer: sola lettura");
@@ -167,10 +175,87 @@ public class AppState : IDisposable
             {
                 Destinatario = c.OperatorName, Tipo = "Conflitto",
                 Titolo = LocalizationService.Instance.Traduci("NotificaConflittoTitolo"),
-                Messaggio = motivo, ElementoId = c.EntityId
+                Messaggio = LocalizationService.Instance.Scegli(
+                    $"Mentre lavoravi senza collegamento un'altra persona ha salvato {c.EntityId}. La tua modifica non è stata pubblicata, ma è conservata come bozza. Cosa fare: apri il Test, riprendi la bozza e confronta le due versioni; se non sei Master, chiedi a un Master. Dettaglio: {motivo}",
+                    $"While you were working offline someone else saved {c.EntityId}. Your change was not published but is kept as a draft. What to do: open the Test, resume the draft and compare the two versions; if you are not a Master, ask one. Detail: {motivo}",
+                    $"Pendant que vous travailliez hors connexion, une autre personne a enregistré {c.EntityId}. Votre modification n'a pas été publiée mais est conservée en brouillon. Que faire : ouvrez le Test, reprenez le brouillon et comparez les deux versions ; si vous n'êtes pas Master, demandez à un Master. Détail : {motivo}"),
+                ElementoId = c.EntityId
             });
         }
         catch (Exception ex) { CrashLogService.Registra("Segnalazione conflitto coda locale", ex); }
+    }
+
+    private readonly System.Collections.Concurrent.ConcurrentDictionary<Guid, byte> _codaBloccataSegnalata = new();
+
+    /// <summary>Una sola notifica per modifica (UID = ChangeId, resta unica anche dopo un riavvio); la modifica resta in coda.</summary>
+    internal void SegnalaCodaBloccata(PendingChangeEntry entry, string motivo)
+    {
+        if (_codaBloccataSegnalata.ContainsKey(entry.ChangeId)) return;
+        try
+        {
+            var c = entry.Change;
+            Notifiche.AddDeterministic(new NotificaApp
+            {
+                Uid = entry.ChangeId, Destinatario = c.OperatorName, ElementoId = c.EntityId,
+                Titolo = LocalizationService.Instance.Scegli("Modifica in attesa da troppo tempo",
+                    "Change waiting for too long", "Modification en attente depuis trop longtemps"),
+                Messaggio = LocalizationService.Instance.Scegli(
+                    $"La modifica a {c.EntityId} è ancora solo su questo PC dopo ripetuti tentativi. Resta in coda: controlla la cartella condivisa. Motivo: {motivo}",
+                    $"The change to {c.EntityId} is still only on this PC after repeated attempts. It stays queued: check the shared folder. Reason: {motivo}",
+                    $"La modification de {c.EntityId} est toujours uniquement sur ce PC après plusieurs tentatives. Elle reste en file : vérifiez le dossier partagé. Motif : {motivo}")
+            });
+            _codaBloccataSegnalata[entry.ChangeId] = 0;
+        }
+        catch (Exception ex) { CrashLogService.Registra("Segnalazione coda locale bloccata", ex); }
+    }
+
+    /// <summary>Completa i cataloghi master rimasti in outbox dopo un Unisci/Rinomina/Dividi interrotto (vedi
+    /// <see cref="PhaseDMasterPendingBatchOutbox"/>). Senza outbox non fa nulla.</summary>
+    private void CompletaCataloghiMasterInSospeso()
+    {
+        if (Paths == null || StatoCondivisione.Stato != Models.StatoCondivisione.Operativa || !WorkspaceWritePolicy.CanWrite(Paths)) return;
+        SegnalaEsitoCataloghiMaster(PhaseDMasterPendingBatchOutbox.PubblicaPendenti(Paths));
+    }
+
+    /// <summary>Avvisi all'operatore attivo per i batch completati con conflitti o messi da parte.</summary>
+    internal void SegnalaEsitoCataloghiMaster(EsitoOutboxMaster esito)
+    {
+        var destinatario = Config.OperatoreAttivo;
+        if (string.IsNullOrWhiteSpace(destinatario) || Notifiche == null) return;
+        foreach (var (id, voci) in esito.MessiDaParte)
+        {
+            try
+            {
+                Notifiche.AddDeterministic(new NotificaApp
+                {
+                    Uid = id, Destinatario = destinatario,
+                    Titolo = LocalizationService.Instance.Scegli("Catalogo da completare a mano",
+                        "Catalog to complete by hand", "Catalogue à compléter à la main"),
+                    Messaggio = string.Format(LocalizationService.Instance.Scegli(
+                        "Un'unione, rinomina o divisione ha aggiornato i record ma non il catalogo, e questo PC non può più completarla da solo. I record sono a posto e nulla è stato eliminato. Cosa fare: un Master controlli queste voci del catalogo e, se serve, ripeta la modifica. Voci: {0}",
+                        "A merge, rename or split updated the records but not the catalog, and this PC can no longer complete it by itself. The records are fine and nothing was deleted. What to do: a Master should check these catalog entries and repeat the change if needed. Entries: {0}",
+                        "Une fusion, un renommage ou une division a mis à jour les enregistrements mais pas le catalogue, et ce PC ne peut plus la compléter seul. Les enregistrements sont corrects et rien n'a été supprimé. Que faire : un Master vérifie ces entrées du catalogue et refait la modification si nécessaire. Entrées : {0}"), voci)
+                });
+            }
+            catch (Exception ex) { CrashLogService.Registra("Notifica catalogo messo da parte", ex); }
+        }
+        foreach (var id in esito.ConAvvisi)
+        {
+            try
+            {
+                Notifiche.AddDeterministic(new NotificaApp
+                {
+                    Uid = id, Destinatario = destinatario,
+                    Titolo = LocalizationService.Instance.Scegli("Catalogo completato con conflitti",
+                        "Catalog completed with conflicts", "Catalogue complété avec des conflits"),
+                    Messaggio = LocalizationService.Instance.Scegli(
+                        "Un'operazione interrotta (unione, rinomina o divisione) è stata completata, ma nel frattempo qualcuno aveva cambiato il catalogo. Nulla è andato perso. Cosa fare: un Master apra Impostazioni → Conflitti; se l'elenco è vuoto, controlli che le voci coinvolte siano corrette.",
+                        "An interrupted operation (merge, rename or split) was completed, but someone had changed the catalog meanwhile. Nothing was lost. What to do: a Master should open Settings → Conflicts; if the list is empty, check that the entries involved are correct.",
+                        "Une opération interrompue (fusion, renommage ou division) a été complétée, mais quelqu'un avait modifié le catalogue entre-temps. Rien n'a été perdu. Que faire : un Master ouvre Paramètres → Conflits ; si la liste est vide, il vérifie que les entrées concernées sont correctes.")
+                });
+            }
+            catch (Exception ex) { CrashLogService.Registra("Notifica completamento catalogo master", ex); }
+        }
     }
 
     public Operatore? OperatoreCorrente { get; private set; }
@@ -622,6 +707,7 @@ public class AppState : IDisposable
         }
 
         InizializzazioneWorkspaceCompletata = true;
+        CompletaCataloghiMasterInSospeso();
         AvviaCodaModificheLocali();
         DiagnosticTraceService.Registra("Workspace.Apertura", $"stato={StatoCondivisione.Stato} test={TestCases.Count(includeEliminati: true)} nc={NonConformita.CountAll} durata={swTotale.ElapsedMilliseconds}ms");
 
@@ -1331,6 +1417,9 @@ public class AppState : IDisposable
         // vengono verificati senza creare `.testloom-write-probe` né aggiornare il manifest. Il probe forte resta
         // obbligatorio allo startup e quando si tenta di uscire da uno stato degradato, così un mount/permesso
         // tornato disponibile non viene dichiarato operativo senza aver prima dimostrato una scrittura reale.
+        // Un salvataggio di QUESTA app non e' un altro PC che scrive: si attende che finisca e si rilegge; se dura di piu' questo giro si salta
+        // e lo stato resta quello di prima. Metterla in sola lettura farebbe rifiutare il Salva successivo fino al giro dopo.
+        if (SalvataggioProprioAncoraInCorso()) return;
         var statoPrecedente = StatoCondivisione.Stato;
         var disponibilita = CondivisioneHealthService.VerificaDisponibilitaSenzaScrivere(Config.CartellaCondivisa);
         var preflight = CompatibilitaVersioneService.VerificaSenzaScrivere(Paths, disponibilita);
@@ -1343,8 +1432,9 @@ public class AppState : IDisposable
         {
             // Prima di qualunque lettura dei repository, congela la fotografia se un altro client sta
             // committando. In stato già operativo NON eseguiamo alcun probe mutante: il timer gira ogni cinque minuti.
-            if (!SharedWorkflowTransactionGuard.CanReadConsistently(Paths, out var transactionMessage))
+            if (!SharedWorkflowTransactionGuard.CanReadConsistently(Paths, out var transactionMessage, out var salvataggioProprio))
             {
+                if (salvataggioProprio) return;   // iniziato dopo l'attesa: si rilegge al prossimo giro
                 StatoCondivisione = new EsitoStatoCondivisione
                 {
                     Stato = Models.StatoCondivisione.SolaLettura,
@@ -1393,8 +1483,9 @@ public class AppState : IDisposable
 
         // Se il preflight ci ha lasciati in sola lettura per una ragione non legata alla disponibilità, la
         // barriera resta comunque autorevole e impedisce di leggere un mezzo stato.
-        if (!SharedWorkflowTransactionGuard.CanReadConsistently(Paths, out var finalTransactionMessage))
+        if (!SharedWorkflowTransactionGuard.CanReadConsistently(Paths, out var finalTransactionMessage, out var salvataggioProprioFinale))
         {
+            if (salvataggioProprioFinale) return;
             StatoCondivisione = new EsitoStatoCondivisione
             {
                 Stato = Models.StatoCondivisione.SolaLettura,
@@ -1421,15 +1512,51 @@ public class AppState : IDisposable
         if (!esclusioni.EscludiChangeRequest) ChangeRequests.RefreshIndex();
         Segnalazioni.RefreshIndex();
         RiallineaOperatoreCorrente();
-        var templatesVisualizzati = Master.TestTemplate.Load();
+        var templatesVisualizzati = Master.TestTemplate.LoadSnapshot();
         // La mappa scoped e' sostituita atomicamente: le righe di Home/Report possono leggerla senza
         // deserializzare il master per ciascuno dei 100k Test, anche durante un refresh concorrente.
         Volatile.Write(ref _nomiTestTemplate,
             templatesVisualizzati.ToDictionary(t => t.Uid, t => t.Nome));
         TestTemplateDisplay.Aggiorna(templatesVisualizzati);
-        EseguiManutenzioneStorage(force: false);
+        AvviaManutenzioneStoragePeriodicaInBackground();
         RitiraCopieDiConflitto();
     }
+
+    private void AvviaManutenzioneStoragePeriodicaInBackground()
+    {
+        if (!_runBackgroundMaintenance || _disposed || !CartellaValida) return;
+        if (StatoCondivisione.Stato != Models.StatoCondivisione.Operativa) return;
+        if (DateTime.UtcNow - _lastStorageMaintenanceUtc < StorageMaintenanceInterval) return;
+        if (Interlocked.CompareExchange(ref _manutenzionePeriodicaInCorso, 1, 0) != 0) return;
+        _backgroundMaintenanceTask = Task.Run(() =>
+        {
+            try { EseguiManutenzioneStorage(force: false); }
+            finally { Interlocked.Exchange(ref _manutenzionePeriodicaInCorso, 0); }
+        });
+    }
+
+    /// <summary>
+    /// Vero se un salvataggio di questa app (su un altro thread) blocca ancora la lettura dopo una breve attesa: il giro di aggiornamento si salta
+    /// senza cambiare lo stato del workspace. Falso se non c'e' alcun blocco o se il blocco e' di un altro PC (decide il controllo normale).
+    /// </summary>
+    private bool SalvataggioProprioAncoraInCorso()
+    {
+        // Si attende solo sui thread in background: sul thread UI l'attesa fermerebbe proprio il salvataggio che deve finire.
+        var limite = Thread.CurrentThread.IsThreadPoolThread && SynchronizationContext.Current == null ? AttesaSalvataggioProprio : TimeSpan.Zero;
+        var trascorso = System.Diagnostics.Stopwatch.StartNew();
+        while (!SharedWorkflowTransactionGuard.CanReadConsistently(Paths, out _, out var proprio) && proprio)
+        {
+            if (trascorso.Elapsed >= limite)
+            {
+                DiagnosticTraceService.Registra("Workspace.Aggiornamento", "rinviato: un salvataggio di questa app e' ancora in corso");
+                return true;
+            }
+            Thread.Sleep(50);
+        }
+        return false;
+    }
+
+    private static readonly TimeSpan AttesaSalvataggioProprio = TimeSpan.FromSeconds(5);
 
     /// <summary>
     /// Con la barriera di transazione chiusa i JSON di dominio (Test/NC/CR/Segnalazioni) non vengono riletti per non osservare uno stato
@@ -1556,8 +1683,11 @@ public class AppState : IDisposable
                         Data = DateTime.Now,
                         Destinatario = master.Nome,
                         Tipo = "ConflittoSincronizzazione",
-                        Titolo = $"Conflitto OneDrive: {titolo}",
-                        Messaggio = "La sincronizzazione ha lasciato una seconda versione dello stesso record. Nulla è andato perso: apri Impostazioni → Conflitti per confrontarle e risolverle.",
+                        Titolo = TitoloNotificaDueVersioni(titolo),
+                        Messaggio = LocalizationService.Instance.Scegli(
+                            "OneDrive ha creato una seconda copia perché due persone hanno salvato quasi insieme. Nulla è andato perso e TestLoom continua a usare la versione attuale, ma l'altra può contenere modifiche che mancano. Cosa fare: premi Apri, poi «Confronta e risolvi».",
+                            "OneDrive created a second copy because two people saved almost together. Nothing was lost and TestLoom keeps using the current version, but the other one may contain missing changes. What to do: press Open, then \"Compare and resolve\".",
+                            "OneDrive a créé une seconde copie car deux personnes ont enregistré presque ensemble. Rien n'a été perdu et TestLoom continue d'utiliser la version actuelle, mais l'autre peut contenir des modifications manquantes. Que faire : cliquez sur Ouvrir, puis « Comparer et résoudre »."),
                         ElementoId = titolo,
                         Letta = false
                     });
@@ -1567,6 +1697,11 @@ public class AppState : IDisposable
         }
         catch (Exception ex) { CrashLogService.Registra("Notifica copie di conflitto ai Master", ex); }
     }
+
+    private static string TitoloNotificaDueVersioni(string elemento) => LocalizationService.Instance.Scegli(
+        $"Serve una decisione: due versioni di {elemento}",
+        $"Decision needed: two versions of {elemento}",
+        $"Décision requise : deux versions de {elemento}");
 
     private void NotificaForkApertiAiMaster()
     {
@@ -1588,9 +1723,11 @@ public class AppState : IDisposable
                         Data = DateTime.Now,
                         Destinatario = master.Nome,
                         Tipo = "ConflittoSincronizzazione",
-                        Titolo = $"Conflitto fra postazioni: {fork.EntityId}",
-                        Messaggio = "Due postazioni hanno modificato lo stesso record partendo dalla stessa versione. " +
-                            "Le versioni disponibili sono conservate e il record è bloccato: apri Impostazioni → Conflitti.",
+                        Titolo = TitoloNotificaDueVersioni(fork.EntityId),
+                        Messaggio = LocalizationService.Instance.Scegli(
+                            "Due PC hanno modificato lo stesso record. Nulla è andato perso, ma nessuno può modificarlo finché un Master non decide. Cosa fare: premi Apri e scegli cosa tenere; se non sei sicuro, chiedi prima a chi ha fatto le modifiche.",
+                            "Two PCs changed the same record. Nothing was lost, but nobody can edit it until a Master decides. What to do: press Open and choose what to keep; if you are not sure, first ask whoever made the changes.",
+                            "Deux PC ont modifié le même enregistrement. Rien n'a été perdu, mais personne ne peut le modifier tant qu'un Master n'a pas décidé. Que faire : cliquez sur Ouvrir et choisissez quoi garder ; en cas de doute, demandez d'abord aux auteurs des modifications."),
                         ElementoId = fork.EntityId,
                         Letta = false
                     });
@@ -1607,8 +1744,11 @@ public class AppState : IDisposable
                         Data = DateTime.Now,
                         Destinatario = master.Nome,
                         Tipo = "ConflittoSincronizzazione",
-                        Titolo = $"Conflitto OneDrive: {fork.EntityId}",
-                        Messaggio = "Sono disponibili versioni divergenti dello stesso Test. Apri Impostazioni → Conflitti per confrontarle e risolverle.",
+                        Titolo = TitoloNotificaDueVersioni(fork.EntityId),
+                        Messaggio = LocalizationService.Instance.Scegli(
+                            "Due PC hanno salvato lo stesso Test in modo diverso. Nulla è andato perso. Cosa fare: premi Apri, poi «Confronta e risolvi» per scegliere cosa tenere; se non sei sicuro, chiedi prima a chi ha fatto le modifiche.",
+                            "Two PCs saved the same Test differently. Nothing was lost. What to do: press Open, then \"Compare and resolve\" to choose what to keep; if you are not sure, first ask whoever made the changes.",
+                            "Deux PC ont enregistré le même Test différemment. Rien n'a été perdu. Que faire : cliquez sur Ouvrir, puis « Comparer et résoudre » pour choisir quoi garder ; en cas de doute, demandez d'abord aux auteurs des modifications."),
                         ElementoId = fork.EntityId,
                         Letta = false
                     });
@@ -1647,9 +1787,12 @@ public class AppState : IDisposable
                         Data = DateTime.Now,
                         Destinatario = master.Nome,
                         Tipo = "ConflittoSincronizzazione",
-                        Titolo = $"Conflitto nel catalogo {conflitto.Catalogo}",
-                        Messaggio = "Due postazioni hanno modificato la stessa voce partendo dalla stessa versione. " +
-                            "La voce mostra provvisoriamente la versione più recente: apri Impostazioni → Conflitti nei cataloghi master per scegliere quella corretta.",
+                        Titolo = TitoloNotificaDueVersioni($"{conflitto.Catalogo} · " + (string.IsNullOrWhiteSpace(conflitto.BusinessKey)
+                            ? conflitto.EntityUid.ToString("N")[..8] : conflitto.BusinessKey)),
+                        Messaggio = LocalizationService.Instance.Scegli(
+                            "Due PC hanno modificato la stessa voce di catalogo. Per ora vale la versione più recente, anche in Test e report; l'altra è conservata. Cosa fare: premi Apri e scegli quella corretta.",
+                            "Two PCs changed the same catalog entry. For now the most recent version applies, also in Tests and reports; the other is kept. What to do: press Open and choose the correct one.",
+                            "Deux PC ont modifié la même entrée de catalogue. Pour l'instant la version la plus récente s'applique, y compris dans les Tests et rapports ; l'autre est conservée. Que faire : cliquez sur Ouvrir et choisissez la bonne."),
                         ElementoId = string.IsNullOrWhiteSpace(conflitto.BusinessKey) ? conflitto.EntityUid.ToString("N") : conflitto.BusinessKey,
                         Letta = false
                     });
@@ -1747,6 +1890,7 @@ public class AppState : IDisposable
         AggiornaSaluteCartellaCondivisa();
         TentaMarcatoreCatalogoPendente();
         TentaAlzamentoSchemaPendente();
+        if (InizializzazioneWorkspaceCompletata && !SulThreadUi()) CompletaCataloghiMasterInSospeso();
         TestCases.RefreshJournalMetadata();
         try { RecordJournal?.Refresh(); }
         catch (Exception ex) { CrashLogService.Registra("Record journal: giro periodico", ex); }

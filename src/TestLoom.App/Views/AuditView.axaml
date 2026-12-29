@@ -67,6 +67,7 @@
                 <Grid Grid.Row="0" ColumnDefinitions="*,Auto">
                         <TextBlock Grid.Column="0" Text="{Binding Source={x:Static services:LocalizationService.Instance}, Path=Lingua, Converter={x:Static services:TraduciConverter.Instance}, ConverterParameter=AuditMatriceTitolo}" Classes="SectionTitle" Margin="0" />
                         <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="10">
+                            <Button Content="{Binding Source={x:Static services:LocalizationService.Instance}, Path=Lingua, Converter={x:Static services:TraduciConverter.Instance}, ConverterParameter=Annulla}" Classes="Secondary" Command="{Binding AnnullaEsportazioneCommand}" IsVisible="{Binding EsportazioneInCorso}" AutomationProperties.AutomationId="Audit_AnnullaEsportazione_Button" />
                             <!-- Propagazione massiva a livello veicolo (Piano 6.4.0, punto 1): visibile/abilitato
                                  solo per un Master e solo se il veicolo selezionato ha almeno una cella "!". -->
                             <Button AutomationProperties.AutomationId="Audit_PropagaVeicolo_Button"
@@ -75,7 +76,6 @@
                             <Button Classes="Secondary" Click="OnApriMenuColonne" AutomationProperties.AutomationId="Audit_Colonne_Button"
                                     Content="{Binding Source={x:Static services:LocalizationService.Instance}, Path=Lingua, Converter={x:Static services:TraduciConverter.Instance}, ConverterParameter=AuditColonneBtn}" />
                             <Button services:Spotlight.TargetId="audit-export" Content="{Binding Source={x:Static services:LocalizationService.Instance}, Path=Lingua, Converter={x:Static services:TraduciConverter.Instance}, ConverterParameter=AuditEsportaExcel}" Classes="Primary" Click="OnEsportaExcel" IsEnabled="{Binding !EsportazioneInCorso}" AutomationProperties.AutomationId="Audit_EsportaExcel_Button" />
-                            <Button Content="{Binding Source={x:Static services:LocalizationService.Instance}, Path=Lingua, Converter={x:Static services:TraduciConverter.Instance}, ConverterParameter=Annulla}" Classes="Secondary" Command="{Binding AnnullaEsportazioneCommand}" IsVisible="{Binding EsportazioneInCorso}" AutomationProperties.AutomationId="Audit_AnnullaEsportazione_Button" />
                         </StackPanel>
                     </Grid>
                 <Grid Grid.Row="1" ColumnDefinitions="*,*" ColumnSpacing="14">
@@ -191,9 +191,9 @@
                 <StackPanel Spacing="8">
                     <Grid ColumnDefinitions="*,Auto,Auto,Auto">
                         <TextBlock Grid.Column="0" Text="{Binding DtcTitolo}" Classes="SectionTitle" Margin="0" AutomationProperties.AutomationId="Audit_Guasto_Titolo_Text" />
-                        <Button Grid.Column="1" Classes="Secondary" Content="CSV" Click="OnEsportaDettaglioDtcCsv" IsEnabled="{Binding !EsportazioneInCorso}" AutomationProperties.AutomationId="Audit_Guasto_EsportaCsv_Button" />
-                        <Button Grid.Column="2" Classes="Secondary" Content="{Binding Source={x:Static services:LocalizationService.Instance}, Path=Lingua, Converter={x:Static services:TraduciConverter.Instance}, ConverterParameter=Annulla}" Command="{Binding AnnullaEsportazioneCommand}" IsVisible="{Binding EsportazioneInCorso}" Margin="8,0,0,0" AutomationProperties.AutomationId="Audit_Guasto_AnnullaCsv_Button" />
-                        <Button Grid.Column="3" Classes="Link" Margin="8,0,0,0" Content="✕" Click="OnChiudiDettaglioDtc" AutomationProperties.AutomationId="Audit_Guasto_Chiudi_Button" />
+                        <Button Grid.Column="1" Classes="Secondary" Content="{Binding Source={x:Static services:LocalizationService.Instance}, Path=Lingua, Converter={x:Static services:TraduciConverter.Instance}, ConverterParameter=Annulla}" Command="{Binding AnnullaEsportazioneCommand}" IsVisible="{Binding EsportazioneInCorso}" Margin="0,0,8,0" AutomationProperties.AutomationId="Audit_Guasto_AnnullaCsv_Button" />
+                        <Button Grid.Column="2" Classes="Secondary" Content="CSV" Click="OnEsportaDettaglioDtcCsv" IsEnabled="{Binding !EsportazioneInCorso}" AutomationProperties.AutomationId="Audit_Guasto_EsportaCsv_Button" />
+                        <Button Grid.Column="3" Classes="Link" Margin="8,0,0,0" Content="✕" ToolTip.Tip="{Binding Source={x:Static services:LocalizationService.Instance}, Path=Lingua, Converter={x:Static services:TraduciConverter.Instance}, ConverterParameter=ChiudiMessaggioTip}" Click="OnChiudiDettaglioDtc" AutomationProperties.AutomationId="Audit_Guasto_Chiudi_Button" />
                     </Grid>
                     <TextBlock Text="{Binding DtcRiepilogo}" FontWeight="SemiBold" AutomationProperties.AutomationId="Audit_Guasto_Riepilogo_Text" />
                     <!-- Filtri principali sempre visibili (FiltriPrincipaliConfig): ricerca guasto e solo non completi. -->

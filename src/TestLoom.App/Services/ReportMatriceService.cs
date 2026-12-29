@@ -107,28 +107,33 @@ public sealed class ConfigurazioneMatriceReport
 
 /// <summary>Stato di una combinazione per la modalità Stato: esito eseguito più recente, oppure prevista ma non
 /// eseguita, oppure mai testata (solo catalogo o solo N.A.).</summary>
-public enum StatoCombinazioneMatrice { Conforme, NonConforme, ConformeConDeviazioni, DaEseguire, NonTestato, DaDecidere }
+public enum StatoCombinazioneMatrice { Conforme, NonConforme, ConformeConDeviazioni, DaEseguire, NonTestato, DaDecidere, NonRilasciato }
 
 /// <summary>Codice di stato di una cella: uno stato solo, oppure Misto se gli stati presenti sono più d'uno.</summary>
-public enum StatoCellaMatrice { Vuota, Conforme, NonConforme, ConformeConDeviazioni, DaEseguire, NonTestato, DaDecidere, Misto }
+public enum StatoCellaMatrice { Vuota, Conforme, NonConforme, ConformeConDeviazioni, DaEseguire, NonTestato, DaDecidere, Misto, NonRilasciato }
 
 /// <summary>Conteggi per stato di una cella o di un totale: ogni combinazione conta UNA volta, con il suo ultimo esito.</summary>
 public readonly record struct StatiMatrice(int Ok, int NonConforme, int ConformeConDeviazioni, int DaEseguire, int NonTestato, int DaDecidere)
 {
-    public int Totale => Ok + NonConforme + ConformeConDeviazioni + DaEseguire + NonTestato + DaDecidere;
+    /// <summary>Combinazioni mai provate perche' la funzionalita' non e' stata rilasciata (decisione del Master).</summary>
+    public int NonRilasciato { get; init; }
+
+    public int Totale => Ok + NonConforme + ConformeConDeviazioni + DaEseguire + NonTestato + DaDecidere + NonRilasciato;
 
     public StatoCellaMatrice Codice
     {
         get
         {
             var presenti = (Ok > 0 ? 1 : 0) + (NonConforme > 0 ? 1 : 0) + (ConformeConDeviazioni > 0 ? 1 : 0)
-                + (DaEseguire > 0 ? 1 : 0) + (NonTestato > 0 ? 1 : 0) + (DaDecidere > 0 ? 1 : 0);
+                + (DaEseguire > 0 ? 1 : 0) + (NonTestato > 0 ? 1 : 0) + (DaDecidere > 0 ? 1 : 0)
+                + (NonRilasciato > 0 ? 1 : 0);
             if (presenti == 0) return StatoCellaMatrice.Vuota;
             if (presenti > 1) return StatoCellaMatrice.Misto;
             if (Ok > 0) return StatoCellaMatrice.Conforme;
             if (NonConforme > 0) return StatoCellaMatrice.NonConforme;
             if (ConformeConDeviazioni > 0) return StatoCellaMatrice.ConformeConDeviazioni;
             if (DaDecidere > 0) return StatoCellaMatrice.DaDecidere;
+            if (NonRilasciato > 0) return StatoCellaMatrice.NonRilasciato;
             return DaEseguire > 0 ? StatoCellaMatrice.DaEseguire : StatoCellaMatrice.NonTestato;
         }
     }
@@ -145,6 +150,7 @@ public readonly record struct StatiMatrice(int Ok, int NonConforme, int Conforme
             if (DaEseguire > 0) parti.Add($"{DaEseguire} {Traduci("MatriceStatoAbbrDa")}");
             if (NonTestato > 0) parti.Add($"{NonTestato} {Traduci("MatriceStatoAbbrNt")}");
             if (DaDecidere > 0) parti.Add($"{DaDecidere} {Traduci("MatriceStatoAbbrDecidere")}");
+            if (NonRilasciato > 0) parti.Add($"{NonRilasciato} {Traduci("MatriceStatoAbbrNonRilasciato")}");
             return string.Join(" / ", parti);
         }
     }
@@ -158,6 +164,7 @@ public readonly record struct StatiMatrice(int Ok, int NonConforme, int Conforme
         if (DaEseguire > 0 && nascosti?.Contains(StatoCellaMatrice.DaEseguire) != true) parti.Add($"{DaEseguire} {Traduci("MatriceStatoAbbrDa")}");
         if (NonTestato > 0 && nascosti?.Contains(StatoCellaMatrice.NonTestato) != true) parti.Add($"{NonTestato} {Traduci("MatriceStatoAbbrNt")}");
         if (DaDecidere > 0 && nascosti?.Contains(StatoCellaMatrice.DaDecidere) != true) parti.Add($"{DaDecidere} {Traduci("MatriceStatoAbbrDecidere")}");
+        if (NonRilasciato > 0 && nascosti?.Contains(StatoCellaMatrice.NonRilasciato) != true) parti.Add($"{NonRilasciato} {Traduci("MatriceStatoAbbrNonRilasciato")}");
         return string.Join(" / ", parti);
     }
 
@@ -173,6 +180,7 @@ public readonly record struct StatiMatrice(int Ok, int NonConforme, int Conforme
         if (nascosti?.Contains(StatoCellaMatrice.DaEseguire) != true) parti.Add($"{Traduci("MatriceStatoAbbrDa")} {Quota(DaEseguire)}");
         if (nascosti?.Contains(StatoCellaMatrice.NonTestato) != true) parti.Add($"{Traduci("MatriceStatoAbbrNt")} {Quota(NonTestato)}");
         if (nascosti?.Contains(StatoCellaMatrice.DaDecidere) != true) parti.Add($"{Traduci("MatriceStatoAbbrDecidere")} {Quota(DaDecidere)}");
+        if (NonRilasciato > 0 && nascosti?.Contains(StatoCellaMatrice.NonRilasciato) != true) parti.Add($"{Traduci("MatriceStatoAbbrNonRilasciato")} {Quota(NonRilasciato)}");
         return string.Join(" · ", parti);
     }
 
@@ -186,11 +194,12 @@ public readonly record struct StatiMatrice(int Ok, int NonConforme, int Conforme
         StatoCellaMatrice.DaEseguire when nascosti?.Contains(StatoCellaMatrice.DaEseguire) == true => "",
         StatoCellaMatrice.NonTestato when nascosti?.Contains(StatoCellaMatrice.NonTestato) == true => "",
         StatoCellaMatrice.DaDecidere when nascosti?.Contains(StatoCellaMatrice.DaDecidere) == true => "",
+        StatoCellaMatrice.NonRilasciato when nascosti?.Contains(StatoCellaMatrice.NonRilasciato) == true => "",
         _ => Testo,
     };
 
     /// <summary>Distribuzione di tutte le categorie sul totale, inclusi stati con quota zero. Il totale resta
-    /// identico alla somma delle quote (a parte l'arrotondamento visuale).</summary>
+    /// identico alla somma delle quote (a parte l'arrotondamento visuale). "Non rilasciato" solo se presente.</summary>
     public string TestoPercentuali
     {
         get
@@ -198,7 +207,7 @@ public readonly record struct StatiMatrice(int Ok, int NonConforme, int Conforme
             var totale = Totale;
             if (totale == 0) return "—";
             string Quota(int valore) => $"{100d * valore / totale:0.#}%";
-            return string.Join(" · ", new[]
+            var parti = new List<string>
             {
                 $"{Traduci("MatriceStatoAbbrOk")} {Quota(Ok)}",
                 $"{Traduci("MatriceStatoAbbrNok")} {Quota(NonConforme)}",
@@ -206,7 +215,9 @@ public readonly record struct StatiMatrice(int Ok, int NonConforme, int Conforme
                 $"{Traduci("MatriceStatoAbbrDa")} {Quota(DaEseguire)}",
                 $"{Traduci("MatriceStatoAbbrNt")} {Quota(NonTestato)}",
                 $"{Traduci("MatriceStatoAbbrDecidere")} {Quota(DaDecidere)}",
-            });
+            };
+            if (NonRilasciato > 0) parti.Add($"{Traduci("MatriceStatoAbbrNonRilasciato")} {Quota(NonRilasciato)}");
+            return string.Join(" · ", parti);
         }
     }
 
@@ -220,6 +231,7 @@ public readonly record struct StatiMatrice(int Ok, int NonConforme, int Conforme
         StatoCellaMatrice.ConformeConDeviazioni => Esito.ConformeConDeviazioni.Label(),
         StatoCellaMatrice.DaEseguire => Esito.DaEseguire.Label(),
         StatoCellaMatrice.DaDecidere => Traduci("MatriceStatoAbbrDecidere"),
+        StatoCellaMatrice.NonRilasciato => Traduci("MatriceLegendaNonRilasciato"),
         _ => Traduci("MatriceStatoNonTestato"),
     };
 
@@ -254,6 +266,8 @@ public sealed class CellaMatriceReport
     public int Manuali { get; init; }
     public int ManualiSuperati { get; init; }
     public string? NotaManuale { get; init; }
+    /// <summary>Prima due date fra le combinazioni "Non rilasciato"/"Da eseguire" della cella.</summary>
+    public DateTime? DueDate { get; init; }
     public IReadOnlyList<DettaglioValoreManuale> ValoriManuali { get; init; } = [];
     /// <summary>Motivazioni dell'ultimo esito valido per ciascuna triade e ticket associati al Test.</summary>
     public IReadOnlyList<string> DettagliDeviazioni { get; init; } = [];
@@ -302,7 +316,10 @@ public sealed class CellaMatriceReport
     }
 
     /// <summary>Testo in modalità Stato: lo stato della cella, o "Misto" con i conteggi.</summary>
-    public string TestoStato => Stati.TestoVisibile(StatiNascostiPresentazione) + IndicatoreManuale;
+    public string TestoStato => Stati.TestoVisibile(StatiNascostiPresentazione) + TestoDueDate + IndicatoreManuale;
+
+    private string TestoDueDate => DueDate != null
+        && Stati.Codice is (StatoCellaMatrice.NonRilasciato or StatoCellaMatrice.DaEseguire) && !StatiNascostiPresentazione.Contains(Stati.Codice) ? $" · {DueDate:dd/MM/yyyy}" : "";
 
     /// <summary>Indicatore del valore manuale: matita se il manuale vince, "superato" se un Test piu' recente lo ha superato.</summary>
     public string IndicatoreManuale => Manuali > 0 ? " ✎" : ManualiSuperati > 0 ? " ✎ " + Traduci("MatriceManualeSuperato") : "";
@@ -790,13 +807,16 @@ public static partial class ReportMatriceService
         public CandidatoCombinazione? ValoreManuale { get; private set; }
 
         /// <summary>Il valore manuale e' l'esito che determina lo stato (matita).</summary>
-        public bool ManualeVincente => Eseguita && _vincenteManuale;
+        public bool ManualeVincente => Eseguita ? _vincenteManuale : Rilascio != null;
+
+        /// <summary>"Non rilasciato"/"Da eseguire" deciso dal Master: vale finche' non esiste un esito eseguito.</summary>
+        public StatoRilascio? Rilascio { get; private set; }
 
         /// <summary>Esiste un valore manuale, ma un esito di Test piu' recente lo ha superato ("superato").</summary>
         public bool ManualeSuperato => Eseguita && ManualeEsiste && !ManualeVincente;
 
         /// <summary>Nota del valore manuale che determina lo stato: commento della cella nell'Excel e dettaglio nel pannello.</summary>
-        public string? NotaManuale => ManualeVincente ? Vincente?.Test.Descrizione : null;
+        public string? NotaManuale => ManualeVincente ? (Eseguita ? Vincente : ValoreManuale)?.Test.Descrizione : null;
 
         /// <summary>Candidato vincente (solo se Eseguita), per riferimento: serve al foglio "Origine" dell'export
         /// per marcare quale dato determina lo stato — nessun effetto sul calcolo.</summary>
@@ -850,6 +870,7 @@ public static partial class ReportMatriceService
             EsitoFinale = sorgente.EsitoFinale;
             DeviazioneAccettataFinale = sorgente.DeviazioneAccettataFinale;
             HaPrevisto = sorgente.HaPrevisto;
+            Rilascio = sorgente.Rilascio;
             Propagabile = sorgente.Propagabile;
             ManualeEsiste = sorgente.ManualeEsiste;
             ValoreManuale = sorgente.ValoreManuale;
@@ -897,6 +918,12 @@ public static partial class ReportMatriceService
                     _dataTestPrevisto = c.Data; _idTestPrevisto = c.Test.Id;
                     _revisioneTestPrevisto = c.RevisioneIndice; _tentativoTestPrevisto = c.TentativoIndice;
                 }
+            }
+            if (c.Test.DecisioneRilascio is { } decisione)
+            {
+                Rilascio = decisione.Rilascio;
+                ManualeEsiste = true;
+                ValoreManuale ??= c;
             }
             if (!c.Esito.HasValue || !c.Esito.Value.EEseguito()) return;
             if (manuale)
@@ -954,6 +981,8 @@ public static partial class ReportMatriceService
             Esito.ConformeConDeviazioni => StatoCombinazioneMatrice.ConformeConDeviazioni,
             _ => StatoCombinazioneMatrice.Conforme,
         }
+        : acc.Rilascio is { } rilascio
+            ? rilascio == StatoRilascio.NonRilasciato ? StatoCombinazioneMatrice.NonRilasciato : StatoCombinazioneMatrice.DaEseguire
         : acc.HaPrevisto ? StatoCombinazioneMatrice.DaEseguire
         : acc.Propagabile ? StatoCombinazioneMatrice.DaDecidere
         : StatoCombinazioneMatrice.NonTestato;
@@ -965,6 +994,7 @@ public static partial class ReportMatriceService
         StatoCombinazioneMatrice.ConformeConDeviazioni => Esito.ConformeConDeviazioni.Label(),
         StatoCombinazioneMatrice.DaEseguire => Esito.DaEseguire.Label(),
         StatoCombinazioneMatrice.DaDecidere => new StatiMatrice(0, 0, 0, 0, 0, 1).Testo,
+        StatoCombinazioneMatrice.NonRilasciato => new StatiMatrice { NonRilasciato = 1 }.Testo,
         _ => new StatiMatrice(0, 0, 0, 0, 1, 0).Testo,
     };
 
@@ -1183,6 +1213,14 @@ public static partial class ReportMatriceService
         RestringiIdentita(filtri, DimensioniMatrice.Componente, filtro.Componente);
         RestringiIdentita(filtri, DimensioniMatrice.Sottoveicolo, filtro.Veicoli);
         return config.ConFiltri(filtri);
+    }
+
+    /// <summary>Configurazione da usare negli export: componente e veicolo del filtro valgono per le righe, non solo per la scelta dei Test (un Test su
+    /// piu' veicoli o una decisione manuale non portano righe non richieste). Filtri senza valori in comune: configurazione invariata.</summary>
+    internal static ConfigurazioneMatriceReport ConfigurazionePerFiltro(ConfigurazioneMatriceReport? config, ReportFilter filtro)
+    {
+        config ??= new ConfigurazioneMatriceReport();
+        return IdentitaCompatibili(config, filtro) ? ConfigurazioneUniverso(config, filtro) : config;
     }
 
     private static void RestringiIdentita(Dictionary<string, List<string>> filtri, string dimensione, List<string> ammessi)
@@ -1866,26 +1904,59 @@ public static partial class ReportMatriceService
     /// Entra nella stessa riduzione "ultimo esito" dei Test reali, senza modificare alcun Test.</summary>
     internal static TestCase CreaTestManuale(StatoFunzionalitaEcuVeicolo manuale)
     {
+        var nota = manuale.Rilascio is { } rilascio
+            ? string.Join(" · ", new[] { rilascio.Label(), manuale.DueDate is { } due ? $"due date {due:dd/MM/yyyy}" : null, manuale.Nota }
+                .Where(t => !string.IsNullOrWhiteSpace(t)))
+            : manuale.Nota;
         var tc = new TestCase
         {
             Id = ManualePrefisso + manuale.Uid.ToString("N"),
             // Il Test sintetico viene ricreato nelle due scansioni dell'Origine: riusa l'identità master
             // così la chiave del candidato (e del vincitore) resta stabile tra le scansioni.
             Uid = manuale.Uid,
+            DecisioneRilascio = manuale.Rilascio.HasValue ? manuale : null,
             Componente = new EcuSelection([manuale.Componente]),
             Veicoli = [manuale.Veicolo],
             Funzionalita = [manuale.Funzionalita],
-            Descrizione = manuale.Nota,
-            DescrizioneBreve = "Manuale: " + manuale.Operatore + ", " + manuale.DataDecisione.ToString("dd/MM/yyyy") + " — " + manuale.Nota,
+            Descrizione = nota,
+            DescrizioneBreve = "Manuale: " + manuale.Operatore + ", " + manuale.DataDecisione.ToString("dd/MM/yyyy") + " — " + nota,
         };
         tc.Esecuzioni.Add(new Esecuzione
         {
             Data = manuale.DataDecisione,
             Operatore = manuale.Operatore,
-            Note = manuale.Nota,
+            Note = nota,
             Condizioni = [new Condizione { Uid = manuale.Uid, Funzionalita = manuale.Funzionalita, Esito = manuale.Esito, Componente = new EcuSelection([manuale.Componente]) }],
         });
         return tc;
+    }
+
+    /// <summary>Valori del Master da passare alla matrice, con l'archivio corrente dello stato.</summary>
+    public static List<StatoFunzionalitaEcuVeicolo> DecisioniInVigore(AppState state) =>
+        DecisioniInVigore(state.Master.StatiFunzionalitaEcuVeicolo.LoadSnapshot(), () => state.TestCases.GetAll());
+
+    /// <summary>Toglie i "Non rilasciato"/"Da eseguire" gia' superati da un esito eseguito in QUALUNQUE Test. La matrice riceve i Test
+    /// gia' filtrati: se il filtro (data, tipo, operatore...) esclude quello eseguito, senza questo passaggio la funzionalita'
+    /// tornerebbe "Non rilasciato", che e' falso. Stessa regola di Status UnitLogger (ApplicaRilasci). L'archivio si legge solo se serve.</summary>
+    internal static List<StatoFunzionalitaEcuVeicolo> DecisioniInVigore(IReadOnlyList<StatoFunzionalitaEcuVeicolo> manuali,
+        Func<IEnumerable<TestCase>> tuttiITest)
+    {
+        var daVerificare = manuali.Where(m => m.Rilascio.HasValue)
+            .Select(m => ChiaveCore(m.Funzionalita, m.Componente, m.Veicolo)).ToHashSet(StringComparer.OrdinalIgnoreCase);
+        if (daVerificare.Count == 0) return manuali.ToList();
+        var eseguite = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        foreach (var tc in tuttiITest())
+        {
+            if (tc.Eliminato || !tc.Esecuzioni.Any(OperationalSemantics.EsecuzioneEseguita)) continue;
+            foreach (var c in CreaCandidati(tc))
+                if (c.Esito.HasValue && c.Esito.Value.EEseguito())
+                {
+                    var chiave = ChiaveCore(c.Funzionalita, c.Componente, c.Veicolo);
+                    if (daVerificare.Contains(chiave)) eseguite.Add(chiave);
+                }
+        }
+        return eseguite.Count == 0 ? manuali.ToList()
+            : manuali.Where(m => !m.Rilascio.HasValue || !eseguite.Contains(ChiaveCore(m.Funzionalita, m.Componente, m.Veicolo))).ToList();
     }
 
     public static MatricePreparata Prepara(IEnumerable<TestCase> testCases, ConfigurazioneMatriceReport config,
@@ -2239,7 +2310,8 @@ public static partial class ReportMatriceService
                     || (stati.Contains(StatoCellaMatrice.ConformeConDeviazioni) && s.ConformeConDeviazioni > 0)
                     || (stati.Contains(StatoCellaMatrice.DaEseguire) && s.DaEseguire > 0)
                     || (stati.Contains(StatoCellaMatrice.NonTestato) && s.NonTestato > 0)
-                    || (stati.Contains(StatoCellaMatrice.DaDecidere) && s.DaDecidere > 0);
+                    || (stati.Contains(StatoCellaMatrice.DaDecidere) && s.DaDecidere > 0)
+                    || (stati.Contains(StatoCellaMatrice.NonRilasciato) && s.NonRilasciato > 0);
                 var righeConStato = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
                 var colonneConStato = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
                 foreach (var (y, celleRiga) in _perRiga)
@@ -2640,7 +2712,7 @@ public static partial class ReportMatriceService
                     ModalitaStato = _modalitaStato, MostraConteggioTest = _modalitaTestPercentuale, Marcabile = marcabile,
                     Tempo = ValoreTempoDi(riga.Chiave, colonna.Chiave), ModalitaTempo = _modalitaTempo,
                     Manuali = accStato?.Manuali ?? 0, ManualiSuperati = accStato?.ManualiSuperati ?? 0,
-                    NotaManuale = accStato?.NotaManuale, ValoriManuali = accStato?.ValoriManuali ?? [],
+                    NotaManuale = accStato?.NotaManuale, DueDate = accStato?.DueDate, ValoriManuali = accStato?.ValoriManuali ?? [],
                     DettagliDeviazioni = accStato?.DettagliDeviazioni ?? [],
                     AvvisiRegressione = accStato?.AvvisiRegressione ?? [],
                 };
@@ -2658,7 +2730,7 @@ public static partial class ReportMatriceService
                 Aggregata = true, Marcabile = marcabile,
                 Tempo = ValoreTempoDi(riga.Chiave, colonna.Chiave), ModalitaTempo = _modalitaTempo,
                 Manuali = aggregato?.Manuali ?? 0, ManualiSuperati = aggregato?.ManualiSuperati ?? 0,
-                NotaManuale = aggregato?.NotaManuale, ValoriManuali = aggregato?.ValoriManuali ?? [],
+                NotaManuale = aggregato?.NotaManuale, DueDate = aggregato?.DueDate, ValoriManuali = aggregato?.ValoriManuali ?? [],
                 DettagliDeviazioni = aggregato?.DettagliDeviazioni ?? [],
                 AvvisiRegressione = aggregato?.AvvisiRegressione ?? [],
             };
@@ -3160,6 +3232,8 @@ public static partial class ReportMatriceService
         public int DaEseguire;
         public int NonTestato;
         public int DaDecidere;
+        public int NonRilasciato;
+        public DateTime? DueDate;
         public int Manuali;
         public int ManualiSuperati;
         public string? NotaManuale;
@@ -3167,7 +3241,8 @@ public static partial class ReportMatriceService
         public List<string> DettagliDeviazioni { get; } = [];
         public List<string> AvvisiRegressione { get; } = [];
 
-        public StatiMatrice Stati => new(Ok, NonConforme, ConformeConDeviazioni, DaEseguire, NonTestato, DaDecidere);
+        public StatiMatrice Stati => new(Ok, NonConforme, ConformeConDeviazioni, DaEseguire, NonTestato, DaDecidere)
+            { NonRilasciato = NonRilasciato };
 
         public void Aggiungi(StatoCombinazioneMatrice stato, bool valutata, bool conforme, bool manuale = false,
             bool superato = false, string? nota = null, CandidatoCombinazione? valoreManuale = null,
@@ -3219,6 +3294,8 @@ public static partial class ReportMatriceService
             if (manuale) Manuali++;
             if (superato) ManualiSuperati++;
             if (manuale && NotaManuale == null) NotaManuale = nota;
+            if (stato is StatoCombinazioneMatrice.NonRilasciato or StatoCombinazioneMatrice.DaEseguire
+                && valoreManuale?.Test.DecisioneRilascio?.DueDate is { } due && (DueDate == null || due < DueDate)) DueDate = due;
             if (valoreManuale != null)
             {
                 var indice = valoreManuale.RevisioneIndice;
@@ -3239,6 +3316,7 @@ public static partial class ReportMatriceService
                 case StatoCombinazioneMatrice.ConformeConDeviazioni: ConformeConDeviazioni++; break;
                 case StatoCombinazioneMatrice.DaEseguire: DaEseguire++; break;
                 case StatoCombinazioneMatrice.DaDecidere: DaDecidere++; break;
+                case StatoCombinazioneMatrice.NonRilasciato: NonRilasciato++; break;
                 default: NonTestato++; break;
             }
         }

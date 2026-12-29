@@ -44,6 +44,13 @@ public static class RequisitiExcelExportService
             ws.Cell(r, 5).SetValue(q.PolarionTesto);
             r++;
         }
+        // Solo presentazione: il file si reimporta con le stesse colonne.
+        double[] larghezze = { 16, 90, 45, 45, 30 };
+        for (var c = 0; c < larghezze.Length; c++) ws.Column(c + 1).Width = larghezze[c];
+        ws.Style.Alignment.Vertical = XLAlignmentVerticalValues.Top;
+        ws.Columns(2, 5).Style.Alignment.WrapText = true;
+        ws.Row(1).Style.Font.Bold = true;
+        ws.SheetView.FreezeRows(1);
         wb.SaveAs(percorso);
     }
 }

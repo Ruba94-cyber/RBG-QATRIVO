@@ -60,7 +60,7 @@ public sealed class TestCaseIdClaim : IDisposable
     public static TestCaseIdClaim? TryPrenota(DataPaths paths, string id, Guid uid)
     {
         var percorso = PercorsoClaim(paths, id);
-        Directory.CreateDirectory(Path.GetDirectoryName(percorso)!);
+        WorkspaceRootGuard.CreateDirectoryUnderRoot(Path.GetDirectoryName(percorso)!);
 
         FileStream flusso;
         try

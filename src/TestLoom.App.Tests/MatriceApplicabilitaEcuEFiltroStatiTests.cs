@@ -214,7 +214,7 @@ public sealed class MatriceApplicabilitaEcuEFiltroStatiTests
     // ---------------------------------------------------------------- ViewModel Report
 
     [Fact]
-    public void ViewModel_FiltroStatiMatrice_SeiStatiDefaultNessunaSelezioneESelezionePersistita()
+    public void ViewModel_FiltroStatiMatrice_TuttiGliStatiDefaultNessunaSelezioneESelezionePersistita()
     {
         var dir = Path.Combine(Path.GetTempPath(), "TestLoomFiltroStati_" + Guid.NewGuid().ToString("N"));
         SeedDemoDataService.Genera(dir);
@@ -224,7 +224,7 @@ public sealed class MatriceApplicabilitaEcuEFiltroStatiTests
         try
         {
             var vm = new ReportViewModel(state);
-            Assert.Equal(6, vm.FiltroStatiMatrice.Opzioni.Count);
+            Assert.Equal(7, vm.FiltroStatiMatrice.Opzioni.Count);
             Assert.False(vm.FiltroStatiMatrice.HaSelezione);
 
             vm.FiltroStatiMatrice.Opzioni.Single(o => o.Valore == nameof(StatoCellaMatrice.NonConforme)).Selezionato = true;

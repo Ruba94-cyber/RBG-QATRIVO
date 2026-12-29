@@ -198,16 +198,16 @@ public partial class HomeViewModel
                     : ModalitaPercentualeConformita == 1
                         ? summary.TestStatusDistribution
                         : HomeConformitySummaryService.CalcolaStatoCorrente(query.GetHomeFunctionalitySources(),
-                            _state.Master.Veicoli.Load(), _state.Master.Funzionalita.Load(), _state.Master.Componente.Load(),
-                            _state.Master.StatiFunzionalitaEcuVeicolo.Load()));
+                            _state.Master.Veicoli.LoadSnapshot(), _state.Master.Funzionalita.LoadSnapshot(), _state.Master.Componente.LoadSnapshot(),
+                            _state.Master.StatiFunzionalitaEcuVeicolo.LoadSnapshot()));
                 if (ModalitaPercentualeConformita is 3 or 4 && _homeDashboardQuery != null)
                 {
                     var filtro = FiltroRiepilogoTestata();
                     var veicoliGamma = filtro.Gamma.Count == 0 ? null
-                        : _state.Master.Veicoli.Load().Where(v => filtro.Gamma.Contains(v.GammaNome, StringComparer.OrdinalIgnoreCase))
+                        : _state.Master.Veicoli.LoadSnapshot().Where(v => filtro.Gamma.Contains(v.GammaNome, StringComparer.OrdinalIgnoreCase))
                             .Select(v => v.Nome).ToList();
                     var funzioniCategoria = filtro.CategoriaFunzionalita.Count == 0 ? null
-                        : _state.Master.Funzionalita.Load().Where(f => f.Categorie.Any(cat =>
+                        : _state.Master.Funzionalita.LoadSnapshot().Where(f => f.Categorie.Any(cat =>
                             filtro.CategoriaFunzionalita.Contains(cat, StringComparer.OrdinalIgnoreCase)))
                             .Select(f => f.Nome).ToList();
                     ImpostaRiepilogoTempo(_homeDashboardQuery.GetTimeSummary(filtro, veicoliGamma, funzioniCategoria,
@@ -223,7 +223,7 @@ public partial class HomeViewModel
             {
                 PerfContatori.IncrementaHomeLetturaCopertura();
                 CoperturaRequisitiPercentuale = query.GetRequirementCoverage(
-                    _state.Master.Requisiti.Load()).PercentualeCompletamento;
+                    _state.Master.Requisiti.LoadSnapshot()).PercentualeCompletamento;
             }
             NotificaKpiTestata();
         });
@@ -320,7 +320,7 @@ public partial class HomeViewModel
         // RuoloEffettivo (piano 6.4.2, §4b): mai il Ruolo grezzo per decidere lo scoping per Gamma.
         if (op == null || op.RuoloEffettivo != RuoloOperatore.Standard || op.GammeAssegnate.Count == 0) return null;
         var gamme = op.GammeAssegnate.ToHashSet(StringComparer.OrdinalIgnoreCase);
-        return _state.Master.Veicoli.Load().Where(v => gamme.Contains(v.GammaNome)).Select(v => v.Nome).ToList();
+        return _state.Master.Veicoli.LoadSnapshot().Where(v => gamme.Contains(v.GammaNome)).Select(v => v.Nome).ToList();
     }
 
     [RelayCommand]

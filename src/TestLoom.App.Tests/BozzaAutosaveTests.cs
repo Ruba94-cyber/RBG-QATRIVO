@@ -123,6 +123,42 @@ public sealed class BozzaAutosaveTests : IDisposable
     }
 
     [Fact]
+    public async Task TestEsistente_AbbandonoConfermatoNavigandoVia_EliminaLaBozza_MaNonDopoUnSalvataggio()
+    {
+        var state = CreateState();
+        ConfirmService.Handler = (_, _, _, _) => Task.FromResult(true);
+        foreach (var salvatoDopoLaConferma in new[] { false, true })
+        {
+            var test = new TestCase { Id = "TC-BOZZA-NAV-000" + (salvatoDopoLaConferma ? 2 : 1), Descrizione = "base" };
+            state.TestCases.Save(test, isNew: true);
+            var vm = new TestCaseEditorViewModel(state, test.Id, tornaAllaLista: () => { }, navigaATest: _ => { });
+            await vm.IniziaModificaCommand.ExecuteAsync(null);
+            vm.TestCase.Descrizione = "modifica";
+            vm.ModificheNonSalvate = true;
+            var uid = vm.TestCase.Uid;
+
+            // Conferma con il lock ancora nostro: il primo giro UI non puo' pulire.
+            Assert.True(await ConfirmService.ConfermaAbbandonoModifiche(vm));
+            await Task.Delay(300);
+            Assert.NotNull(state.BozzaAutosave.CaricaModifica(state.Config.OperatoreAttivo, uid));
+
+            if (salvatoDopoLaConferma) vm.ModificheNonSalvate = false;
+            vm.Dispose();
+            if (vm.RilascioLockDopoDisposePerTest is { } rilascio) await rilascio;
+            if (salvatoDopoLaConferma)
+            {
+                await Task.Delay(500);
+                Assert.NotNull(state.BozzaAutosave.CaricaModifica(state.Config.OperatoreAttivo, uid));
+            }
+            else
+            {
+                await AttendiAsync(() => state.BozzaAutosave.CaricaModifica(state.Config.OperatoreAttivo, uid) is null, TimeSpan.FromSeconds(10));
+                Assert.Null(state.BozzaAutosave.CaricaModifica(state.Config.OperatoreAttivo, uid));
+            }
+        }
+    }
+
+    [Fact]
     public async Task TestEsistente_AbbandonoConfermato_EliminaSoloLaBozzaDiRecoveryDellaSessione()
     {
         var state = CreateState();

@@ -37,18 +37,19 @@ public static class PdfReportService
         ConfigurazioneMatriceReport? configurazioneMatrice = null, CancellationToken ct = default)
     {
         ct.ThrowIfCancellationRequested();
+        using var letturaMaster = MasterLetturaScope.Apri();
         var tuttiTestCases = state.TestCases.GetAll();
-        var requisiti = state.Master.Requisiti.Load();
+        var requisiti = state.Master.Requisiti.LoadSnapshot();
         var testCasesGlobali = tuttiTestCases.Where(filtro.Corrisponde).ToList();
         var testCasesMatrice = tuttiTestCases.Where(filtro.CorrispondeMatrice).ToList();
-        configurazioneMatrice ??= new ConfigurazioneMatriceReport();
+        configurazioneMatrice = ReportMatriceService.ConfigurazionePerFiltro(configurazioneMatrice, filtro);
         // Addendum 6.4.0 (totali di intestazione, punto 5): elenco marcature N.A. passato a Genera() PRIMA del
         // calcolo dei Totali, stessa logica di gate usata dall'Excel (ReportService.ScriviMatriceConfigurabile).
         var marcaturePdf = MatriceNonApplicabileService.Leggi(state.Config, configurazioneMatrice.CampiX, configurazioneMatrice.CampiY);
         var preparata = ReportMatriceService.Prepara(testCasesMatrice, configurazioneMatrice,
-            state.Master.Veicoli.Load(), state.Master.Funzionalita.Load(), state.Master.TestTemplate.Load(),
-            configurazioneMatrice.ModalitaCella != ModalitaCellaMatrice.TestPercentuale ? state.Master.Componente.Load() : null,
-            configurazioneMatrice.ModalitaCella != ModalitaCellaMatrice.TestPercentuale ? state.Master.StatiFunzionalitaEcuVeicolo.Load() : null,
+            state.Master.Veicoli.LoadSnapshot(), state.Master.Funzionalita.LoadSnapshot(), state.Master.TestTemplate.LoadSnapshot(),
+            configurazioneMatrice.ModalitaCella != ModalitaCellaMatrice.TestPercentuale ? state.Master.Componente.LoadSnapshot() : null,
+            configurazioneMatrice.ModalitaCella != ModalitaCellaMatrice.TestPercentuale ? ReportMatriceService.DecisioniInVigore(state) : null,
             filtro: filtro);
         var matrice = preparata.Completa(marcaturePdf);
         var idsVista = preparata.TestIdsVista;
@@ -57,7 +58,7 @@ public static class PdfReportService
         // Anche il PDF usa la stessa selezione congiunta (filtri globali + dimensioni matrice).
         var origine = ReportOrigineExportService.CalcolaOrigine(testCasesMatrice, state, configurazioneMatrice, ct: ct).Selezione;
         var idsNonOk = origine.TestIdsNonOk;
-        var tutteNc = state.NonConformita.GetAll();
+        var tutteNc = state.NonConformita.PeekAllReadOnly();
         var nonConformitaOrigine = tutteNc.Where(nc =>
             (!string.IsNullOrWhiteSpace(nc.TestCaseId) && idsNonOk.Contains(nc.TestCaseId))
             || nc.ProveCollegate.Any(p => idsNonOk.Contains(p.TestId))).ToList();
@@ -122,7 +123,8 @@ public static class PdfReportService
                     col.Spacing(12);
 
                     col.Item().Text($"Filtri applicati: {descrizioneFiltri}").FontSize(9).Italic().FontColor(Colors.Grey.Darken1);
-                    col.Item().Text("Riepilogo copertura").FontSize(13).Bold();
+                    col.Item().Text("Riepilogo copertura dei requisiti").FontSize(13).Bold();
+                    col.Item().Text("I numeri contano i requisiti coperti dai Test, non i Test eseguiti: gli esiti dei Test sono nei grafici e nella matrice.").FontSize(8).FontColor(Colors.Grey.Darken1);
                     col.Item().Table(table =>
                     {
                         table.ColumnsDefinition(c => { c.RelativeColumn(); c.RelativeColumn(); c.RelativeColumn(); c.RelativeColumn(); c.RelativeColumn(); });

@@ -24,7 +24,7 @@ public sealed class ReportMatriceRidimensionamentoHeadlessTests
             stato.State.Config.OperatoreAttivo = "Operatore A";
             var vm = new ReportViewModel(stato.State);
             var vista = new ReportView { DataContext = vm };
-            var finestra = new Window { Width = 700, Height = 672, Content = vista };
+            var finestra = new Window { Width = 880, Height = 672, Content = vista };
             try
             {
                 LayoutHeadlessSessione.Mostra(finestra);
@@ -48,11 +48,11 @@ public sealed class ReportMatriceRidimensionamentoHeadlessTests
                 var colonnePrimaRidimensionamento = vm.ColonneMatrice.Count;
                 var larghezzaIniziale = vm.LarghezzaPerColonnaMatrice(vm.ColonneMatrice[0]);
                 Drag(vista, finestra, primaIntestazione,
-                    new Point(primaIntestazione.Bounds.Width - 1, primaIntestazione.Bounds.Height / 2), 200, 0);
+                    new Point(primaIntestazione.Bounds.Width - 1, primaIntestazione.Bounds.Height / 2), 120, 0);
                 LayoutHeadlessSessione.Assesta(finestra);
                 Assert.True(vm.ColonneMatrice.Count < colonnePrimaRidimensionamento,
                     "il resize riduce la finestra virtualizzata delle colonne");
-                Assert.Equal(larghezzaIniziale + 200, Cella(vista, vm.RigheMatrice[0].Riga, vm.ColonneMatrice[0]).Bounds.Width, 1);
+                Assert.Equal(larghezzaIniziale + 120, Cella(vista, vm.RigheMatrice[0].Riga, vm.ColonneMatrice[0]).Bounds.Width, 1);
                 Assert.Equal(ReportViewModel.LarghezzaCellaMatricePredefinita, vm.LarghezzaPerColonnaMatrice(secondaColonna), 1);
 
                 primaIntestazione = vista.GetVisualDescendants().OfType<Border>()
@@ -60,7 +60,7 @@ public sealed class ReportMatriceRidimensionamentoHeadlessTests
                         && segmento.ChiaveDimensione == vm.ColonneMatrice[0]);
                 primaIntestazione.RaiseEvent(new KeyEventArgs { RoutedEvent = InputElement.KeyDownEvent, Key = Key.Right, Source = primaIntestazione });
                 LayoutHeadlessSessione.Assesta(finestra);
-                Assert.Equal(larghezzaIniziale + 208, Cella(vista, vm.RigheMatrice[0].Riga, vm.ColonneMatrice[0]).Bounds.Width, 1);
+                Assert.Equal(larghezzaIniziale + 128, Cella(vista, vm.RigheMatrice[0].Riga, vm.ColonneMatrice[0]).Bounds.Width, 1);
 
                 var primaRigaKey = vm.RigheMatrice[0].Riga;
                 var secondaRigaKey = vm.RigheMatrice[1].Riga;
@@ -100,7 +100,7 @@ public sealed class ReportMatriceRidimensionamentoHeadlessTests
                            "Report.DimensioniMatrice.v2|Operatore A")!))
                 {
                     Assert.Equal(2, preferenza.RootElement.GetProperty("Versione").GetInt32());
-                    Assert.Equal(larghezzaIniziale + 208,
+                    Assert.Equal(larghezzaIniziale + 128,
                         preferenza.RootElement.GetProperty("LarghezzeColonne").GetProperty(vm.ColonneMatrice[0]).GetDouble(), 1);
                     Assert.Equal(ReportViewModel.AltezzaRigaMatricePredefinita + 22,
                         preferenza.RootElement.GetProperty("AltezzeRighe").GetProperty(primaRigaKey).GetDouble(), 1);
@@ -108,7 +108,7 @@ public sealed class ReportMatriceRidimensionamentoHeadlessTests
                 }
 
                 var vmOperatoreA = new ReportViewModel(stato.State);
-                Assert.Equal(larghezzaIniziale + 208, vmOperatoreA.LarghezzaPerColonnaMatrice(vm.ColonneMatrice[0]), 1);
+                Assert.Equal(larghezzaIniziale + 128, vmOperatoreA.LarghezzaPerColonnaMatrice(vm.ColonneMatrice[0]), 1);
                 Assert.Equal(ReportViewModel.LarghezzaCellaMatricePredefinita, vmOperatoreA.LarghezzaPerColonnaMatrice(secondaColonna), 1);
                 Assert.Equal(ReportViewModel.AltezzaRigaMatricePredefinita + 22, vmOperatoreA.AltezzaPerRigaMatrice(primaRigaKey), 1);
                 Assert.Equal(altezzaViewportIniziale + 28, vmOperatoreA.AltezzaViewportMatrice, 1);
@@ -270,6 +270,85 @@ public sealed class ReportMatriceRidimensionamentoHeadlessTests
                 Assert.True(inizio.Y >= -0.5, $"la riga finale inizia sopra l'area visibile: {inizio.Y}");
                 Assert.True(fine.Y <= area.Bounds.Height + 0.5,
                     $"la riga finale e' tagliata: fondo {fine.Y}, area visibile {area.Bounds.Height}, modalita' stato {modalitaStato}");
+            }
+            finally { finestra.Hide(); }
+        });
+    }
+
+    [Fact]
+    public void Rotella_PrimaCentraLaMatrice_PoiScorreLeRighe_EAlBordoProseguaLaPagina()
+    {
+        LayoutHeadlessSessione.Esegui(() =>
+        {
+            using var stato = CreaStato();
+            stato.State.Config.OperatoreAttivo = "Operatore A";
+            var vm = new ReportViewModel(stato.State);
+            vm.PercentualeColonne = true;
+            var vista = new ReportView { DataContext = vm };
+            var finestra = new Window { Width = 900, Height = 520, Content = vista };
+            try
+            {
+                LayoutHeadlessSessione.Mostra(finestra);
+                AttendiMatrice(vm, finestra);
+                vm.ImpostaDimensioniMatrice(altezzaViewport: ReportViewModel.AltezzaViewportMatriceMinima);
+                LayoutHeadlessSessione.Assesta(finestra);
+                Assert.True(vm.MassimoOffsetRigheMatrice > 0);
+                var pagina = vista.FindControl<ScrollViewer>("PaginaScroll")!;
+                var matrice = MatriceViewport(vista);
+                ((Control)pagina.Content!).Margin = new Thickness(0, 0, 0, 500); // come con una cronologia lunga: pagina anche sotto la matrice
+                LayoutHeadlessSessione.Assesta(finestra);
+                double Cima() => matrice.TranslatePoint(default, pagina)!.Value.Y;
+                ulong tempo = 1000;
+                bool Rotella(double deltaY, KeyModifiers tasti = KeyModifiers.None, ulong dopo = 20)
+                {
+                    tempo += dopo;
+                    var evento = new PointerWheelEventArgs(matrice, new Pointer(103, PointerType.Mouse, true), finestra,
+                        matrice.TranslatePoint(new Point(20, 20), finestra)!.Value, tempo,
+                        new PointerPointProperties(RawInputModifiers.None, PointerUpdateKind.Other), tasti, new Vector(0, deltaY))
+                        { RoutedEvent = InputElement.PointerWheelChangedEvent };
+                    matrice.RaiseEvent(evento);
+                    LayoutHeadlessSessione.Assesta(finestra);
+                    return evento.Handled;
+                }
+
+                // Matrice visibile solo a meta' in basso: si muove la pagina, non le righe, e si ferma con la matrice al centro.
+                pagina.Offset = pagina.Offset.WithY(pagina.Offset.Y + Cima() - pagina.Viewport.Height + 100);
+                LayoutHeadlessSessione.Assesta(finestra);
+                var centrata = (pagina.Viewport.Height - matrice.Bounds.Height) / 2;
+                Assert.True(pagina.Offset.Y + Cima() - centrata + 90 < pagina.Extent.Height - pagina.Viewport.Height, "la pagina deve proseguire oltre il centro");
+                for (var i = 0; i < 40 && Math.Abs(Cima() - centrata) > 1; i++)
+                {
+                    Assert.True(Rotella(-1));
+                    Assert.Equal(0, vm.OffsetRigheMatrice);
+                }
+                Assert.InRange(Cima(), centrata - 1, centrata + 1);
+
+                // Lo stesso gesto non entra nella matrice; dopo la pausa scorrono le righe e la pagina resta ferma.
+                Assert.True(Rotella(-1));
+                Assert.Equal(0, vm.OffsetRigheMatrice);
+                var ferma = pagina.Offset.Y;
+                Assert.True(Rotella(-1, dopo: 400));
+                Assert.True(vm.OffsetRigheMatrice > 0);
+                Assert.Equal(ferma, pagina.Offset.Y, 1);
+
+                // In fondo alle righe, e sempre con Ctrl, prosegue la pagina.
+                vm.OffsetRigheMatrice = vm.MassimoOffsetRigheMatrice;
+                Rotella(-1, dopo: 400);
+                Assert.True(pagina.Offset.Y > ferma);
+                vm.OffsetRigheMatrice = 0;
+                var prima = pagina.Offset.Y;
+                Rotella(-1, KeyModifiers.Control, 400);
+                Assert.True(pagina.Offset.Y >= prima);
+                Assert.Equal(0, vm.OffsetRigheMatrice);
+
+                // Dal basso verso l'alto la matrice torna al centro prima di scorrere.
+                vm.OffsetRigheMatrice = vm.MassimoOffsetRigheMatrice;
+                pagina.Offset = pagina.Offset.WithY(ferma + 90);
+                LayoutHeadlessSessione.Assesta(finestra);
+                Rotella(1, dopo: 400);
+                Rotella(1);
+                Assert.InRange(Cima(), centrata - 1, centrata + 1);
+                Assert.Equal(vm.MassimoOffsetRigheMatrice, vm.OffsetRigheMatrice);
             }
             finally { finestra.Hide(); }
         });

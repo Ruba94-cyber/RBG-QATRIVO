@@ -176,9 +176,7 @@ internal static class ShellHomeSettingsCoverageSupport
         var scala = ScalaCoordinateUia(finestra);
         var massimizzata = finestra.BoundingRectangle;
 
-        ShowWindow(hwnd, SwRestore);
-        if (!Wait.TryForCondition(() => !IsZoomed(hwnd), TimeSpan.FromSeconds(10)))
-            throw new TimeoutException("La finestra non esce dallo stato massimizzato.");
+        FinestraNativa.Ripristina(hwnd);
 
         var larghezzaUia = (int)Math.Round(larghezzaLogica * scala);
         var altezzaUia = (int)Math.Round(altezzaLogica * scala);
@@ -281,7 +279,6 @@ internal static class ShellHomeSettingsCoverageSupport
     private static extern bool GetWindowRect(IntPtr hWnd, out RettangoNativo rettangolo);
 
     private const uint SpiGetWorkArea = 0x0030;
-    private const int SwRestore = 9;
     private const uint SwpNoZOrder = 0x0004;
     private const uint SwpNoActivate = 0x0010;
 }

@@ -233,7 +233,7 @@ public class GraficiHeadlessTests
             try
             {
                 LayoutHeadlessSessione.Mostra(finestra);
-                Assert.Equal("Andamento anomalie — componente: componente-A", finestra.Title);
+                Assert.Equal("Andamento anomalie — " + "Componente: componente-A", finestra.Title);
 
                 vm.RichiediRender(800, 500, 1);
                 Assert.True(AttendiCondizione(() => vm.UltimaDimensione?.Larghezza == 800, finestra), "render iniziale non applicato");

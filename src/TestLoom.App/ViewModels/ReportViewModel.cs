@@ -125,7 +125,7 @@ public partial class ReportViewModel : ViewModelBase, IPaginaAggiornabile, IDisp
 
     private readonly AppState _state;
     private PropertyChangedEventHandler? _linguaCambiata;
-    private bool _disposed;
+    private volatile bool _disposed;
     private LocalTestArchiveQueryService? _archiveQuery;
     private readonly EsportazioneInBackground _esportazione = new();
 
@@ -134,9 +134,13 @@ public partial class ReportViewModel : ViewModelBase, IPaginaAggiornabile, IDisp
     [ObservableProperty] private DateTimeOffset? dataDa;
     [ObservableProperty] private DateTimeOffset? dataA;
     [ObservableProperty] private bool mostraFiltriAvanzati;
+    /// <summary>Tipo di test, tempi e filtri della matrice: chiusi per lasciare in vista la matrice; la scelta si ricorda su questo PC.</summary>
+    [ObservableProperty] private bool mostraAltriFiltri;
     [ObservableProperty] private string dataDaTesto = "";
     [ObservableProperty] private string dataATesto = "";
-    [ObservableProperty] private bool avvisoVolumeGrande;
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(MostraAvvisoVolumeGrande))]
+    private bool avvisoVolumeGrande;
     [ObservableProperty] private string? messaggio;
     public bool HaMessaggio => !string.IsNullOrEmpty(Messaggio);
 
@@ -176,6 +180,7 @@ public partial class ReportViewModel : ViewModelBase, IPaginaAggiornabile, IDisp
         (StatoCellaMatrice.DaEseguire, "MatriceLegendaDaEseguire"),
         (StatoCellaMatrice.NonTestato, "MatriceLegendaNonTestato"),
         (StatoCellaMatrice.DaDecidere, "MatriceLegendaDecidere"),
+        (StatoCellaMatrice.NonRilasciato, "MatriceLegendaNonRilasciato"),
     ];
 
     /// <summary>Stati selezionati nel filtro (vuoto = nessun filtro).</summary>
@@ -218,6 +223,7 @@ public partial class ReportViewModel : ViewModelBase, IPaginaAggiornabile, IDisp
     [ObservableProperty] private bool nascondiDaEseguireMatrice;
     [ObservableProperty] private bool nascondiNonTestatoMatrice;
     [ObservableProperty] private bool nascondiDaDecidereMatrice;
+    [ObservableProperty] private bool nascondiNonRilasciatoMatrice;
 
     private readonly HashSet<StatoCellaMatrice> _statiNascostiPresentazione = [];
 
@@ -230,6 +236,7 @@ public partial class ReportViewModel : ViewModelBase, IPaginaAggiornabile, IDisp
         if (NascondiDaEseguireMatrice) _statiNascostiPresentazione.Add(StatoCellaMatrice.DaEseguire);
         if (NascondiNonTestatoMatrice) _statiNascostiPresentazione.Add(StatoCellaMatrice.NonTestato);
         if (NascondiDaDecidereMatrice) _statiNascostiPresentazione.Add(StatoCellaMatrice.DaDecidere);
+        if (NascondiNonRilasciatoMatrice) _statiNascostiPresentazione.Add(StatoCellaMatrice.NonRilasciato);
         ApplicaMatrice();
     }
 
@@ -239,6 +246,7 @@ public partial class ReportViewModel : ViewModelBase, IPaginaAggiornabile, IDisp
     partial void OnNascondiDaEseguireMatriceChanged(bool value) => AggiornaStatiNascostiPresentazione();
     partial void OnNascondiNonTestatoMatriceChanged(bool value) => AggiornaStatiNascostiPresentazione();
     partial void OnNascondiDaDecidereMatriceChanged(bool value) => AggiornaStatiNascostiPresentazione();
+    partial void OnNascondiNonRilasciatoMatriceChanged(bool value) => AggiornaStatiNascostiPresentazione();
 
     /// <summary>TIME (6.6.1): filtri numerici sulle durate. Testo vuoto = nessun filtro; operatore 0 = maggiore di, 1 = minore di.</summary>
     [ObservableProperty] private string testoFiltroTempoOperazione = "";
@@ -723,6 +731,10 @@ public partial class ReportViewModel : ViewModelBase, IPaginaAggiornabile, IDisp
         return righePossibili || colonnePossibili;
     }
 
+    /// <summary>La matrice ha altre righe nel verso della rotella (deltaY negativo = verso il basso).</summary>
+    public bool RigheMatriceScorribili(double deltaY) => _matricePreparata != null
+        && PuòScorrere(OffsetRigheMatrice, MassimoOffsetRigheMatrice, -deltaY);
+
     private static bool PuòScorrere(double offset, int massimo, double spostamento) =>
         (spostamento > 0 && offset < massimo) || (spostamento < 0 && offset > 0);
 
@@ -815,38 +827,76 @@ public partial class ReportViewModel : ViewModelBase, IPaginaAggiornabile, IDisp
         || FiltriMatrice.Any(f => f.Filtro.HaSelezione) || FiltroStatiMatrice.HaSelezione
         || FiltroTempoOperazioneAttivo != null || FiltroTempoTotaleTestAttivo != null;
 
+    /// <summary>Il testo dice "nessun filtro attivo": con un filtro qualunque (data, categoria, durata) sarebbe falso.</summary>
+    public bool MostraAvvisoVolumeGrande => AvvisoVolumeGrande && !HaFiltriAttivi;
+
     /// <summary>Rende visibili le selezioni attive anche quando il pannello dei filtri avanzati è chiuso.</summary>
-    public string RiepilogoFiltriAttivi
+    public string RiepilogoFiltriAttivi => ComponiRiepilogoFiltri(perExportGuidato: false);
+
+    /// <summary>Filtri della pagina che l'export guidato puo' aggiungere: veicolo e ambiente si scelgono nella finestra.</summary>
+    public string RiepilogoFiltriPerExportGuidato => ComponiRiepilogoFiltri(perExportGuidato: true);
+
+    private string ComponiRiepilogoFiltri(bool perExportGuidato)
     {
-        get
-        {
-            var attivi = new List<string>();
-            if (FiltroEcu != null) attivi.Add($"{LocalizationService.Instance.Traduci("ColEcu")}: {FiltroEcu}");
-            if (FiltroVeicolo != null) attivi.Add($"{LocalizationService.Instance.Traduci("ColVeicolo")}: {FiltroVeicolo}");
-            if (DataDa != null) attivi.Add($"{LocalizationService.Instance.Traduci("DataDaLabel")}: {DataDa:dd/MM/yyyy}");
-            if (DataA != null) attivi.Add($"{LocalizationService.Instance.Traduci("DataALabel")}: {DataA:dd/MM/yyyy}");
-            if (FiltroTemplate.HaSelezione)
-                attivi.Add($"{LocalizationService.Instance.Traduci("TipoTestLabel")}: {string.Join(", ", FiltroTemplate.Opzioni.Where(o => o.Selezionato).Select(o => o.Etichetta))}");
-            foreach (var filtro in FiltriCampiCustomReport.Where(f => f.Filtro.HaSelezione))
-                attivi.Add($"{filtro.Etichetta}: {string.Join(", ", filtro.Filtro.Selezionati)}");
-            foreach (var filtro in FiltriMatrice.Where(f => f.Filtro.HaSelezione))
-                attivi.Add($"{filtro.Dimensione.Etichetta}: {string.Join(", ", filtro.Filtro.Selezionati)}");
-            if (FiltroStatiMatrice.HaSelezione)
-                attivi.Add($"{LocalizationService.Instance.Traduci("MatriceFiltroStatiLabel")}: {string.Join(", ", FiltroStatiMatrice.Opzioni.Where(o => o.Selezionato).Select(o => o.Etichetta))}");
-            if (FiltroTempoOperazioneAttivo is { } operazione)
-                attivi.Add($"{LocalizationService.Instance.Traduci("FiltroTempoOperazioneLabel")}: {operazione.Etichetta}");
-            if (FiltroTempoTotaleTestAttivo is { } totale)
-                attivi.Add($"{LocalizationService.Instance.Traduci("FiltroTempoTotaleTestLabel")}: {totale.Etichetta}");
-            return attivi.Count == 0
-                ? ""
-                : $"{LocalizationService.Instance.Traduci("FiltriAttiviReport")}: {string.Join(" · ", attivi)}";
-        }
+        var attivi = new List<string>();
+        if (FiltroEcu != null) attivi.Add($"{LocalizationService.Instance.Traduci("ColEcu")}: {FiltroEcu}");
+        if (FiltroVeicolo != null && !perExportGuidato) attivi.Add($"{LocalizationService.Instance.Traduci("ColVeicolo")}: {FiltroVeicolo}");
+        if (DataDa != null) attivi.Add($"{LocalizationService.Instance.Traduci("DataDaLabel")}: {DataDa:dd/MM/yyyy}");
+        if (DataA != null) attivi.Add($"{LocalizationService.Instance.Traduci("DataALabel")}: {DataA:dd/MM/yyyy}");
+        if (FiltroTemplate.HaSelezione)
+            attivi.Add($"{LocalizationService.Instance.Traduci("TipoTestLabel")}: {string.Join(", ", FiltroTemplate.Opzioni.Where(o => o.Selezionato).Select(o => o.Etichetta))}");
+        foreach (var filtro in FiltriCampiCustomReport.Where(f => f.Filtro.HaSelezione))
+            attivi.Add($"{filtro.Etichetta}: {string.Join(", ", filtro.Filtro.Selezionati)}");
+        foreach (var filtro in FiltriMatrice.Where(f => f.Filtro.HaSelezione && !(perExportGuidato
+            && f.Dimensione.Id is DimensioniMatrice.Sottoveicolo)))
+            attivi.Add($"{filtro.Dimensione.Etichetta}: {string.Join(", ", filtro.Filtro.Selezionati)}");
+        if (FiltroStatiMatrice.HaSelezione)
+            attivi.Add($"{LocalizationService.Instance.Traduci("MatriceFiltroStatiLabel")}: {string.Join(", ", FiltroStatiMatrice.Opzioni.Where(o => o.Selezionato).Select(o => o.Etichetta))}");
+        if (FiltroTempoOperazioneAttivo is { } operazione)
+            attivi.Add($"{LocalizationService.Instance.Traduci("FiltroTempoOperazioneLabel")}: {operazione.Etichetta}");
+        if (FiltroTempoTotaleTestAttivo is { } totale)
+            attivi.Add($"{LocalizationService.Instance.Traduci("FiltroTempoTotaleTestLabel")}: {totale.Etichetta}");
+        return attivi.Count == 0
+            ? ""
+            : $"{LocalizationService.Instance.Traduci("FiltriAttiviReport")}: {string.Join(" · ", attivi)}";
     }
 
     private void NotificaFiltriAttiviCambiati()
     {
         OnPropertyChanged(nameof(HaFiltriAttivi));
+        OnPropertyChanged(nameof(MostraAvvisoVolumeGrande));
         OnPropertyChanged(nameof(RiepilogoFiltriAttivi));
+        OnPropertyChanged(nameof(RiepilogoFiltriReportPronti));
+    }
+
+    /// <summary>Riquadro "Report pronti": quali filtri verranno applicati e quali nessuno o solo alcuni report possono applicare.</summary>
+    public string RiepilogoFiltriReportPronti
+    {
+        get
+        {
+            var testo = RiepilogoFiltriAttivi;
+            if (testo.Length == 0) return LocalizationService.Instance.Traduci("ReportProntiNessunFiltro");
+            var extra = CostruisciFiltroDedicato();
+            var avvisi = new[] { AvvisoNonApplicati(extra, reportUdt: false, "DFC / Banco / Veicolo") }
+                .Where(a => a != null);
+            return string.Join(Environment.NewLine, avvisi.Prepend(testo));
+        }
+    }
+
+    private static string? AvvisoNonApplicati(FiltroReportDedicato extra, bool reportUdt, string report)
+    {
+        var esclusi = extra.NonApplicabili(reportUdt);
+        return esclusi.Count == 0 ? null
+            : string.Format(LocalizationService.Instance.Traduci("ReportFiltriNonApplicatiFmt"), report, string.Join(", ", esclusi));
+    }
+
+    [RelayCommand]
+    private void ToggleAltriFiltri()
+    {
+        MostraAltriFiltri = !MostraAltriFiltri;
+        _state.Config.ReportAltriFiltriAperti = MostraAltriFiltri;
+        try { _state.ConfigService.Save(_state.Config); }
+        catch (Exception ex) { CrashLogService.Registra("Preferenza filtri del Report", ex); }
     }
 
     [RelayCommand]
@@ -910,6 +960,7 @@ public partial class ReportViewModel : ViewModelBase, IPaginaAggiornabile, IDisp
     public ReportViewModel(AppState state, bool aggiornaInBackground = false)
     {
         _state = state;
+        mostraAltriFiltri = state.Config.ReportAltriFiltriAperti;
         var paginaDebole = new WeakReference<ReportViewModel>(this);
         PropertyChangedEventHandler? linguaCambiata = null;
         linguaCambiata = (mittente, args) =>
@@ -1163,7 +1214,7 @@ public partial class ReportViewModel : ViewModelBase, IPaginaAggiornabile, IDisp
         if (mancanti.Count > 0)
         {
             // Tutti i campi del catalogo, archiviati compresi: un asse salvato su un campo archiviato mostra la sua ultima etichetta.
-            var noti = _state.Master.CampiSistemaDettagli.Load().Concat(_state.Master.CampiSistemaPianificazione.Load()).ToList();
+            var noti = _state.Master.CampiSistemaDettagli.LoadSnapshot().Concat(_state.Master.CampiSistemaPianificazione.LoadSnapshot()).ToList();
             foreach (var id in mancanti)
             {
                 var etichetta = noti.FirstOrDefault(c => string.Equals(prefisso + c.Chiave, id, StringComparison.OrdinalIgnoreCase))?.Etichetta
@@ -1279,11 +1330,58 @@ public partial class ReportViewModel : ViewModelBase, IPaginaAggiornabile, IDisp
         if (!_inizializzazioneMatrice) GeneraAnteprima();
     }
 
+    private CancellationTokenSource? _debounceFiltroTempoOperazioneCts;
+    private CancellationTokenSource? _debounceFiltroTempoTotaleCts;
+
+    private void PianificaFiltroTempo(ref CancellationTokenSource? slot, string chiave, string value)
+    {
+        var vecchio = Interlocked.Exchange(ref slot, null);
+        if (vecchio != null)
+        {
+            try { vecchio.Cancel(); } catch { }
+            vecchio.Dispose();
+        }
+        if (!_aggiornaInBackground)
+        {
+            ViewStateService.Scrivi(_state, chiave, value);
+            GeneraAnteprima();
+            return;
+        }
+        var cts = new CancellationTokenSource();
+        slot = cts;
+        _ = AttendiFiltroTempoAsync(chiave, value, cts);
+    }
+
+    private async Task AttendiFiltroTempoAsync(string chiave, string value, CancellationTokenSource cts)
+    {
+        var token = cts.Token;
+        try { await Task.Delay(300, token); }
+        catch (Exception ex) when (ex is OperationCanceledException or ObjectDisposedException) { return; }
+        if (token.IsCancellationRequested || _disposed) return;
+        Avalonia.Threading.Dispatcher.UIThread.Post(() =>
+        {
+            if (token.IsCancellationRequested || _disposed) return;
+            ViewStateService.Scrivi(_state, chiave, value);
+            GeneraAnteprima();
+        });
+    }
+
+    private void DisponiDebounceFiltriTempo()
+    {
+        // Flush: l'ultimo valore digitato non va perso se la pagina si chiude entro il debounce.
+        if (_debounceFiltroTempoOperazioneCts != null) ViewStateService.Scrivi(_state, ChiaveVistaTestoFiltroTempoOperazione, TestoFiltroTempoOperazione);
+        if (_debounceFiltroTempoTotaleCts != null) ViewStateService.Scrivi(_state, ChiaveVistaTestoFiltroTempoTotaleTest, TestoFiltroTempoTotaleTest);
+        var op = Interlocked.Exchange(ref _debounceFiltroTempoOperazioneCts, null);
+        if (op != null) { try { op.Cancel(); } catch { } op.Dispose(); }
+        var tot = Interlocked.Exchange(ref _debounceFiltroTempoTotaleCts, null);
+        if (tot != null) { try { tot.Cancel(); } catch { } tot.Dispose(); }
+    }
+
     partial void OnTestoFiltroTempoOperazioneChanged(string value)
     {
         OnPropertyChanged(nameof(FiltroTempoOperazioneHaErrore));
-        if (!_inizializzazioneMatrice) ViewStateService.Scrivi(_state, ChiaveVistaTestoFiltroTempoOperazione, value);
-        if (!_inizializzazioneMatrice) GeneraAnteprima();
+        if (!_inizializzazioneMatrice)
+            PianificaFiltroTempo(ref _debounceFiltroTempoOperazioneCts, ChiaveVistaTestoFiltroTempoOperazione, value);
     }
 
     partial void OnOperatoreFiltroTempoOperazioneChanged(int value)
@@ -1295,8 +1393,8 @@ public partial class ReportViewModel : ViewModelBase, IPaginaAggiornabile, IDisp
     partial void OnTestoFiltroTempoTotaleTestChanged(string value)
     {
         OnPropertyChanged(nameof(FiltroTempoTotaleTestHaErrore));
-        if (!_inizializzazioneMatrice) ViewStateService.Scrivi(_state, ChiaveVistaTestoFiltroTempoTotaleTest, value);
-        if (!_inizializzazioneMatrice) GeneraAnteprima();
+        if (!_inizializzazioneMatrice)
+            PianificaFiltroTempo(ref _debounceFiltroTempoTotaleCts, ChiaveVistaTestoFiltroTempoTotaleTest, value);
     }
 
     partial void OnOperatoreFiltroTempoTotaleTestChanged(int value)
@@ -1501,14 +1599,23 @@ public partial class ReportViewModel : ViewModelBase, IPaginaAggiornabile, IDisp
             BaseTempo = BaseTempo,
             FiltroTempoOperazione = FiltroTempoOperazioneAttivo,
             FiltroTempoTotaleTest = FiltroTempoTotaleTestAttivo,
-            Filtri = FiltriMatrice.ToDictionary(f => f.Dimensione.Id, f => f.Filtro.Selezionati, StringComparer.OrdinalIgnoreCase),
+            Filtri = FiltriConIdentitaDiPagina(FiltriMatrice.ToDictionary(f => f.Dimensione.Id, f => f.Filtro.Selezionati, StringComparer.OrdinalIgnoreCase)),
             Ordini = ordini,
             GruppiCompressi = new HashSet<string>(GruppiCompressiMatrice, StringComparer.Ordinal),
             StatiFiltroRigheColonne = StatiFiltroMatriceSelezionati(),
             EcuRistrettePerRequisito = campiX.Concat(campiY).Contains(DimensioniMatrice.Requisito) && campiX.Concat(campiY).Contains(DimensioniMatrice.Componente)
-                ? RequisitoApplicabilita.EcuRistrettePerRequisito(_state.Master.Requisiti.Load())
+                ? RequisitoApplicabilita.EcuRistrettePerRequisito(_state.Master.Requisiti.LoadSnapshot())
                 : new Dictionary<string, HashSet<string>>(StringComparer.OrdinalIgnoreCase),
         };
+    }
+
+    /// <summary>componente e veicolo scelti nella pagina valgono anche per le righe della matrice e dell'export, non solo per la scelta dei Test:
+    /// un Test su piu' veicoli (o una decisione manuale su un altro veicolo) non deve portare dentro righe non richieste.</summary>
+    private Dictionary<string, List<string>> FiltriConIdentitaDiPagina(Dictionary<string, List<string>> filtri)
+    {
+        if (!string.IsNullOrEmpty(FiltroEcu)) filtri[DimensioniMatrice.Componente] = new List<string> { FiltroEcu };
+        if (!string.IsNullOrEmpty(FiltroVeicolo)) filtri[DimensioniMatrice.Sottoveicolo] = new List<string> { FiltroVeicolo };
+        return filtri;
     }
 
     /// <summary>Valori (righe = asse Y, colonne = asse X) nell'ordine corrente, per il dialogo "Ordina".
@@ -1904,16 +2011,16 @@ public partial class ReportViewModel : ViewModelBase, IPaginaAggiornabile, IDisp
             var testCompleti = _state.TestCases.GetAll();
             var firmeTest = ReportService.CatturaFirmeTestCases(testCompleti, ct);
             var testSnapshot = CloneSnapshot(testCompleti.Where(filtro.Corrisponde), ct);
-            var ncSnapshot = CloneMaster(_state.NonConformita.GetAll(), ct);
-            var requisiti = CloneMaster(_state.Master.Requisiti.Load(), ct);
-            var veicoli = CloneMaster(_state.Master.Veicoli.Load(), ct);
-            var funzionalita = CloneMaster(_state.Master.Funzionalita.Load(), ct);
-            var templates = CloneMaster(_state.Master.TestTemplate.Load(), ct);
-            var componente = CloneMaster(_state.Master.Componente.Load(), ct);
-            var manuali = CloneMaster(_state.Master.StatiFunzionalitaEcuVeicolo.Load(), ct);
-            var strumenti = CloneMaster(_state.Master.Strumenti.Load(), ct);
-            var campiDettagli = CloneMaster(_state.Master.CampiSistemaDettagli.Load(), ct);
-            var campiPianificazione = CloneMaster(_state.Master.CampiSistemaPianificazione.Load(), ct);
+            var ncSnapshot = CloneMaster(_state.NonConformita.PeekAllReadOnly(), ct);
+            var requisiti = CloneMaster(_state.Master.Requisiti.LoadSnapshot(), ct);
+            var veicoli = CloneMaster(_state.Master.Veicoli.LoadSnapshot(), ct);
+            var funzionalita = CloneMaster(_state.Master.Funzionalita.LoadSnapshot(), ct);
+            var templates = CloneMaster(_state.Master.TestTemplate.LoadSnapshot(), ct);
+            var componente = CloneMaster(_state.Master.Componente.LoadSnapshot(), ct);
+            var manuali = ReportMatriceService.DecisioniInVigore(CloneMaster(_state.Master.StatiFunzionalitaEcuVeicolo.LoadSnapshot(), ct), () => testCompleti);
+            var strumenti = CloneMaster(_state.Master.Strumenti.LoadSnapshot(), ct);
+            var campiDettagli = CloneMaster(_state.Master.CampiSistemaDettagli.LoadSnapshot(), ct);
+            var campiPianificazione = CloneMaster(_state.Master.CampiSistemaPianificazione.LoadSnapshot(), ct);
             var marcature = MatriceNonApplicabileService.Leggi(_state.Config, config.CampiX, config.CampiY);
             var testMatrice = CloneSnapshot(testCompleti.Where(filtro.CorrispondeMatrice), ct);
             var origine = ReportOrigineExportService.CalcolaOrigine(testMatrice, _state, config, ct,
@@ -1934,7 +2041,7 @@ public partial class ReportViewModel : ViewModelBase, IPaginaAggiornabile, IDisp
                 CampiPianificazioneSnapshot = campiPianificazione, MarcatureSnapshot = marcature
             };
             if (!ReportService.FirmeTestCasesUguali(firmeTest, _state.TestCases.GetAll(), ct)
-                || !ReportService.SnapshotNonConformitaUguale(ncSnapshot, _state.NonConformita.GetAll()))
+                || !ReportService.SnapshotNonConformitaUguale(ncSnapshot, _state.NonConformita.PeekAllReadOnly()))
                 throw new InvalidOperationException("Test o NC sono cambiati durante la preparazione. Riprovare.");
             return (filtro, config, origine);
         }, ct);
@@ -2000,37 +2107,38 @@ public partial class ReportViewModel : ViewModelBase, IPaginaAggiornabile, IDisp
         {
             if (preparaCompleto)
             {
+                var snapshotOrigine = full;
                 full = await Task.Run(() =>
                 {
                     using var letturaMaster = MasterLetturaScope.Apri();
                     return ReportOrigineExportService.CalcolaOrigineCompleta(
-                        full.TestCasesMatrice!.ToList(), _state, configurazioneMatrice,
-                        veicoliSnapshot: full.VeicoliSnapshot, funzionalitaSnapshot: full.FunzionalitaSnapshot,
-                        templatesSnapshot: full.TemplatesSnapshot, manualiSnapshot: full.StatiManualiSnapshot,
-                        marcatureSnapshot: full.MarcatureSnapshot);
+                        snapshotOrigine.TestCasesMatrice!.ToList(), _state, configurazioneMatrice,
+                        veicoliSnapshot: snapshotOrigine.VeicoliSnapshot, funzionalitaSnapshot: snapshotOrigine.FunzionalitaSnapshot,
+                        templatesSnapshot: snapshotOrigine.TemplatesSnapshot, manualiSnapshot: snapshotOrigine.StatiManualiSnapshot,
+                        marcatureSnapshot: snapshotOrigine.MarcatureSnapshot);
                 });
                 full = full with
                 {
-                    TestCasesVista = originePreparata!.TestCasesVista,
-                    TestCasesMatrice = originePreparata.TestCasesMatrice,
-                    TestCasesCompletiSnapshot = originePreparata.TestCasesCompletiSnapshot,
-                    FirmeTestCompleti = originePreparata.FirmeTestCompleti,
-                    NonConformitaSnapshot = originePreparata.NonConformitaSnapshot,
-                    NonConformitaCompletaSnapshot = originePreparata.NonConformitaCompletaSnapshot,
-                    FirmaConfig = originePreparata.FirmaConfig,
-                    FirmeMaster = originePreparata.FirmeMaster,
-                    FirmeTuttiMaster = originePreparata.FirmeTuttiMaster,
-                    FirmaNc = originePreparata.FirmaNc,
-                    RequisitiSnapshot = originePreparata.RequisitiSnapshot,
-                    VeicoliSnapshot = originePreparata.VeicoliSnapshot,
-                    FunzionalitaSnapshot = originePreparata.FunzionalitaSnapshot,
-                    TemplatesSnapshot = originePreparata.TemplatesSnapshot,
-                    EcuSnapshot = originePreparata.EcuSnapshot,
-                    StatiManualiSnapshot = originePreparata.StatiManualiSnapshot,
-                    StrumentiSnapshot = originePreparata.StrumentiSnapshot,
-                    CampiDettagliSnapshot = originePreparata.CampiDettagliSnapshot,
-                    CampiPianificazioneSnapshot = originePreparata.CampiPianificazioneSnapshot,
-                    MarcatureSnapshot = originePreparata.MarcatureSnapshot
+                    TestCasesVista = snapshotOrigine.TestCasesVista,
+                    TestCasesMatrice = snapshotOrigine.TestCasesMatrice,
+                    TestCasesCompletiSnapshot = snapshotOrigine.TestCasesCompletiSnapshot,
+                    FirmeTestCompleti = snapshotOrigine.FirmeTestCompleti,
+                    NonConformitaSnapshot = snapshotOrigine.NonConformitaSnapshot,
+                    NonConformitaCompletaSnapshot = snapshotOrigine.NonConformitaCompletaSnapshot,
+                    FirmaConfig = snapshotOrigine.FirmaConfig,
+                    FirmeMaster = snapshotOrigine.FirmeMaster,
+                    FirmeTuttiMaster = snapshotOrigine.FirmeTuttiMaster,
+                    FirmaNc = snapshotOrigine.FirmaNc,
+                    RequisitiSnapshot = snapshotOrigine.RequisitiSnapshot,
+                    VeicoliSnapshot = snapshotOrigine.VeicoliSnapshot,
+                    FunzionalitaSnapshot = snapshotOrigine.FunzionalitaSnapshot,
+                    TemplatesSnapshot = snapshotOrigine.TemplatesSnapshot,
+                    EcuSnapshot = snapshotOrigine.EcuSnapshot,
+                    StatiManualiSnapshot = snapshotOrigine.StatiManualiSnapshot,
+                    StrumentiSnapshot = snapshotOrigine.StrumentiSnapshot,
+                    CampiDettagliSnapshot = snapshotOrigine.CampiDettagliSnapshot,
+                    CampiPianificazioneSnapshot = snapshotOrigine.CampiPianificazioneSnapshot,
+                    MarcatureSnapshot = snapshotOrigine.MarcatureSnapshot
                 };
             }
             if (full.TotaleCompleto <= ReportOrigineExportService.LimiteRigheAggiuntive)
@@ -2062,14 +2170,152 @@ public partial class ReportViewModel : ViewModelBase, IPaginaAggiornabile, IDisp
             (temporaneo, ct) => File.WriteAllBytes(temporaneo, PdfReportService.GeneraPdf(filtro, _state, operatore, configurazioneMatrice, ct)));
     }
 
+    private List<string>? ValoriFiltroMatrice(string dimensioneId) =>
+        FiltriMatrice.FirstOrDefault(f => string.Equals(f.Dimensione.Id, dimensioneId, StringComparison.OrdinalIgnoreCase))?.Filtro.Selezionati
+            .Where(v => !string.IsNullOrWhiteSpace(v)).ToList();
+
+    /// <summary>Filtri di un report dedicato. Con l'export guidato valgono veicolo e ambienti scelti nella finestra; gli altri filtri
+    /// della pagina solo se richiesti, cosi' il file del veicolo e' completo.</summary>
+    private (ReportFilter Filtro, FiltroReportDedicato Extra) FiltriPerReport(SceltaExportVeicolo? scelta)
+    {
+        if (scelta == null) return (CostruisciFiltro(), CostruisciFiltroDedicato());
+        if (!scelta.ApplicaFiltriPagina) return (new ReportFilter(), new FiltroReportDedicato { Veicoli = scelta.Veicoli, AmbientiUdt = scelta.Ambienti });
+        var filtro = CostruisciFiltro();
+        filtro.Veicoli = new();
+        return (filtro, CostruisciFiltroDedicato(scelta));
+    }
+
+    public string? VeicoloPerExportGuidato => !string.IsNullOrWhiteSpace(FiltroVeicolo) ? FiltroVeicolo.Trim()
+        : ValoriFiltroMatrice(DimensioniMatrice.Sottoveicolo) is { Count: 1 } uno ? uno[0].Trim() : null;
+
+    public IReadOnlyCollection<string>? AmbientiPerExportGuidato => null;
+
+    public Task<IReadOnlyList<VeicoloEsportabile>> CaricaVeicoliEsportabiliAsync(TipoExportVeicolo tipo) =>
+        Task.Run(() => ExportVeicoloCatalogoService.Carica(_state, tipo));
+
+    private FiltroReportDedicato CostruisciFiltroDedicato(SceltaExportVeicolo? scelta = null) => new()
+    {
+        Veicoli = scelta != null ? scelta.Veicoli : ValoriFiltroMatrice(DimensioniMatrice.Sottoveicolo),
+        Gamme = ValoriFiltroMatrice(DimensioniMatrice.Gamma),
+        Categorie = ValoriFiltroMatrice(DimensioniMatrice.CategoriaFunzionalita),
+        Funzionalita = ValoriFiltroMatrice(DimensioniMatrice.Funzionalita),
+        Assegnatari = ValoriFiltroMatrice(DimensioniMatrice.Assegnatario),
+        Requisiti = ValoriFiltroMatrice(DimensioniMatrice.Requisito),
+        Esiti = ValoriFiltroMatrice(DimensioniMatrice.Esito),
+        WorkingUnit = ValoriFiltroMatrice(DimensioniMatrice.WorkingUnit),
+        RevisioniWu = ValoriFiltroMatrice(DimensioniMatrice.RevisioneWorkingUnit),
+        SoloMatrice = FiltriSoloMatrice(),
+    };
+
+    /// <summary>Filtri attivi senza corrispondenza nei report dedicati (filtro stati e ogni altra dimensione non mappata).</summary>
+    private List<string> FiltriSoloMatrice()
+    {
+        string[] mappate =
+        {
+            DimensioniMatrice.Gamma, DimensioniMatrice.CategoriaFunzionalita, DimensioniMatrice.Funzionalita,
+            DimensioniMatrice.Assegnatario, DimensioniMatrice.Requisito, DimensioniMatrice.Esito, DimensioniMatrice.WorkingUnit,
+            DimensioniMatrice.RevisioneWorkingUnit,
+        };
+        var altri = FiltriMatrice.Where(f => f.Filtro.HaSelezione && !mappate.Contains(f.Dimensione.Id, StringComparer.OrdinalIgnoreCase))
+            .Select(f => f.Dimensione.Etichetta).ToList();
+        if (FiltroStatiMatrice.HaSelezione) altri.Add(LocalizationService.Instance.Traduci("MatriceFiltroStatiLabel"));
+        return altri;
+    }
+
+    public string SuffissoNomeFilePerContesto()
+    {
+        string? scelta = null;
+        if (!string.IsNullOrWhiteSpace(FiltroVeicolo))
+            scelta = FiltroVeicolo.Trim();
+        else if (ValoriFiltroMatrice(DimensioniMatrice.Sottoveicolo) is { Count: 1 } vei)
+            scelta = vei[0].Trim();
+        else if (ValoriFiltroMatrice(DimensioniMatrice.Gamma) is { Count: 1 } gam)
+            scelta = gam[0].Trim();
+
+        return SuffissoNomeFile(scelta);
+    }
+
+    public static string SuffissoNomeFile(string? scelta)
+    {
+        if (string.IsNullOrWhiteSpace(scelta)) return "";
+        var pulita = scelta.Trim().TrimEnd('.', ' ');
+        if (pulita.Length == 0) return "";
+        var invalidi = new HashSet<char>(Path.GetInvalidFileNameChars()) { '\\', '/', ':', '*', '?', '"', '<', '>', '|' };
+        var sb = new System.Text.StringBuilder(pulita.Length + 1);
+        sb.Append('_');
+        foreach (var ch in pulita)
+            sb.Append(char.IsWhiteSpace(ch) || invalidi.Contains(ch) ? '_' : ch);
+        return sb.ToString();
+    }
+
+    public async Task EsportaDiagnosiDfcVerso(string percorso)
+    {
+        if (!_state.CartellaValida || GenerazioneInCorso) return;
+        var filtro = CostruisciFiltro();
+        var operatore = _state.Config.OperatoreAttivo;
+        var extra = CostruisciFiltroDedicato();
+        await EseguiEsportazione(percorso, "ReportDiagnosiDfcSalvatoFmt",
+            (temporaneo, ct) =>
+            {
+                using var fs = new FileStream(temporaneo, FileMode.CreateNew, FileAccess.Write, FileShare.None);
+                DiagnosiDfcReportService.ScriviExcel(fs, filtro, _state, operatore, extra.Gamme, filtriExtra: extra, ct: ct);
+            }, AvvisoNonApplicati(extra, reportUdt: false, "Diagnosi DFC"));
+    }
+
+    public async Task EsportaPianoBancoVerso(string percorso, SceltaExportVeicolo? scelta = null)
+    {
+        if (!_state.CartellaValida || GenerazioneInCorso) return;
+        var (filtro, extra) = FiltriPerReport(scelta);
+        var operatore = _state.Config.OperatoreAttivo;
+        await EseguiEsportazione(percorso, "ReportPianoBancoSalvatoFmt",
+            (temporaneo, ct) =>
+            {
+                using var fs = new FileStream(temporaneo, FileMode.CreateNew, FileAccess.Write, FileShare.None);
+                PianoTestReportService.ScriviExcelBanco(fs, filtro, _state, operatore, extra.Gamme, extra, ct);
+            }, AvvisoNonApplicati(extra, reportUdt: false, "Piano Banco"));
+    }
+
+    public async Task EsportaPianoVeicoloVerso(string percorso, SceltaExportVeicolo? scelta = null)
+    {
+        if (!_state.CartellaValida || GenerazioneInCorso) return;
+        var (filtro, extra) = FiltriPerReport(scelta);
+        var operatore = _state.Config.OperatoreAttivo;
+        await EseguiEsportazione(percorso, "ReportPianoVeicoloSalvatoFmt",
+            (temporaneo, ct) =>
+            {
+                using var fs = new FileStream(temporaneo, FileMode.CreateNew, FileAccess.Write, FileShare.None);
+                PianoTestReportService.ScriviExcelVeicolo(fs, filtro, _state, operatore, extra.Gamme, extra, ct);
+            }, AvvisoNonApplicati(extra, reportUdt: false, "Piano Veicolo"));
+    }
+
+    public async Task EsportaPacchettoVeicoloVerso(string percorso, SceltaExportVeicolo? scelta = null)
+    {
+        if (!_state.CartellaValida || GenerazioneInCorso) return;
+        var (filtro, extra) = FiltriPerReport(scelta);
+        var operatore = _state.Config.OperatoreAttivo;
+        var suffisso = scelta == null ? SuffissoNomeFilePerContesto() : SuffissoNomeFile(scelta.NomeVeicolo);
+        await EseguiEsportazione(percorso, "ReportPacchettoVeicoloSalvatoFmt",
+            (temporaneo, ct) =>
+            {
+                using var fs = new FileStream(temporaneo, FileMode.CreateNew, FileAccess.Write, FileShare.None);
+                PacchettoReportVeicoloService.ScriviZip(fs, filtro, _state, operatore, extra, suffisso, ct);
+            }, AvvisoNonApplicati(extra, reportUdt: false, "DFC / Banco / Veicolo"));
+    }
+
     /// <summary>Annulla l'export Excel/PDF in corso: nessun file viene creato e un eventuale file gia presente resta intatto.</summary>
     [RelayCommand]
     private void AnnullaEsportazione() => _esportazione.Annulla();
 
     /// <summary>Esegue l'export su thread di background (vedi EsportazioneInBackground) e riporta l'esito.
     /// GenerazioneInCorso disabilita i pulsanti Esporta e mostra Annulla finche l'operazione non e conclusa.</summary>
-    private async Task EseguiEsportazione(string percorso, string chiaveSuccesso, Action<string, CancellationToken> scrivi)
-        => await EseguiEsportazioneInterna(percorso, chiaveSuccesso, [Path.GetFileName(percorso)], scrivi);
+    private async Task EseguiEsportazione(string percorso, string chiaveSuccesso, Action<string, CancellationToken> scrivi, string? avviso = null)
+    {
+        await EseguiEsportazioneInterna(percorso, chiaveSuccesso, [Path.GetFileName(percorso)], scrivi);
+        // Messaggio di successo presente solo se il file e' stato salvato.
+        if (avviso != null && MessaggioErrore == null
+            && Messaggio == string.Format(LocalizationService.Instance.Traduci(chiaveSuccesso), Path.GetFileName(percorso)))
+            Messaggio += " " + avviso;
+    }
 
     private async Task EseguiEsportazioneConGuardiaInterna(string percorso, string chiaveSuccesso, object[] argomenti,
         Action<string, CancellationToken> scrivi, Action primaDelCommit)
@@ -2125,7 +2371,7 @@ public partial class ReportViewModel : ViewModelBase, IPaginaAggiornabile, IDisp
         if (firmeTest == null || !ReportService.FirmeTestCasesUguali(firmeTest, _state.TestCases.GetAll()))
             throw new InvalidOperationException("I Test sono cambiati durante l'esportazione. Riprovare.");
         var ncSnapshot = snapshot.NonConformitaSnapshot;
-        if (ncSnapshot == null || !ReportService.SnapshotNonConformitaUguale(ncSnapshot, _state.NonConformita.GetAll()))
+        if (ncSnapshot == null || !ReportService.SnapshotNonConformitaUguale(ncSnapshot, _state.NonConformita.PeekAllReadOnly()))
             throw new InvalidOperationException("Le NC sono cambiate durante l'esportazione. Riprovare.");
         var firmeCorrenti = CatturaFirmeMasterReport();
         if (!ReportService.SnapshotExtraReportUguale(_state, snapshot,
@@ -2213,6 +2459,7 @@ public partial class ReportViewModel : ViewModelBase, IPaginaAggiornabile, IDisp
         _disposed = true;
         _generazioneGiro++;
         AnnullaRitardo();
+        DisponiDebounceFiltriTempo();
         if (_linguaCambiata is { } handler)
         {
             LocalizationService.Instance.PropertyChanged -= handler;

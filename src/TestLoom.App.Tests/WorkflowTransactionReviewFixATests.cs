@@ -412,16 +412,17 @@ public sealed class WorkflowTransactionReviewFixATests : IDisposable
         Assert.False(File.Exists(env.MarkerPath(id)));
     }
 
-    [Fact]
-    public void Fix5_MixedErrors_ConflictFirstThenRealIoError_IsNotQuarantined_AndKeepsTheRecoveryArea()
+    [Theory, InlineData(true), InlineData(false)] // false = ordine dei marker fino alla 7.9.5
+    public void Fix5_MixedErrors_ConflictFirstThenRealIoError_IsNotQuarantined_AndKeepsTheRecoveryArea(bool ultimoProtetto)
     {
-        using var env = new ChaosEnv(504, 1);
+        using var env = new ChaosEnv(504, 1) { ProteggiUltimoFile = ultimoProtetto };
         ChaosCrashTests.Fabricate(env, "afterWrite2");
         var tx = LocalTx(env);
-        // Il rollback scorre le entry al contrario: la NC (entry 1) e' la PRIMA a fallire, con un conflitto (altro PC); poi il Test (entry 0)
+        // Il rollback scorre le entry al contrario: la entry 1 e' la PRIMA a fallire, con un conflitto (altro PC); poi la entry 0
         // fallisce per un errore non di conflitto (before-image sparita). Prima del fix si classificava solo il primo errore -> quarantena e
-        // before-image del Test perse.
-        File.WriteAllBytes(env.NcPath(0), Altrui);
+        // before-image della entry 0 perse. Entry 1 = Test se la NC e' dichiarata in anticipo, altrimenti NC.
+        var primoFallito = ultimoProtetto ? env.TcPath(0) : env.NcPath(0);
+        File.WriteAllBytes(primoFallito, Altrui);
         File.Delete(Path.Combine(tx, "before-0000.bin"));
         env.AdvanceMinutes(10);
 
@@ -429,7 +430,7 @@ public sealed class WorkflowTransactionReviewFixATests : IDisposable
 
         Assert.IsNotType<WorkflowRollbackConflictException>(ex.InnerException!.InnerException);
         Assert.Single(Directory.GetDirectories(env.LocalTxDir, "tx-*"));           // area di recovery conservata, nessuna quarantena
-        Assert.Equal(Altrui, File.ReadAllBytes(env.NcPath(0)));
+        Assert.Equal(Altrui, File.ReadAllBytes(primoFallito));
     }
 
     [Fact]
@@ -522,12 +523,14 @@ public sealed class WorkflowTransactionReviewFixATests : IDisposable
         Assert.True(File.Exists(env.MarkerPath(id)));
     }
 
-    [Fact]
-    public void Fix6_EveryMutationRechecksTheLedgerAndMarker_NotOnlyTheFirstOne()
+    [Theory, InlineData(true), InlineData(false)] // false = ordine dei marker fino alla 7.9.5
+    public void Fix6_EveryMutationRechecksTheLedgerAndMarker_NotOnlyTheFirstOne(bool ultimoProtetto)
     {
-        using var env = new ChaosEnv(604, 1);
+        using var env = new ChaosEnv(604, 1) { ProteggiUltimoFile = ultimoProtetto };
         var (id, tcBefore, ncBefore) = TornPair(env, "afterWrite2");   // entrambi i file allo stato finale: due ripristini
-        var tcTorn = File.ReadAllBytes(env.TcPath(0));
+        // Ordine inverso delle entry: con la NC dichiarata in anticipo il primo ripristinato e' il Test.
+        var (primo, primoPrima, secondo) = ultimoProtetto ? (env.TcPath(0), tcBefore, env.NcPath(0)) : (env.NcPath(0), ncBefore, env.TcPath(0));
+        var secondoTorn = File.ReadAllBytes(secondo);
         var marker = env.ReadMarker(id);
 
         var chiamate = 0;
@@ -535,11 +538,11 @@ public sealed class WorkflowTransactionReviewFixATests : IDisposable
         var r = ForeignTransactionResolver.TryRestoreBeforeImages(env.Paths, marker, () => ++chiamate < 2);
 
         Assert.False(r.Restored);
-        Assert.True(r.Attempted);                       // la prima entry (NC, ordine inverso) e' stata ripristinata
+        Assert.True(r.Attempted);                       // la prima entry (ordine inverso) e' stata ripristinata
         Assert.True(r.Deferred);                        // poi si interrompe senza proseguire e senza quarantena
         Assert.Equal(2, chiamate);
-        Assert.Equal(ncBefore, File.ReadAllBytes(env.NcPath(0)));
-        Assert.Equal(tcTorn, File.ReadAllBytes(env.TcPath(0)));
+        Assert.Equal(primoPrima, File.ReadAllBytes(primo));
+        Assert.Equal(secondoTorn, File.ReadAllBytes(secondo));
     }
 
     [Fact]

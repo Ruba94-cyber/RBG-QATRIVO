@@ -13,7 +13,7 @@ public sealed record GlobalSearchResult(string Icona, string Tipo, string Titolo
 /// anche Requisiti/Funzionalita/componente usano il read-model master locale dopo il primo warm-up. I JSON condivisi
 /// restano autorevoli e alimentano l'indice in background: la digitazione non deve fare scansioni O(N) su
 /// OneDrive a ogni carattere. Veicoli/Strumenti, cataloghi normalmente molto piu piccoli, restano in memoria.</summary>
-public partial class GlobalSearchViewModel : ViewModelBase
+public partial class GlobalSearchViewModel : ViewModelBase, IDisposable
 {
     private readonly AppState _state;
     private readonly Action<GlobalSearchResult> _apri;
@@ -30,6 +30,7 @@ public partial class GlobalSearchViewModel : ViewModelBase
     /// (<see cref="PreparaApertura"/>) e dopo un ricaricamento dei dati (<see cref="AppState.DatiRicaricati"/>).
     /// Prima ogni query di ogni digitazione riavviava il refresh dei tre cataloghi, anche senza alcun cambio.</summary>
     private volatile bool _indiceDaRiconciliare;
+    private volatile bool _disposed;
     private int _refreshIndiceAvviati;
 
     /// <summary>Quanti refresh dell'indice master sono stati avviati (test e banco).</summary>
@@ -67,11 +68,16 @@ public partial class GlobalSearchViewModel : ViewModelBase
 
     partial void OnQueryChanged(string value)
     {
+        if (_disposed) return;
         if (_debounceMs <= 0) { Cerca(); return; }
         _debounceTimer?.Stop();
         _debounceTimer?.Dispose();
         _debounceTimer = new System.Timers.Timer(_debounceMs) { AutoReset = false };
-        _debounceTimer.Elapsed += (_, _) => Avalonia.Threading.Dispatcher.UIThread.Post(Cerca);
+        _debounceTimer.Elapsed += (_, _) =>
+        {
+            if (_disposed) return;
+            Avalonia.Threading.Dispatcher.UIThread.Post(() => { if (!_disposed) Cerca(); });
+        };
         _debounceTimer.Start();
     }
 
@@ -170,6 +176,7 @@ public partial class GlobalSearchViewModel : ViewModelBase
     /// </summary>
     private void Cerca()
     {
+        if (_disposed) return;
         var q = Query.Trim();
         var generazione = Interlocked.Increment(ref _generazione);
         AnnullaRicercaInCorso();
@@ -185,7 +192,7 @@ public partial class GlobalSearchViewModel : ViewModelBase
         var token = (_ricercaCts = new CancellationTokenSource()).Token;
         Task.Run(() => CalcolaRisultati(q, token)).ContinueWith(t => Avalonia.Threading.Dispatcher.UIThread.Post(() =>
         {
-            if (generazione != Volatile.Read(ref _generazione)) return; // superata da una digitazione successiva
+            if (_disposed || generazione != Volatile.Read(ref _generazione)) return; // superata da una digitazione successiva o chiusa
             RicercaInCorso = false;
             if (t.IsCompletedSuccessfully) Applica(t.Result);
             else CrashLogService.Registra("Ricerca globale in background", t.Exception?.GetBaseException() ?? new InvalidOperationException("Ricerca annullata"));
@@ -223,8 +230,11 @@ public partial class GlobalSearchViewModel : ViewModelBase
     /// sarebbe comunque scartato dalla generazione; l'annullamento evita il lavoro sprecato. Solo sul thread UI.</summary>
     private void AnnullaRicercaInCorso()
     {
-        _ricercaCts?.Cancel();
+        var cts = _ricercaCts;
         _ricercaCts = null;
+        if (cts == null) return;
+        try { cts.Cancel(); } catch (ObjectDisposedException) { }
+        cts.Dispose();
     }
 
     /// <remarks>Il token e' cooperativo: quando e' annullato (ricerca superata) i domini successivi non si leggono piu' e il
@@ -264,10 +274,10 @@ public partial class GlobalSearchViewModel : ViewModelBase
             // Cataloghi piu piccoli: anche qui ogni lettura e' isolata. Un singolo JSON guasto non deve
             // interrompere la ricerca globale e nascondere risultati sani gia raccolti negli altri domini.
             CercaFallbackMaster("Veicoli",
-                () => _state.Master.Veicoli.Load().Where(x => !x.Archiviata && Match(q, x.Nome, x.GammaNome)).Take(5),
+                () => _state.Master.Veicoli.LoadSnapshot().Where(x => !x.Archiviata && Match(q, x.Nome, x.GammaNome)).Take(5),
                 x => new("🚛", LocalizationService.Instance.Traduci("VeicoliTitolo"), x.Nome, x.GammaNome, "impostazioni"));
             CercaFallbackMaster("Strumenti",
-                () => _state.Master.Strumenti.Load().Where(x => !x.Archiviata && Match(q, x.Nome)).Take(5),
+                () => _state.Master.Strumenti.LoadSnapshot().Where(x => !x.Archiviata && Match(q, x.Nome)).Take(5),
                 x => new("🛠️", LocalizationService.Instance.Traduci("StrumentiTitolo"), x.Nome,
                     LocalizationService.Instance.Traduci("NavImpostazioni"), "impostazioni"));
         }
@@ -402,7 +412,7 @@ public partial class GlobalSearchViewModel : ViewModelBase
             return;
 
         CercaFallbackMaster("Componente",
-            () => _state.Master.Componente.Load().Where(x => !x.Archiviata && Match(q, x.Nome)).Take(5),
+            () => _state.Master.Componente.LoadSnapshot().Where(x => !x.Archiviata && Match(q, x.Nome)).Take(5),
             x => new("🔌", "Componente", x.Nome, LocalizationService.Instance.Traduci("NavImpostazioni"), "impostazioni"));
     }
 
@@ -414,7 +424,7 @@ public partial class GlobalSearchViewModel : ViewModelBase
             return;
 
         CercaFallbackMaster("Requisiti",
-            () => _state.Master.Requisiti.Load().Where(x => !x.Archiviata && Match(q, x.Id, x.Testo)).Take(5),
+            () => _state.Master.Requisiti.LoadSnapshot().Where(x => !x.Archiviata && Match(q, x.Id, x.Testo)).Take(5),
             x => new("📋", LocalizationService.Instance.Traduci("RequisitiTitolo"), x.Id, x.Testo, "impostazioni"));
     }
 
@@ -426,7 +436,7 @@ public partial class GlobalSearchViewModel : ViewModelBase
             return;
 
         CercaFallbackMaster("Funzionalita",
-            () => _state.Master.Funzionalita.Load().Where(x => !x.Archiviata && Match(q, x.Nome, x.CategorieTesto)).Take(5),
+            () => _state.Master.Funzionalita.LoadSnapshot().Where(x => !x.Archiviata && Match(q, x.Nome, x.CategorieTesto)).Take(5),
             x => new("⚙️", LocalizationService.Instance.Traduci("FunzTitolo"), x.Nome, x.CategorieTesto, "impostazioni"));
     }
 
@@ -485,4 +495,21 @@ public partial class GlobalSearchViewModel : ViewModelBase
     private void Apri(GlobalSearchResult? risultato) { if (risultato != null) _apri(risultato); }
 
     public void ApriPrimo() { if (Risultati.FirstOrDefault() is { } primo) _apri(primo); }
+
+    public void Dispose()
+    {
+        _disposed = true;
+        _state.DatiRicaricati -= OnDatiRicaricati;
+        _debounceTimer?.Stop();
+        _debounceTimer?.Dispose();
+        _debounceTimer = null;
+        Interlocked.Increment(ref _generazione);
+        var cts = _ricercaCts;
+        _ricercaCts = null;
+        if (cts != null)
+        {
+            try { cts.Cancel(); } catch { }
+            cts.Dispose();
+        }
+    }
 }

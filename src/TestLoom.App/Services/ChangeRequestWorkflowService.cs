@@ -6,13 +6,15 @@ public sealed record EsitoValidazioneCr(bool Completa, IReadOnlyList<string> Man
 
 public static class ChangeRequestWorkflowService
 {
+    private static string T(string chiave, params object[] valori) => string.Format(LocalizationService.Instance.Traduci(chiave), valori);
+
     public static EsitoValidazioneCr Valuta(ChangeRequest cr, IEnumerable<TestCase> testCases, bool aggiornaSnapshot = false)
     {
         var tests = testCases.ToDictionary(t => t.Id, StringComparer.OrdinalIgnoreCase);
         var mancanti = new List<string>();
         var avvisi = new List<string>();
         var links = cr.TestValidazione.Where(l => l.Obbligatorio).ToList();
-        if (links.Count == 0) mancanti.Add("Nessun Test di validazione obbligatorio.");
+        if (links.Count == 0) mancanti.Add(T("CrMancaTest"));
 
         var veicoliCoperti = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
         var ecuCoperte = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
@@ -22,25 +24,25 @@ public static class ChangeRequestWorkflowService
         {
             if (!tests.TryGetValue(link.TestId, out var test) || test.Eliminato)
             {
-                mancanti.Add($"Test {link.TestId} non disponibile.");
+                mancanti.Add(T("CrMancaTestAssenteFmt", link.TestId));
                 continue;
             }
             var exec = test.Esecuzioni.Where(e => !cr.ImplementataIl.HasValue || e.Data >= cr.ImplementataIl.Value).OrderByDescending(e => e.Data).FirstOrDefault();
             if (exec == null)
             {
-                mancanti.Add($"Test {test.Id}: nessuna esecuzione successiva all'implementazione.");
+                mancanti.Add(T("CrMancaEsecuzioneFmt", test.Id));
                 continue;
             }
             var accettabile = exec.Esito == Esito.Conforme || exec.Esito == Esito.ConformeConDeviazioni && link.DeviazioneApprovata && !string.IsNullOrWhiteSpace(link.MotivazioneDeviazione);
             if (!accettabile)
             {
-                mancanti.Add($"Test {test.Id}: esito {exec.Esito} non accettabile.");
+                mancanti.Add(T("CrMancaEsitoFmt", test.Id, exec.Esito.Label()));
                 continue;
             }
             if (link.EccezioneCopertura)
             {
                 if (string.IsNullOrWhiteSpace(link.MotivazioneEccezione) || string.IsNullOrWhiteSpace(link.ApprovataDa))
-                    mancanti.Add($"Test {test.Id}: eccezione di copertura non approvata da un Master.");
+                    mancanti.Add(T("CrMancaEccezioneFmt", test.Id));
                 else avvisi.Add($"Test {test.Id}: copertura eccezionale approvata da {link.ApprovataDa}.");
             }
             veicoliCoperti.UnionWith(link.VeicoliCoperti);
@@ -60,9 +62,9 @@ public static class ChangeRequestWorkflowService
             }
         }
 
-        foreach (var v in cr.VeicoliImpattati.Where(v => !veicoliCoperti.Contains(v))) mancanti.Add($"Veicolo non coperto: {v}");
-        foreach (var e in cr.EcuImpattate.Where(e => !ecuCoperte.Contains(e))) mancanti.Add($"Componente non coperta: {e}");
-        foreach (var s in cr.StrumentiImpattati.Where(s => !strumentiCoperti.Contains(s))) mancanti.Add($"Strumento non coperto: {s}");
+        foreach (var v in cr.VeicoliImpattati.Where(v => !veicoliCoperti.Contains(v))) mancanti.Add(T("CrMancaVeicoloFmt", v));
+        foreach (var e in cr.EcuImpattate.Where(e => !ecuCoperte.Contains(e))) mancanti.Add(T("CrMancaEcuFmt", e));
+        foreach (var s in cr.StrumentiImpattati.Where(s => !strumentiCoperti.Contains(s))) mancanti.Add(T("CrMancaStrumentoFmt", s));
         return new EsitoValidazioneCr(mancanti.Count == 0, mancanti, avvisi);
     }
 

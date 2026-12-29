@@ -130,6 +130,10 @@ public sealed class SchermoPiccolo670UiTests : UiTestBase
                 "selettore modalita' della matrice nel Report", TimeSpan.FromSeconds(30));
             Wait.ForCondition(() => !ElementFinders.ExistsById(f, "Report_Caricamento_Indicatore"),
                 "fine caricamento del Report", TimeSpan.FromSeconds(30));
+            // Dalla 7.15 questi filtri stanno dietro "Altri filtri": si apre come farebbe l'utente.
+            Controllo(f, "Report_AltriFiltri_Mostra_Button");
+            ElementFinders.WaitById(f, "Report_AltriFiltri_Mostra_Button").AsButton().Invoke();
+            Wait.ForCondition(() => ElementFinders.ExistsById(f, "Report_FiltroTemplate_Button"), "altri filtri del Report aperti");
             Controllo(f, "Report_ModalitaMatrice_ComboBox", "Report_FiltroTemplate_Button");
             Controllo(f, "Report_FiltroTemplate_Button");
             Controllo(f, "Report_FiltroTempoOperazione_ComboBox", "Report_FiltroTempoOperazione_TextBox");
@@ -354,8 +358,7 @@ public sealed class SchermoPiccolo670UiTests : UiTestBase
     {
         var hwnd = Hwnd(f);
         if (hwnd == IntPtr.Zero) throw new InvalidOperationException("handle nativo della finestra principale non disponibile");
-        ShowWindow(hwnd, SwRestore);
-        Wait.ForCondition(() => !IsZoomed(hwnd), "la finestra esce dallo stato massimizzato", TimeSpan.FromSeconds(10));
+        FinestraNativa.Ripristina(hwnd);
         var scala = GetDpiForWindow(hwnd) / 96.0;
         SetWindowPos(hwnd, IntPtr.Zero, 0, 0, (int)Math.Round(LarghezzaG2 * scala), (int)Math.Round(AltezzaG2 * scala), SwpNoZOrder | SwpNoActivate);
         Wait.ForCondition(() =>
@@ -533,7 +536,6 @@ public sealed class SchermoPiccolo670UiTests : UiTestBase
     [StructLayout(LayoutKind.Sequential)]
     private struct RettangoNativo { public int Left; public int Top; public int Right; public int Bottom; }
 
-    private const int SwRestore = 9;
     private const uint SwpNoZOrder = 0x0004;
     private const uint SwpNoActivate = 0x0010;
     private static readonly IntPtr DpiAwarenessPerMonitorV2 = new(-4);

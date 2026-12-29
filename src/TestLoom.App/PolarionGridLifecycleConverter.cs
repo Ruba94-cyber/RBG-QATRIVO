@@ -10,6 +10,24 @@ using TestLoom.App.ViewModels;
 
 namespace TestLoom.App;
 
+/// <summary>Generazione di una cache: una lettura partita prima di Next() non puo' ripopolarla. Classe separata dal
+/// converter (i cui pennelli statici hanno affinita' di thread) per poterla verificare nei test.</summary>
+internal sealed class CacheGeneration
+{
+    private int _value;
+    public int Current => Volatile.Read(ref _value);
+    public void Next() => Interlocked.Increment(ref _value);
+
+    public bool TryStore<T>(ConcurrentDictionary<string, T> cache, string key, T value, int generation) where T : class
+    {
+        if (generation != Current) return false;
+        cache[key] = value;
+        if (generation == Current) return true;
+        cache.TryRemove(new KeyValuePair<string, T>(key, value));
+        return false;
+    }
+}
+
 /// <summary>
 /// Lightweight TICKET lifecycle projection for the EXISTING NC and CR table rows.
 /// Data is read from shared snapshots, never from network on the UI thread.
@@ -19,10 +37,16 @@ public sealed class PolarionGridLifecycleConverter : IMultiValueConverter
 {
     public static readonly PolarionGridLifecycleConverter Instance = new();
     private sealed record Cached(IReadOnlyList<PolarionReportService.Row> Rows, DateTimeOffset Until);
+    private sealed record CachedSettings(string ProjectId, DateTimeOffset Until);
     private static readonly ConcurrentDictionary<string, Cached> Cache = new(StringComparer.OrdinalIgnoreCase);
+    private static readonly ConcurrentDictionary<string, CachedSettings> SettingsCache = new(StringComparer.OrdinalIgnoreCase);
     private static readonly ConcurrentDictionary<string, byte> Pending = new(StringComparer.OrdinalIgnoreCase);
     private static readonly SemaphoreSlim Reads = new(4, 4);
+    private static int _evicting;
+    private static readonly CacheGeneration Generation = new();
     private const int MaxCacheEntries = 2048;
+    internal static readonly TimeSpan PositiveCacheTtl = TimeSpan.FromSeconds(60);
+    internal static readonly TimeSpan SettingsCacheTtl = TimeSpan.FromSeconds(60);
 
     /// <summary>Raised on the Avalonia UI thread after a background cache read finishes.</summary>
     public static event Action? CacheUpdated;
@@ -39,8 +63,43 @@ public sealed class PolarionGridLifecycleConverter : IMultiValueConverter
 
     public static void Invalidate()
     {
+        Generation.Next();
         Cache.Clear();
+        SettingsCache.Clear();
         NotifyCacheUpdated();
+    }
+
+    internal static void EvictCacheIfNeeded(DateTimeOffset now)
+    {
+        if (Cache.Count < MaxCacheEntries) return;
+        if (Interlocked.CompareExchange(ref _evicting, 1, 0) != 0) return;
+        try
+        {
+            foreach (var kv in Cache)
+                if (kv.Value.Until <= now) Cache.TryRemove(kv.Key, out _);
+            if (Cache.Count >= MaxCacheEntries)
+            {
+                var toRemove = Cache.ToArray()
+                    .OrderBy(kv => kv.Value.Until)
+                    .Take(Math.Max(1, Cache.Count / 2))
+                    .Select(kv => kv.Key)
+                    .ToList();
+                foreach (var k in toRemove) Cache.TryRemove(k, out _);
+            }
+        }
+        finally { Interlocked.Exchange(ref _evicting, 0); }
+    }
+
+    private static string GetProjectIdCached(DataPaths paths)
+    {
+        var now = DateTimeOffset.UtcNow;
+        var generation = Generation.Current;
+        if (SettingsCache.TryGetValue(paths.Root, out var cached) && cached.Until > now)
+            return cached.ProjectId;
+        var cfg = PolarionApiSettingsService.Load(paths);
+        var project = string.IsNullOrWhiteSpace(cfg.ProjectId) ? "TICKET_Tickets" : cfg.ProjectId;
+        Generation.TryStore(SettingsCache, paths.Root, new CachedSettings(project, now.Add(SettingsCacheTtl)), generation);
+        return project;
     }
 
     public object Convert(IList<object?> values, Type targetType, object? parameter, CultureInfo culture)
@@ -95,25 +154,28 @@ public sealed class PolarionGridLifecycleConverter : IMultiValueConverter
                 try
                 {
                     await Reads.WaitAsync().ConfigureAwait(false);
+                    var generation = Generation.Current;
                     try
                     {
-                        var cfg = PolarionApiSettingsService.Load(paths);
-                        var project = string.IsNullOrWhiteSpace(cfg.ProjectId) ? "TICKET_Tickets" : cfg.ProjectId;
+                        var project = GetProjectIdCached(paths);
                         var snapshots = new PolarionSnapshotStore(paths);
                         var history = new PolarionStatusHistoryService(paths);
                         var rows = PolarionReportService.Build(captured,
                             id => snapshots.Load(project, id),
                             id => history.ReadMerged(project, id),
                             new Dictionary<string, string>());
-                        if (Cache.Count >= MaxCacheEntries) Cache.Clear();
-                        Cache[key] = new Cached(rows, DateTimeOffset.UtcNow.AddSeconds(20));
+                        var ts = DateTimeOffset.UtcNow;
+                        EvictCacheIfNeeded(ts);
+                        Generation.TryStore(Cache, key, new Cached(rows, ts.Add(PositiveCacheTtl)), generation);
                     }
                     catch (Exception)
                     {
                         // Keep a short negative cache so a missing/offline OneDrive share
                         // cannot spawn infinite retry loops as table rows are recycled.
-                        Cache[key] = new Cached(Array.Empty<PolarionReportService.Row>(),
-                            DateTimeOffset.UtcNow.AddSeconds(10));
+                        var ts = DateTimeOffset.UtcNow;
+                        EvictCacheIfNeeded(ts);
+                        Generation.TryStore(Cache, key, new Cached(Array.Empty<PolarionReportService.Row>(),
+                            ts.AddSeconds(10)), generation);
                     }
                     finally { Reads.Release(); }
                 }
@@ -127,11 +189,11 @@ public sealed class PolarionGridLifecycleConverter : IMultiValueConverter
         return parameter?.ToString() == "statusBrush" ? NeutralBrush : "Caricamento TICKET…";
     }
 
-    private static readonly Avalonia.Media.IBrush NeutralBrush = new Avalonia.Media.SolidColorBrush(Avalonia.Media.Color.Parse("#8A8F98"));
-    private static readonly Avalonia.Media.IBrush OkBrush = new Avalonia.Media.SolidColorBrush(Avalonia.Media.Color.Parse("#2E9E5B"));
-    private static readonly Avalonia.Media.IBrush WorkBrush = new Avalonia.Media.SolidColorBrush(Avalonia.Media.Color.Parse("#3B82F6"));
-    private static readonly Avalonia.Media.IBrush OpenBrush = new Avalonia.Media.SolidColorBrush(Avalonia.Media.Color.Parse("#D97706"));
-    private static readonly Avalonia.Media.IBrush StaleBrush = new Avalonia.Media.SolidColorBrush(Avalonia.Media.Color.Parse("#DC2626"));
+    private static readonly Avalonia.Media.IBrush NeutralBrush = new Avalonia.Media.Immutable.ImmutableSolidColorBrush(Avalonia.Media.Color.Parse("#8A8F98"));
+    private static readonly Avalonia.Media.IBrush OkBrush = new Avalonia.Media.Immutable.ImmutableSolidColorBrush(Avalonia.Media.Color.Parse("#2E9E5B"));
+    private static readonly Avalonia.Media.IBrush WorkBrush = new Avalonia.Media.Immutable.ImmutableSolidColorBrush(Avalonia.Media.Color.Parse("#3B82F6"));
+    private static readonly Avalonia.Media.IBrush OpenBrush = new Avalonia.Media.Immutable.ImmutableSolidColorBrush(Avalonia.Media.Color.Parse("#D97706"));
+    private static readonly Avalonia.Media.IBrush StaleBrush = new Avalonia.Media.Immutable.ImmutableSolidColorBrush(Avalonia.Media.Color.Parse("#DC2626"));
 
     /// <summary>Colore di evidenza dello stato TICKET: verde = chiuso/risolto/verificato, blu = in lavorazione/test,
     /// ambra = aperto/nuovo, grigio = non sincronizzato o sconosciuto, rosso = dati più vecchi di 24 h.

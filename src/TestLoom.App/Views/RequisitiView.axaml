@@ -159,7 +159,7 @@
                                         <TextBlock Grid.Column="2" Text="{Binding ConteggioTesto}" Classes="Muted" Margin="6,0,0,0" VerticalAlignment="Center" />
                                         <TextBlock Grid.Column="3" Text="{Binding AvvisoTesto, StringFormat='⚠ {0}'}" IsVisible="{Binding HaAvviso}" Margin="8,0,0,0" VerticalAlignment="Center" Classes="Muted" />
                                         <StackPanel Grid.Column="4" IsVisible="{Binding EFoglia}">
-                                            <Button Classes="Link" Content="✕" IsVisible="{Binding #Root.((vm:RequisitiViewModel)DataContext).DtcModificabile}"
+                                            <Button Classes="Link" Content="✕" ToolTip.Tip="{Binding Source={x:Static services:LocalizationService.Instance}, Path=Lingua, Converter={x:Static services:TraduciConverter.Instance}, ConverterParameter=RimuoviVoceTip}" IsVisible="{Binding #Root.((vm:RequisitiViewModel)DataContext).DtcModificabile}"
                                                     Command="{Binding #Root.((vm:RequisitiViewModel)DataContext).RimuoviDtcCommand}" CommandParameter="{Binding Voce}"
                                                     AutomationProperties.AutomationId="{Binding AutomationIdRimuovi}" />
                                         </StackPanel>
@@ -233,7 +233,7 @@
         </ScrollViewer>
 
 
-        <DataGrid x:Name="GridPrincipale" BeginningEdit="OnGridBeginningEdit" services:TableLayoutPreferences.TableId="requirements" Grid.Row="3" MinHeight="200" Margin="0,16,0,0" ItemsSource="{Binding ItemsAttivi}" IsReadOnly="{Binding !InModifica}"
+        <DataGrid x:Name="GridPrincipale" services:GrigliaStabile.Attiva="True" BeginningEdit="OnGridBeginningEdit" services:TableLayoutPreferences.TableId="requirements" Grid.Row="3" MinHeight="200" Margin="0,16,0,0" ItemsSource="{Binding ItemsAttivi}" IsReadOnly="{Binding !InModifica}"
                   SelectedItem="{Binding ElementoSelezionato}"
                   RowHeight="48"
                   AutoGenerateColumns="False" GridLinesVisibility="Horizontal" HeadersVisibility="Column" CanUserResizeColumns="True">
@@ -274,7 +274,7 @@
                 <DataGridTemplateColumn Header="Ticketing" Width="Auto" MinWidth="96">
                     <DataGridTemplateColumn.CellTemplate>
                         <DataTemplate x:DataType="models:Requisito">
-                            <Button HorizontalAlignment="Left" HorizontalContentAlignment="Left" Padding="6,2" Foreground="White" MaxWidth="240"
+                            <Button Classes="Colorato" HorizontalAlignment="Left" HorizontalContentAlignment="Left" Padding="6,2" Foreground="White" MaxWidth="240"
                                     Tag="{Binding}" Click="OnPolarionRequisito" AutomationProperties.AutomationId="Requis_Ticketing_Button">
                                 <Button.Background><MultiBinding Converter="{x:Static local:RequisitoPolarionBadgeConverter.Instance}" ConverterParameter="pennello"><Binding Path="." /><Binding Path="#Root.((vm:RequisitiViewModel)DataContext).PolarionPaths" /><Binding Path="#Root.((vm:RequisitiViewModel)DataContext).PolarionVersione" /><Binding Path="#Root.((vm:RequisitiViewModel)DataContext).InModifica" /></MultiBinding></Button.Background>
                                 <Button.Content><MultiBinding Converter="{x:Static local:RequisitoPolarionBadgeConverter.Instance}" ConverterParameter="testo"><Binding Path="." /><Binding Path="#Root.((vm:RequisitiViewModel)DataContext).PolarionPaths" /><Binding Path="#Root.((vm:RequisitiViewModel)DataContext).PolarionVersione" /><Binding Path="#Root.((vm:RequisitiViewModel)DataContext).InModifica" /></MultiBinding></Button.Content>

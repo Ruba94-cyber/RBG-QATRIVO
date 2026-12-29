@@ -32,6 +32,8 @@ public class AppConfig
     public string? BrowserPolarionPercorso { get; set; }
     public bool SoloMieiElementiDaSeguire { get; set; }
     public bool AvvioRidotto { get; set; }
+    /// <summary>Report: riquadro "altri filtri" lasciato aperto.</summary>
+    public bool ReportAltriFiltriAperti { get; set; }
     public bool NotificheWindows { get; set; } = false;
 
     /// <summary>Tipi di notifica da NON contare nel badge e nell'avviso Windows (Impostazioni: "Mostra nel contatore").
@@ -264,6 +266,10 @@ public class FileConProblemi
     public string Errore { get; set; } = "";
     public DateTime RilevatoIl { get; set; }
 
+    [System.Text.Json.Serialization.JsonIgnore] public string NomeFile => System.IO.Path.GetFileName(Percorso);
+    /// <summary>A quali dati appartiene il file, in parole d'uso comune (es. "Un Test").</summary>
+    [System.Text.Json.Serialization.JsonIgnore] public string CosaRiguarda => Services.GuidaDecisioni.DescriviFile(Percorso);
+
     /// <summary>Solo per le copie di conflitto OneDrive (6.4.2): false quando la copia non richiede nulla
     /// all'utente (contenuto identico all'originale, spostamento ancora in corso, versione già assorbita da un
     /// merge). Resta nella diagnostica ma non viene mostrata, vedi AppState.TutteLeCopieDiConflitto.</summary>
@@ -280,3 +286,4 @@ public class TestCaseDuplicato
     public string Id { get; set; } = "";
     public List<string> Percorsi { get; set; } = new();
 }
+

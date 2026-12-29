@@ -637,4 +637,69 @@ public sealed class DomainRecordJournalTests : IDisposable
         try { if (Directory.Exists(_base)) Directory.Delete(_base, recursive: true); }
         catch { /* eventuale lock SQLite residuo: la cartella resta sotto TEMP */ }
     }
+
+    [Fact]
+    public void Outbox_SameRevisionOverwrittenByOtherPc_PublishesAndDetectsFork()
+    {
+        var a = NuovoReplica("A_SameRev", PcA);
+        var b = NuovoReplica("B_SameRev", PcB);
+        const string id = "NC-SAMEREV-001";
+        var uid = CreaNcSuA(a, id, b);
+
+        // PC A prepara rev 1 -> 2 ma va in crash prima di Publish (evento resta in outbox).
+        var baseA = CopiaNc(a, id);
+        var candA = CopiaNc(a, id);
+        candA.Owner = "Autore A";
+        candA.RevisioneDati = baseA.RevisioneDati + 1;
+        a.Journal.Prepare(NcDomain, uid, id, RecordJournalOperation.Save, baseA, baseA.RevisioneDati, candA, candA.RevisioneDati, "A");
+
+        // PC B salva anch'esso rev 1 -> 2 e OneDrive consegna il file di B sopra quello di A.
+        var candB = CopiaNc(b, id);
+        candB.Owner = "Autore B";
+        b.Nc.Save(candB, candB.RevisioneDati);
+        SyncJournals(b.Root, a.Root);
+        Sync(b.Root, a.Root);
+
+        // Riavvio di PC A: FlushOutbox deve riconoscere revisione >= NewRevision e pubblicare l'evento di A.
+        var riavvioA = new DomainRecordJournalService(a.Paths, a.LocalDir, PcA);
+        riavvioA.FlushOutbox();
+
+        var fork = Assert.Single(riavvioA.Refresh());
+        Assert.Equal(uid, fork.EntityUid);
+        Assert.Equal(2, fork.Branches.Count);
+        Assert.Contains(fork.Branches, br => br.DeviceId == PcA);
+        Assert.Contains(fork.Branches, br => br.DeviceId == PcB);
+    }
+
+    [Fact]
+    public void RollbackTransazione_NcCrSegnalazione_NonPubblicaJournalERiallineaCache()
+    {
+        var r = NuovoReplica("Rollback", PcA);
+        var nc = new NonConformita { Id = "NC-RB-001", Owner = "iniziale" };
+        var cr = new ChangeRequest { Id = "CR-2026-0001", Titolo = "iniziale" };
+        var seg = new SegnalazioneDaClassificare { MotivazioneEsclusione = "iniziale" };
+        r.Nc.Save(nc);
+        r.Cr.Save(cr);
+        r.Seg.Save(seg);
+
+        var righeIniziali = RigheNonVuote(CurrentFile(r, PcA)).Length;
+
+        Assert.Throws<InvalidOperationException>((Action)(() =>
+        {
+            using var tx = WorkflowTransactionService.Begin(r.Paths, "rollback-test");
+            var ncMod = CopiaNc(r, nc.Id); ncMod.Owner = "modificata"; r.Nc.Save(ncMod, ncMod.RevisioneDati);
+            var crMod = CopiaCr(r, cr.Id); crMod.Titolo = "modificata"; r.Cr.Save(crMod, crMod.RevisioneDati);
+            var segMod = CopiaSeg(r, seg.Uid); segMod.MotivazioneEsclusione = "modificata"; r.Seg.Save(segMod, segMod.RevisioneDati);
+            throw new InvalidOperationException("simula fallimento");
+        }));
+
+        Assert.Equal(righeIniziali, RigheNonVuote(CurrentFile(r, PcA)).Length);
+        Assert.False(File.Exists(OutboxFile(r)));
+        Assert.Equal("iniziale", r.Nc.GetById(nc.Id)!.Owner);
+        Assert.Equal("iniziale", r.Cr.GetById(cr.Id)!.Titolo);
+        Assert.Equal("iniziale", r.Seg.Get(seg.Uid)!.MotivazioneEsclusione);
+        Assert.Equal(nc.RevisioneDati, r.Nc.GetById(nc.Id)!.RevisioneDati);
+        Assert.Equal(cr.RevisioneDati, r.Cr.GetById(cr.Id)!.RevisioneDati);
+        Assert.Equal(seg.RevisioneDati, r.Seg.Get(seg.Uid)!.RevisioneDati);
+    }
 }

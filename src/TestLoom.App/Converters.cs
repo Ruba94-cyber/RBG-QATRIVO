@@ -1,7 +1,9 @@
+using System.Collections.Concurrent;
 using System.Globalization;
 using Avalonia.Data.Converters;
 using Avalonia;
 using Avalonia.Media;
+using Avalonia.Media.Immutable;
 using TestLoom.App.Services;
 using TestLoom.App.Models;
 
@@ -67,16 +69,18 @@ public class TuttiVeriConverter : IMultiValueConverter
 public class SchedaAttivaSfondoConverter : IValueConverter
 {
     public static readonly SchedaAttivaSfondoConverter Instance = new();
+    private static readonly IBrush AttivaBrush = new ImmutableSolidColorBrush(Color.Parse("#2563EB"));
     public object? Convert(object? value, Type targetType, object? parameter, CultureInfo culture) =>
-        value?.ToString() == parameter?.ToString() ? new SolidColorBrush(Color.Parse("#2563EB")) : Brushes.Transparent;
+        value?.ToString() == parameter?.ToString() ? AttivaBrush : Brushes.Transparent;
     public object? ConvertBack(object? value, Type targetType, object? parameter, CultureInfo culture) => throw new NotSupportedException();
 }
 
 public class SchedaAttivaTestoConverter : IValueConverter
 {
     public static readonly SchedaAttivaTestoConverter Instance = new();
+    private static readonly IBrush InattivaBrush = new ImmutableSolidColorBrush(Color.Parse("#334155"));
     public object? Convert(object? value, Type targetType, object? parameter, CultureInfo culture) =>
-        value?.ToString() == parameter?.ToString() ? Brushes.White : new SolidColorBrush(Color.Parse("#334155"));
+        value?.ToString() == parameter?.ToString() ? Brushes.White : InattivaBrush;
     public object? ConvertBack(object? value, Type targetType, object? parameter, CultureInfo culture) => throw new NotSupportedException();
 }
 
@@ -246,6 +250,14 @@ public class CampiStrumentoCountConverter : IMultiValueConverter
     }
 }
 
+/// <summary>Nasconde (senza spostare gli altri campi) un comando secondario che in sola lettura non si puo' usare.</summary>
+public class AttivoOpacitaConverter : IValueConverter
+{
+    public static readonly AttivoOpacitaConverter Instance = new();
+    public object? Convert(object? value, Type targetType, object? parameter, CultureInfo culture) => value is true ? 1d : 0d;
+    public object? ConvertBack(object? value, Type targetType, object? parameter, CultureInfo culture) => throw new NotSupportedException();
+}
+
 /// <summary>Formatta un conteggio con una risorsa localizzata. Il secondo valore della MultiBinding è la
 /// lingua e serve a rivalutare il testo immediatamente quando l'utente cambia lingua.</summary>
 public class LocalizedCountConverter : IMultiValueConverter
@@ -256,8 +268,17 @@ public class LocalizedCountConverter : IMultiValueConverter
         // long: il totale di un elenco paginato (TotaleSegnalazioni) puo' superare int.
         var count = values.Count > 0 ? values[0] switch { int n => (long)n, long l => l, _ => 0L } : 0L;
         return parameter is string key
-            ? string.Format(Services.LocalizationService.Instance.Traduci(key), count)
+            ? string.Format(Testo(key, count), count)
             : count.ToString(culture);
+    }
+
+    /// <summary>Con un solo elemento usa la chiave "&lt;chiave&gt;Uno", se esiste ("1 possibile doppione").</summary>
+    private static string Testo(string key, long count)
+    {
+        var loc = Services.LocalizationService.Instance;
+        if (count != 1) return loc.Traduci(key);
+        var uno = loc.Traduci(key + "Uno");
+        return uno == key + "Uno" ? loc.Traduci(key) : uno;
     }
 }
 
@@ -363,10 +384,26 @@ public class EtichettaRipetizioneConverter : IMultiValueConverter
         var tutte = values[1] as IEnumerable<Condizione>;
         if (tutte == null) return null;
 
-        var catena = tutte.Where(c => c.Uid == radiceUid || c.OperazioneOrigineUid == radiceUid).ToList();
-        var radice = catena.FirstOrDefault(c => c.Uid == radiceUid);
-        var tentativo = catena.IndexOf(condizione) + 1;
-        if (tentativo <= 0) tentativo = catena.Count;
+        Condizione? radice = null;
+        var tentativo = 0;
+        var totaleCatena = 0;
+        foreach (var c in tutte)
+        {
+            if (c.Uid == radiceUid)
+            {
+                radice ??= c;
+                totaleCatena++;
+                if (tentativo == 0 && (ReferenceEquals(c, condizione) || (condizione.Uid != Guid.Empty && c.Uid == condizione.Uid)))
+                    tentativo = totaleCatena;
+            }
+            else if (c.OperazioneOrigineUid == radiceUid)
+            {
+                totaleCatena++;
+                if (tentativo == 0 && (ReferenceEquals(c, condizione) || (condizione.Uid != Guid.Empty && c.Uid == condizione.Uid)))
+                    tentativo = totaleCatena;
+            }
+        }
+        if (tentativo <= 0) tentativo = totaleCatena;
 
         var loc = Services.LocalizationService.Instance;
         return !string.IsNullOrWhiteSpace(radice?.Funzionalita)
@@ -415,14 +452,19 @@ public class EsecuzioneRevLabelConverter : IValueConverter
 public class EsitoColorConverter : IValueConverter
 {
     public static readonly EsitoColorConverter Instance = new();
+    private static readonly IBrush ConformeBrush = new ImmutableSolidColorBrush(Color.Parse("#DCFCE7"));
+    private static readonly IBrush DeviazioniBrush = new ImmutableSolidColorBrush(Color.Parse("#FEF3C7"));
+    private static readonly IBrush NonConformeBrush = new ImmutableSolidColorBrush(Color.Parse("#FEE2E2"));
+    private static readonly IBrush DaRivedereBrush = new ImmutableSolidColorBrush(Color.Parse("#DBEAFE"));
+    private static readonly IBrush NeutroBrush = new ImmutableSolidColorBrush(Color.Parse("#F1F5F9"));
     public object? Convert(object? value, Type targetType, object? parameter, CultureInfo culture) => value switch
     {
-        Esito.Conforme => new SolidColorBrush(Color.Parse("#DCFCE7")),
-        Esito.ConformeConDeviazioni => new SolidColorBrush(Color.Parse("#FEF3C7")),
-        Esito.NonConforme => new SolidColorBrush(Color.Parse("#FEE2E2")),
-        Esito.DaRivedere => new SolidColorBrush(Color.Parse("#DBEAFE")),
-        Esito.NonEseguitoNA => new SolidColorBrush(Color.Parse("#F1F5F9")),
-        _ => new SolidColorBrush(Color.Parse("#F1F5F9"))
+        Esito.Conforme => ConformeBrush,
+        Esito.ConformeConDeviazioni => DeviazioniBrush,
+        Esito.NonConforme => NonConformeBrush,
+        Esito.DaRivedere => DaRivedereBrush,
+        Esito.NonEseguitoNA => NeutroBrush,
+        _ => NeutroBrush
     };
     public object? ConvertBack(object? value, Type targetType, object? parameter, CultureInfo culture) => throw new NotSupportedException();
 }
@@ -433,10 +475,14 @@ public class EsitoColorConverter : IValueConverter
 public class ColoreEvidenziazioneBrushConverter : IValueConverter
 {
     public static readonly ColoreEvidenziazioneBrushConverter Instance = new();
+    private static readonly IBrush GialloLight = new ImmutableSolidColorBrush(Color.Parse("#FEF3C7"));
+    private static readonly IBrush GialloDark = new ImmutableSolidColorBrush(Color.Parse("#5C4A12"));
+    private static readonly IBrush RossoLight = new ImmutableSolidColorBrush(Color.Parse("#FEE2E2"));
+    private static readonly IBrush RossoDark = new ImmutableSolidColorBrush(Color.Parse("#5E2222"));
     public object? Convert(object? value, Type targetType, object? parameter, CultureInfo culture) => value switch
     {
-        ColoreEvidenziazione.Giallo => new SolidColorBrush(Color.Parse(TemaScuro ? "#5C4A12" : "#FEF3C7")),
-        ColoreEvidenziazione.Rosso => new SolidColorBrush(Color.Parse(TemaScuro ? "#5E2222" : "#FEE2E2")),
+        ColoreEvidenziazione.Giallo => TemaScuro ? GialloDark : GialloLight,
+        ColoreEvidenziazione.Rosso => TemaScuro ? RossoDark : RossoLight,
         _ => Brushes.Transparent
     };
     // Nel tema scuro il testo del campo e' chiaro: la tinta pastello lo renderebbe illeggibile, quindi si usa la stessa tinta scurita.
@@ -477,11 +523,14 @@ public class OpzioniListaLabelConverter : IMultiValueConverter
 public class StatoWorkingUnitColorConverter : IValueConverter
 {
     public static readonly StatoWorkingUnitColorConverter Instance = new();
+    private static readonly IBrush OkBrush = new ImmutableSolidColorBrush(Color.Parse("#DCFCE7"));
+    private static readonly IBrush ProblemiBrush = new ImmutableSolidColorBrush(Color.Parse("#FEE2E2"));
+    private static readonly IBrush DefaultBrush = new ImmutableSolidColorBrush(Color.Parse("#F1F5F9"));
     public object? Convert(object? value, Type targetType, object? parameter, CultureInfo culture) => value switch
     {
-        Models.StatoManualeWorkingUnit.Ok => new SolidColorBrush(Color.Parse("#DCFCE7")),
-        Models.StatoManualeWorkingUnit.Problemi => new SolidColorBrush(Color.Parse("#FEE2E2")),
-        _ => new SolidColorBrush(Color.Parse("#F1F5F9"))
+        Models.StatoManualeWorkingUnit.Ok => OkBrush,
+        Models.StatoManualeWorkingUnit.Problemi => ProblemiBrush,
+        _ => DefaultBrush
     };
     public object? ConvertBack(object? value, Type targetType, object? parameter, CultureInfo culture) => throw new NotSupportedException();
 }
@@ -492,11 +541,14 @@ public class StatoWorkingUnitColorConverter : IValueConverter
 public class StatoWorkingUnitTextColorConverter : IValueConverter
 {
     public static readonly StatoWorkingUnitTextColorConverter Instance = new();
+    private static readonly IBrush OkBrush = new ImmutableSolidColorBrush(Color.Parse("#166534"));
+    private static readonly IBrush ProblemiBrush = new ImmutableSolidColorBrush(Color.Parse("#991B1B"));
+    private static readonly IBrush DefaultBrush = new ImmutableSolidColorBrush(Color.Parse("#334155"));
     public object? Convert(object? value, Type targetType, object? parameter, CultureInfo culture) => value switch
     {
-        Models.StatoManualeWorkingUnit.Ok => new SolidColorBrush(Color.Parse("#166534")),
-        Models.StatoManualeWorkingUnit.Problemi => new SolidColorBrush(Color.Parse("#991B1B")),
-        _ => new SolidColorBrush(Color.Parse("#334155"))
+        Models.StatoManualeWorkingUnit.Ok => OkBrush,
+        Models.StatoManualeWorkingUnit.Problemi => ProblemiBrush,
+        _ => DefaultBrush
     };
     public object? ConvertBack(object? value, Type targetType, object? parameter, CultureInfo culture) => throw new NotSupportedException();
 }
@@ -512,13 +564,18 @@ public class StatoManualeWorkingUnitLabelConverter : IValueConverter
 public class EsitoTextColorConverter : IValueConverter
 {
     public static readonly EsitoTextColorConverter Instance = new();
+    private static readonly IBrush ConformeBrush = new ImmutableSolidColorBrush(Color.Parse("#166534"));
+    private static readonly IBrush DeviazioniBrush = new ImmutableSolidColorBrush(Color.Parse("#92400E"));
+    private static readonly IBrush NonConformeBrush = new ImmutableSolidColorBrush(Color.Parse("#991B1B"));
+    private static readonly IBrush DaRivedereBrush = new ImmutableSolidColorBrush(Color.Parse("#1E40AF"));
+    private static readonly IBrush DefaultBrush = new ImmutableSolidColorBrush(Color.Parse("#475569"));
     public object? Convert(object? value, Type targetType, object? parameter, CultureInfo culture) => value switch
     {
-        Esito.Conforme => new SolidColorBrush(Color.Parse("#166534")),
-        Esito.ConformeConDeviazioni => new SolidColorBrush(Color.Parse("#92400E")),
-        Esito.NonConforme => new SolidColorBrush(Color.Parse("#991B1B")),
-        Esito.DaRivedere => new SolidColorBrush(Color.Parse("#1E40AF")),
-        _ => new SolidColorBrush(Color.Parse("#475569"))
+        Esito.Conforme => ConformeBrush,
+        Esito.ConformeConDeviazioni => DeviazioniBrush,
+        Esito.NonConforme => NonConformeBrush,
+        Esito.DaRivedere => DaRivedereBrush,
+        _ => DefaultBrush
     };
     public object? ConvertBack(object? value, Type targetType, object? parameter, CultureInfo culture) => throw new NotSupportedException();
 }
@@ -528,16 +585,20 @@ public class EsitoTextColorConverter : IValueConverter
 public class BoolToSyncColorConverter : IValueConverter
 {
     public static readonly BoolToSyncColorConverter Instance = new();
+    private static readonly IBrush TrueBrush = new ImmutableSolidColorBrush(Color.Parse("#DCFCE7"));
+    private static readonly IBrush FalseBrush = new ImmutableSolidColorBrush(Color.Parse("#FEF3C7"));
     public object? Convert(object? value, Type targetType, object? parameter, CultureInfo culture) =>
-        value is true ? new SolidColorBrush(Color.Parse("#DCFCE7")) : new SolidColorBrush(Color.Parse("#FEF3C7"));
+        value is true ? TrueBrush : FalseBrush;
     public object? ConvertBack(object? value, Type targetType, object? parameter, CultureInfo culture) => throw new NotSupportedException();
 }
 
 public class BoolToSyncTextColorConverter : IValueConverter
 {
     public static readonly BoolToSyncTextColorConverter Instance = new();
+    private static readonly IBrush TrueBrush = new ImmutableSolidColorBrush(Color.Parse("#166534"));
+    private static readonly IBrush FalseBrush = new ImmutableSolidColorBrush(Color.Parse("#92400E"));
     public object? Convert(object? value, Type targetType, object? parameter, CultureInfo culture) =>
-        value is true ? new SolidColorBrush(Color.Parse("#166534")) : new SolidColorBrush(Color.Parse("#92400E"));
+        value is true ? TrueBrush : FalseBrush;
     public object? ConvertBack(object? value, Type targetType, object? parameter, CultureInfo culture) => throw new NotSupportedException();
 }
 
@@ -672,8 +733,9 @@ public class ListaEntroSogliaConverter : IValueConverter
 public class CellaNonApplicabileBrushConverter : IValueConverter
 {
     public static readonly CellaNonApplicabileBrushConverter Instance = new();
+    private static readonly IBrush NonApplicabileBrush = new ImmutableSolidColorBrush(Color.Parse("#E2E8F0"));
     public object? Convert(object? value, Type targetType, object? parameter, CultureInfo culture) =>
-        value is true ? new SolidColorBrush(Color.Parse("#E2E8F0")) : Brushes.Transparent;
+        value is true ? NonApplicabileBrush : Brushes.Transparent;
     public object? ConvertBack(object? value, Type targetType, object? parameter, CultureInfo culture) => throw new NotSupportedException();
 }
 
@@ -860,6 +922,20 @@ public class EtichettaRuoloLocalizzataConverter : IMultiValueConverter
 public class CellaStatoPennelloConverter : IValueConverter
 {
     public static readonly CellaStatoPennelloConverter Instance = new();
+    private static readonly IBrush NonApplicabileSfondo = new ImmutableSolidColorBrush(Color.Parse("#E2E8F0"));
+    private static readonly IBrush NonApplicabileTesto = new ImmutableSolidColorBrush(Color.Parse("#334155"));
+    private static readonly IBrush DefaultTestoLight = new ImmutableSolidColorBrush(Color.Parse("#1E293B"));
+    private static readonly IBrush DefaultTestoDark = new ImmutableSolidColorBrush(Color.Parse("#EDF2F5"));
+    private static readonly ConcurrentDictionary<string, IBrush> ColorBrushCache = new(StringComparer.OrdinalIgnoreCase);
+    private const int MaxColorCacheEntries = 256;
+
+    private static IBrush BrushPerColore(string hex)
+    {
+        if (ColorBrushCache.TryGetValue(hex, out var brush)) return brush;
+        var nuovo = new ImmutableSolidColorBrush(Color.Parse(hex));
+        if (ColorBrushCache.Count >= MaxColorCacheEntries) ColorBrushCache.Clear();
+        return ColorBrushCache.GetOrAdd(hex, nuovo);
+    }
 
     public object? Convert(object? value, Type targetType, object? parameter, CultureInfo culture)
     {
@@ -868,17 +944,17 @@ public class CellaStatoPennelloConverter : IValueConverter
         // N.A. ha uno sfondo grigio CHIARO fisso anche in Dark. Il testo deve
         // quindi avere l'inchiostro scuro (mai ereditarne uno bianco dal tema).
         if (cella.NonApplicabile)
-            return new SolidColorBrush(Color.Parse(testo ? "#334155" : "#E2E8F0"));
+            return testo ? NonApplicabileTesto : NonApplicabileSfondo;
         var (sfondo, colore) = cella.ModalitaStato ? ColoriStato(cella.CodiceStato) : ("", "");
         // UnsetValue sul TextBlock della matrice non eredita il colore del tema in tutte le
         // versioni di Avalonia: in Dark il fallback può essere nero su nero (Stato %).
         if (testo)
         {
-            if (colore.Length > 0) return new SolidColorBrush(Color.Parse(colore));
+            if (colore.Length > 0) return BrushPerColore(colore);
             var scuro = Application.Current?.ActualThemeVariant == Avalonia.Styling.ThemeVariant.Dark;
-            return new SolidColorBrush(Color.Parse(scuro ? "#EDF2F5" : "#1E293B"));
+            return scuro ? DefaultTestoDark : DefaultTestoLight;
         }
-        return sfondo.Length == 0 ? Brushes.Transparent : new SolidColorBrush(Color.Parse(sfondo));
+        return sfondo.Length == 0 ? Brushes.Transparent : BrushPerColore(sfondo);
     }
 
     /// <summary>Sfondo e testo per stato: stessi colori della legenda della vista (Report, sezione Stato).</summary>
@@ -891,6 +967,7 @@ public class CellaStatoPennelloConverter : IValueConverter
         StatoCellaMatrice.NonTestato => ("#F1F5F9", "#475569"),
         StatoCellaMatrice.Misto => ("#EDE9FE", "#5B21B6"),
         StatoCellaMatrice.DaDecidere => ("#FFF7ED", "#9A3412"),
+        StatoCellaMatrice.NonRilasciato => ("#FED7AA", "#7C2D12"),
         _ => ("", ""),
     };
 

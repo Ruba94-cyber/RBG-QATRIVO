@@ -917,7 +917,7 @@ public sealed class ChangeRequestRepository
                 RecordJournal?.Cancel(journalPending);
                 throw;
             }
-            if (journalPending != null) RecordJournal!.Publish(journalPending);
+            ScheduleJournalPublish(journalPending);
 
             var info = new FileInfo(path);
             var snapshot = EntityStateFingerprint.Clone(cr);
@@ -926,7 +926,46 @@ public sealed class ChangeRequestRepository
                 x => x.Id, x => x.Uid, archived: snapshot.Archiviata, modified: snapshot.UltimaModifica, ricerca: RicercaTesto(snapshot)));
             _hashByPath[path] = EntityStateFingerprint.Compute(snapshot);
             AggiornaElencoDopoSalvataggio(path, snapshot, info.LastWriteTimeUtc.Ticks, info.Length);
+            WorkflowTransactionService.DeferAfterRollback(() => RefreshPaths(new[] { path }));
             DiagnosticTraceService.Registra("ChangeRequest.Save", $"{cr.Id} revisione={cr.RevisioneDati}");
+        }
+    }
+
+    private void ScheduleJournalPublish(DomainRecordJournalService.PendingCommit? pending)
+    {
+        if (pending == null || RecordJournal == null) return;
+        if (WorkflowTransactionService.DeferAfterCommit(() => RecordJournal.Publish(pending)))
+        {
+            WorkflowTransactionService.DeferAfterRollback(() => RecordJournal.Cancel(pending));
+            return;
+        }
+        RecordJournal.Publish(pending);
+    }
+
+    /// <summary>Riallinea indice, baseline e proiezione ai soli file modificati fuori dal repository (es. rollback UoW).</summary>
+    public void RefreshPaths(IEnumerable<string> changedPaths)
+    {
+        lock (_gate)
+        {
+            foreach (var path in changedPaths.Where(p => !string.IsNullOrWhiteSpace(p)).Distinct(StringComparer.OrdinalIgnoreCase))
+            {
+                if (!File.Exists(path) || WorkflowTransactionVisibilityService.IsCommittedTombstone(_paths, path))
+                {
+                    _indexRecovery.TryWrite("remove CR (refresh)", () => _localIndex.Remove(LocalEntityKind, path));
+                    _elenco.Rimuovi(path);
+                    _hashByPath.Remove(path);
+                    continue;
+                }
+                var cr = JsonIo.TryRead<ChangeRequest>(path, out _);
+                if (cr == null) continue;
+                var info = new FileInfo(path);
+                var snapshot = EntityStateFingerprint.Clone(cr);
+                _indexRecovery.TryWrite("refresh CR", () => _localIndex.Upsert(
+                    LocalEntityKind, path, info.LastWriteTimeUtc, info.Length, snapshot,
+                    x => x.Id, x => x.Uid, archived: snapshot.Archiviata, modified: snapshot.UltimaModifica, ricerca: RicercaTesto(snapshot)));
+                _hashByPath[path] = EntityStateFingerprint.Compute(snapshot);
+                AggiornaElencoDopoSalvataggio(path, snapshot, info.LastWriteTimeUtc.Ticks, info.Length);
+            }
         }
     }
 
@@ -1007,11 +1046,12 @@ public sealed class ChangeRequestRepository
                     RecordJournal?.Cancel(journalPending);
                     throw;
                 }
-                if (journalPending != null) RecordJournal!.Publish(journalPending);
+                ScheduleJournalPublish(journalPending);
             }
             _indexRecovery.TryWrite("remove CR", () => _localIndex.Remove(LocalEntityKind, path));
             _elenco.Rimuovi(path);
             _hashByPath.Remove(path);
+            WorkflowTransactionService.DeferAfterRollback(() => RefreshPaths(new[] { path }));
             DiagnosticTraceService.Registra("ChangeRequest.EliminaDefinitivamente", cr.Id);
         }
     }

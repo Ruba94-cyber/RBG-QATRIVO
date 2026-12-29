@@ -67,6 +67,9 @@ public static class WorkflowTransactionService
     /// <summary>Solo test: invocato dentro il lock del marker, dopo lo snapshot delle entry e prima della scrittura, per riprodurre le corse con Capture/Record*.</summary>
     internal static Action? MarkerWriteTestHook { get; set; }
 
+    /// <summary>Solo test: invocato con la radice appena la cartella tx-* di una nuova transazione diventa visibile alla recovery degli altri thread.</summary>
+    internal static Action<string>? TransazioneVisibileTestHook { get; set; }
+
     private static int _timerBattitoAttivi;
 
     /// <summary>Numero di timer di battito del marker ancora vivi nel processo (diagnostica/test: dopo ogni uscita non conclusiva deve tornare al valore precedente).</summary>
@@ -86,8 +89,7 @@ public static class WorkflowTransactionService
         SharedWorkflowTransactionGuard.EnsureNoBlockingTransaction(paths, "Avvio salvataggio workflow");
 
         var tx = WorkflowTransaction.Create(paths, description);
-        Current.Value = tx;
-        _attive.TryAdd(tx.Manifest.Id, 0);
+        Current.Value = tx;   // già registrata in _attive da Create
         Interlocked.Increment(ref _globalActiveCount);
         return new WorkflowTransactionScope(tx);
     }
@@ -182,6 +184,17 @@ public static class WorkflowTransactionService
     }
 
     /// <summary>
+    /// Da chiamare PRIMA della prima scrittura con il file che l'operazione scrivera' di sicuro per ultimo (limite D4). Il marker elenca
+    /// solo i file gia' catturati: se il PC sparisce fra una scrittura e la successiva, senza questa voce l'operazione a meta' sembra
+    /// completa agli altri PC. Con la voce presente risulta uno stato misto, e valgono le garanzie del ripristino gia' esistente.
+    /// Non passare file che potrebbero non essere scritti: un'operazione completa sembrerebbe a meta'. Il formato del marker non cambia.
+    /// </summary>
+    public static void ProteggiUltimoFile(string? path)
+    {
+        if (!string.IsNullOrWhiteSpace(path)) ProtectFile(path);
+    }
+
+    /// <summary>
     /// Le delete dei quattro record di dominio diventano tombstone visibility-managed. Altri JSON eventualmente
     /// cancellati dentro la Unit of Work restano semplici delete fisiche, ma la before-image ne consente il rollback.
     /// Una delete obbligatoria fallita rende inoltre la transazione non committabile: alcuni repository storici
@@ -265,8 +278,13 @@ public static class WorkflowTransactionService
                     Guid.TryParseExact(dirName.AsSpan(3), "N", out var attivaId) && _attive.ContainsKey(attivaId))
                     continue;
                 var manifestPath = Path.Combine(txDir, "manifest.json");
-                var manifest = ReadManifest(manifestPath)
-                    ?? throw new InvalidDataException($"Manifest di recovery illeggibile: {manifestPath}");
+                var manifest = ReadManifest(manifestPath);
+                if (manifest == null)
+                {
+                    // Conclusa e ripulita da un altro thread dopo l'elenco delle cartelle: non c'è più nulla da recuperare.
+                    if (!Directory.Exists(txDir)) continue;
+                    throw new InvalidDataException($"Manifest di recovery illeggibile: {manifestPath}");
+                }
                 if (!SameRoot(manifest.WorkspaceRoot, paths.Root)
                     && !string.Equals(WorkspaceLocalPaths.ComputeWorkspaceKey(manifest.WorkspaceRoot),
                         WorkspaceLocalPaths.ComputeWorkspaceKey(paths.Root), StringComparison.Ordinal))
@@ -340,6 +358,7 @@ public static class WorkflowTransactionService
         }
 
         public Guid Id => _tx?.Manifest.Id ?? Guid.Empty;
+        internal DateTime StartedUtc => _tx?.Manifest.StartedUtc ?? default;
 
         /// <summary>Esegue un giro del battito periodico (stesso percorso del timer). Usato dai test di concorrenza per non dipendere dal timer reale.</summary>
         internal void EseguiBattitoPeriodico() => _tx?.BattitoPeriodico();
@@ -451,11 +470,16 @@ public static class WorkflowTransactionService
             var id = Guid.NewGuid();
             var txDir = Path.Combine(WorkspaceDirectory(paths.Root), $"tx-{id:N}");
             var preparationDir = Path.Combine(WorkspaceDirectory(paths.Root), $"prepare-{id:N}");
-            Directory.CreateDirectory(preparationDir);
+            var deviceId = DeviceIdentityService.GetOrCreate();
+            // Registrata PRIMA che una sua cartella (prepare-* poi tx-*) sia visibile: un altro thread, tra questo punto e il ritorno a Begin,
+            // la scambierebbe per un salvataggio interrotto (la recovery ne annullerebbe il lavoro).
+            _attive.TryAdd(id, 0);
+            try { Directory.CreateDirectory(preparationDir); }
+            catch { _attive.TryRemove(id, out _); throw; }
             var manifest = new WorkflowTransactionManifest
             {
                 Id = id,
-                DeviceId = DeviceIdentityService.GetOrCreate(),
+                DeviceId = deviceId,
                 WorkspaceRoot = Path.GetFullPath(paths.Root),
                 Description = description,
                 StartedUtc = DateTime.UtcNow,
@@ -472,6 +496,7 @@ public static class WorkflowTransactionService
                 // a zero voci, nati da salvataggi annullati, sono ricomparsi sugli altri PC dopo la cancellazione e hanno bloccato
                 // tutti. Il marker viene pubblicato al primo Capture, cioè subito prima della prima mutazione reale.
                 Directory.Move(preparationDir, txDir);
+                TransazioneVisibileTestHook?.Invoke(paths.Root);
 
                 var tx = new WorkflowTransaction(paths, txDir, manifest, pubblicazioneTentata: false);
                 // Identità della radice condivisa: ogni mutazione e il commit la riverificano (radice rinominata/spostata a metà salvataggio).
@@ -481,10 +506,14 @@ public static class WorkflowTransactionService
             }
             catch
             {
-                if (Directory.Exists(txDir))
-                    new WorkflowTransaction(paths, txDir, manifest, pubblicazioneTentata: false).AbortPrepared();
-                else
-                    preparation.AbortPrepared();
+                try
+                {
+                    if (Directory.Exists(txDir))
+                        new WorkflowTransaction(paths, txDir, manifest, pubblicazioneTentata: false).AbortPrepared();
+                    else
+                        preparation.AbortPrepared();
+                }
+                finally { _attive.TryRemove(id, out _); }
                 throw;
             }
         }
@@ -814,6 +843,8 @@ public static class WorkflowTransactionService
                 CrashLogService.Registra($"Pulizia marker transazione committed {Manifest.Id:N}", ex);
             }
 
+            var outboxRegistrata = PhaseDMasterPendingBatchOutbox.SegnaCommittata(_paths, Manifest.Id);
+
             if (ReferenceEquals(Current.Value, this)) Current.Value = null;
             foreach (var action in _afterCommit)
             {
@@ -823,7 +854,7 @@ public static class WorkflowTransactionService
             _afterCommit.Clear();
 
             // Con il marker ancora presente la directory resta: la recovery riprova la pulizia senza ripristinare nulla.
-            if (markerRimosso) DeleteDirectoryBestEffort(_transactionDirectory);
+            if (markerRimosso && outboxRegistrata) DeleteDirectoryBestEffort(_transactionDirectory);
             _finished = true;
         }
 
@@ -875,7 +906,8 @@ public static class WorkflowTransactionService
         public void CleanupCommitted()
         {
             CloseSharedMarker();
-            DeleteDirectoryBestEffort(_transactionDirectory);
+            if (PhaseDMasterPendingBatchOutbox.SegnaCommittata(_paths, Manifest.Id))
+                DeleteDirectoryBestEffort(_transactionDirectory);
             _finished = true;
         }
 
@@ -900,6 +932,7 @@ public static class WorkflowTransactionService
                 // Rollback già concluso (crash o delete del marker fallita dopo la fine): nulla da ripristinare. Rifare il rollback
                 // fallirebbe contro lo stato già ripristinato e produrrebbe un blocco permanente (RC4). Chiude solo gli artefatti.
                 CloseSharedMarker();
+                PhaseDMasterPendingBatchOutbox.Scarta(_paths, Manifest.Id);
                 DeleteDirectoryBestEffort(_transactionDirectory);
                 _finished = true;
                 return;
@@ -974,6 +1007,7 @@ public static class WorkflowTransactionService
             Manifest.CompletedUtc = DateTime.UtcNow;
             PersistManifest();
             CloseSharedMarker();
+            PhaseDMasterPendingBatchOutbox.Scarta(_paths, Manifest.Id);
             DeleteDirectoryBestEffort(_transactionDirectory);
             _finished = true;
         }
@@ -1474,7 +1508,7 @@ public static class WorkflowTransactionService
     {
         try
         {
-            var bytes = File.ReadAllBytes(path);
+            var bytes = JsonIo.ReadAllBytesShared(path);   // vede anche un file che il proprietario tiene aperto
             return JsonSerializer.Deserialize<WorkflowTransactionManifest>(bytes, JsonIo.Options);
         }
         catch { return null; }
@@ -1499,7 +1533,14 @@ public static class WorkflowTransactionService
                 stream.Write(bytes);
                 stream.Flush(flushToDisk: true);
             }
-            File.Move(temp, path, overwrite: true);
+            // Windows rifiuta la sostituzione finché un altro programma (antivirus, seconda finestra dell'app) legge la destinazione:
+            // dura pochi millisecondi, quindi si riprova per al massimo 200 ms prima di dichiarare fallito il salvataggio.
+            for (var tentativo = 1; ; tentativo++)
+            {
+                try { File.Move(temp, path, overwrite: true); break; }
+                catch (Exception ex) when (tentativo <= 8 && (ex is UnauthorizedAccessException || (ex is IOException && (ex.HResult & 0xFFFF) is 32 or 33)))
+                { Thread.Sleep(25); }
+            }
         }
         finally
         {

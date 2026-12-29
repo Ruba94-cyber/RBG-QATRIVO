@@ -215,7 +215,7 @@ public static class JsonIo
             if (destinazioneAllIngresso != null)
             {
                 var attuale = HashDestinazioneSeEsiste(path);
-                if (attuale != null && !attuale.AsSpan().SequenceEqual(destinazioneAllIngresso))
+                if (attuale == null || !attuale.AsSpan().SequenceEqual(destinazioneAllIngresso))
                     throw new DestinazioneModificataDuranteScritturaException(path);
             }
             WorkflowTransactionService.BeforeMove(path, bytesToWrite);
@@ -250,8 +250,7 @@ public static class JsonIo
         // disco e gli effetti post-scrittura (es. journal) verrebbero cancellati (review P1.11). La transazione registra
         // l'errore e diventa non committabile; la traccia di successo non dipende dagli esiti precedenti.
         WorkflowTransactionService.AfterWrite(path, bytesToWrite);
-        try { DopoScritturaRiuscita?.Invoke(path); }
-        catch (Exception ex) { CrashLogService.Registra($"Registro scritture: {path}", ex); }
+        NotificaScritturaEsterna(path);
         try
         {
             PilotConcurrencyTraceService.RecordAtomicWrite(
@@ -269,6 +268,13 @@ public static class JsonIo
         }
     }
 
+    /// <summary>Notifica al registro scritture OneDrive le scritture dirette sulla radice condivisa (journal NDJSON / append).</summary>
+    internal static void NotificaScritturaEsterna(string path)
+    {
+        try { DopoScritturaRiuscita?.Invoke(path); }
+        catch (Exception ex) { CrashLogService.Registra($"Registro scritture: {path}", ex); }
+    }
+
     /// <summary>
     /// Legge i byte del file consentendo la condivisione in lettura, scrittura ed eliminazione simultanea
     /// (FileShare.ReadWrite | FileShare.Delete), impedendo violazioni di condivisione (sharing violation)
@@ -277,19 +283,10 @@ public static class JsonIo
     public static byte[] ReadAllBytesShared(string path)
     {
         using var stream = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete, 64 * 1024, FileOptions.SequentialScan);
-        var bytes = new byte[stream.Length];
-        var totalRead = 0;
-        while (totalRead < bytes.Length)
-        {
-            var read = stream.Read(bytes, totalRead, bytes.Length - totalRead);
-            if (read == 0) break;
-            totalRead += read;
-        }
-        if (totalRead != bytes.Length)
-        {
-            Array.Resize(ref bytes, totalRead);
-        }
-        return bytes;
+        var capacita = stream.CanSeek ? (int)Math.Min(Math.Max(0, stream.Length), int.MaxValue) : 0;
+        using var ms = new MemoryStream(capacita);
+        stream.CopyTo(ms);
+        return ms.ToArray();
     }
 
     /// <summary>

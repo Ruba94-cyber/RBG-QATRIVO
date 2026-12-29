@@ -148,6 +148,12 @@ public static class TestCaseAutoForkMergeService
         var current = repository.LoadCurrent(cachedCurrent);
         if (current == null) return AutoForkMergeEsito.NonEleggibile;
         if (current.Eliminato) return AutoForkMergeEsito.NonEleggibile; // mai su Test eliminati/nel cestino
+        // Sicurezza dati (Ondata 1): se dopo i due rami del fork è stata salvata una revisione successiva
+        // (es. rev N+2 sopra il ramo vincente), il merge dei soli due rami la sovrascriverebbe silenziosamente.
+        var currentHash = TestCaseFingerprint.Compute(current);
+        if (!currentHash.Equals(ramoA.NewHash, StringComparison.OrdinalIgnoreCase) &&
+            !currentHash.Equals(ramoB.NewHash, StringComparison.OrdinalIgnoreCase))
+            return AutoForkMergeEsito.NonEleggibile;
 
         var recovery = DelayedForkRecoveryService.LoadAllBranches(paths, fork, current, copie);
         if (!recovery.Complete) return AutoForkMergeEsito.NonEleggibile;

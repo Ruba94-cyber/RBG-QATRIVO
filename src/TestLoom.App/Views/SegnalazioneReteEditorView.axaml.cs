@@ -22,7 +22,7 @@ public partial class SegnalazioneReteEditorView : UserControl
             vm.RichiestaMostraCampiMancanti += () =>
             {
                 if (TopLevel.GetTopLevel(this) is not Window proprietario) return;
-                CampiMancantiDialog.Mostra(proprietario, vm.CampiMancanti, VaiAlCampo);
+                CampiMancantiDialog.Mostra(proprietario, this, vm.CampiMancanti, VaiAlCampo);
             };
         };
     }

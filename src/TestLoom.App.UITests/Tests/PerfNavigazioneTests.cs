@@ -179,6 +179,7 @@ public sealed class PerfNavigazioneTests : IDisposable
                 var secondi = MisuraClickFinoAScomparsaOverlay(window, navId, navTimeoutSeconds);
                 righe.Add(RigaCsv(label, giro, giroTipo, daPagina, navId, etichetta, secondi));
                 Registra(etichetta, secondi, caldo);
+                if (giro == 1) Schermata(window, etichetta);
                 daPagina = navId;
 
                 if (navId == "impostazioni")
@@ -188,6 +189,7 @@ public sealed class PerfNavigazioneTests : IDisposable
                         var secondiSub = MisuraClickSubImpostazioniFinoAScomparsaOverlay(window, subId, navTimeoutSeconds);
                         righe.Add(RigaCsv(label, giro, giroTipo, "impostazioni", $"impostazioni.{subId}", subEtichetta, secondiSub));
                         Registra(subEtichetta, secondiSub, caldo);
+                        if (giro == 1) Schermata(window, subEtichetta);
                     }
                     // Torna su "generale" cosi' il prossimo giro/nav riparte da uno stato noto.
                     ElementFinders.WaitButtonById(window, "Impostazioni_Sub_generale").SafeInvoke();
@@ -204,6 +206,7 @@ public sealed class PerfNavigazioneTests : IDisposable
             var secondiEditor = MisuraAperturaPrimoTest(window, navTimeoutSeconds);
             righe.Add(RigaCsv(label, giro, giroTipo, "test", "test.editor", "Apertura Test (editor)", secondiEditor));
             Registra("Apertura Test (editor)", secondiEditor, caldo);
+            if (giro == 1) Schermata(window, "Editor");
             ElementFinders.WaitButtonById(window, "Editor_Cancel_Button").SafeInvoke();
         }
         File.AppendAllLines(outputPath, righe, Encoding.UTF8);
@@ -255,6 +258,17 @@ public sealed class PerfNavigazioneTests : IDisposable
             Assert.Fail("Pagine oltre la soglia TestLoom_PERF_ASSERT_MS=" + sogliaCaldoMs.Value + " ms (mediana a caldo):"
                 + Environment.NewLine + string.Join(Environment.NewLine, superamentiSoglia));
         }
+    }
+
+    /// <summary>Schermata della pagina appena aperta, solo se richiesta con TestLoom_PERF_SCHERMATE (cartella di destinazione).</summary>
+    private static void Schermata(Window window, string nome)
+    {
+        var cartella = Environment.GetEnvironmentVariable("TestLoom_PERF_SCHERMATE");
+        if (string.IsNullOrWhiteSpace(cartella)) return;
+        Directory.CreateDirectory(cartella);
+        Thread.Sleep(1500); // i dati della pagina possono arrivare dopo la scomparsa del velo di caricamento
+        using var immagine = FlaUI.Core.Capturing.Capture.Element(window);
+        immagine.ToFile(Path.Combine(cartella, nome.Replace('/', '-') + ".png"));
     }
 
     private static double Mediana(List<double> valori)

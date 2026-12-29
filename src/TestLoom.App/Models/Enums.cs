@@ -260,6 +260,9 @@ public static partial class EnumDisplay
         _ => p.ToString(),
     };
 
+    public static string Label(this StatoRilascio s) => LocalizationService.Instance.Traduci(
+        s == StatoRilascio.NonRilasciato ? "MatriceLegendaNonRilasciato" : "MatriceLegendaDaEseguire");
+
     public static string Label(this StatoLavoroTest s) => FrOppure(FrStatoLavoroTest, s) ?? (s, En) switch
     {
         (StatoLavoroTest.Pianificato, false) => "Pianificato",

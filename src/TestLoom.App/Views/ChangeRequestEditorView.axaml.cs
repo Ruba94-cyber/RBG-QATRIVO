@@ -43,7 +43,7 @@ public partial class ChangeRequestEditorView : UserControl
                     VaiAlCampo("MotivazioneDuplicato");
                     return;
                 }
-                CampiMancantiDialog.Mostra(proprietario, vm.CampiMancanti, VaiAlCampo);
+                CampiMancantiDialog.Mostra(proprietario, this, vm.CampiMancanti, VaiAlCampo);
             };
 
             // Il Test di validazione resta in una finestra dedicata, ma ora la finestra costruisce l'editor con

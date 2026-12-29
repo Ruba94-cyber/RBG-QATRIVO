@@ -350,7 +350,7 @@ public partial class AuditViewModel : ViewModelBase, IPaginaAggiornabile
         using var letturaMaster = MasterLetturaScope.Apri();
         var precedente = SottoveicoloSelezionato ?? ViewStateService.Leggi(_state, ChiaveVista);
         SottoveicoliDisponibili = _state.CartellaValida
-            ? _state.Master.Veicoli.Load().Where(v => !v.Archiviata).Select(v => v.Nome).OrderBy(n => n, StringComparer.OrdinalIgnoreCase).ToList()
+            ? _state.Master.Veicoli.LoadSnapshot().Where(v => !v.Archiviata).Select(v => v.Nome).OrderBy(n => n, StringComparer.OrdinalIgnoreCase).ToList()
             : new();
         OnPropertyChanged(nameof(SottoveicoliDisponibili));
 
@@ -391,10 +391,10 @@ public partial class AuditViewModel : ViewModelBase, IPaginaAggiornabile
 
         if (_state.CartellaValida && !string.IsNullOrEmpty(SottoveicoloSelezionato))
         {
-            var tutteLeEcu = _state.Master.Componente.Load();
-            var requisiti = _state.Master.Requisiti.Load();
-            var risoluzioni = _state.Master.RisoluzioniConflittoAudit.Load();
-            var valutazioni = _state.Master.ValutazioniRequisitoEcuVeicolo.Load();
+            var tutteLeEcu = _state.Master.Componente.LoadSnapshot();
+            var requisiti = _state.Master.Requisiti.LoadSnapshot();
+            var risoluzioni = _state.Master.RisoluzioniConflittoAudit.LoadSnapshot();
+            var valutazioni = _state.Master.ValutazioniRequisitoEcuVeicolo.LoadSnapshot();
 
             EcuColonne = AuditMatriceService.EcuDelSottoveicolo(tutteLeEcu, SottoveicoloSelezionato);
             var testCases = TryLeggiTestDelleEcuDaIndice(EcuColonne) ?? _state.TestCases.GetAll();
@@ -520,12 +520,12 @@ public partial class AuditViewModel : ViewModelBase, IPaginaAggiornabile
 
         // Vedi Aggiorna(): stesso accorpamento, per quando questo metodo gira da solo.
         using var letturaMaster = MasterLetturaScope.Apri();
-        var tutteLeEcu = _state.Master.Componente.Load();
-        var requisiti = _state.Master.Requisiti.Load();
+        var tutteLeEcu = _state.Master.Componente.LoadSnapshot();
+        var requisiti = _state.Master.Requisiti.LoadSnapshot();
         var testCases = _state.TestCases.GetAll();
-        var veicoli = _state.Master.Veicoli.Load().Where(v => !v.Archiviata);
-        var risoluzioni = _state.Master.RisoluzioniConflittoAudit.Load();
-        var valutazioni = _state.Master.ValutazioniRequisitoEcuVeicolo.Load();
+        var veicoli = _state.Master.Veicoli.LoadSnapshot().Where(v => !v.Archiviata);
+        var risoluzioni = _state.Master.RisoluzioniConflittoAudit.LoadSnapshot();
+        var valutazioni = _state.Master.ValutazioniRequisitoEcuVeicolo.LoadSnapshot();
 
         // 6.5.0: KPI Standard e Extra SEPARATI - le card in alto sono solo Standard; il riepilogo Extra e a parte.
         var (reqStandard, reqD4d) = AuditMatriceService.SeparaPerTipo(requisiti);
@@ -734,7 +734,7 @@ public partial class AuditViewModel : ViewModelBase, IPaginaAggiornabile
     public IReadOnlyList<string> VeicoliDellaEcu(string ecuNome)
     {
         if (!_state.CartellaValida) return Array.Empty<string>();
-        var componente = _state.Master.Componente.Load().FirstOrDefault(e => e.Nome.Equals(ecuNome, StringComparison.OrdinalIgnoreCase));
+        var componente = _state.Master.Componente.LoadSnapshot().FirstOrDefault(e => e.Nome.Equals(ecuNome, StringComparison.OrdinalIgnoreCase));
         return componente?.VeicoliAssociati.Where(v => !string.IsNullOrWhiteSpace(v)).ToList() ?? new List<string>();
     }
 
@@ -748,17 +748,17 @@ public partial class AuditViewModel : ViewModelBase, IPaginaAggiornabile
         var risultato = new List<VeicoloPropagabileVoce>();
         if (!_state.CartellaValida) return risultato;
 
-        var componente = _state.Master.Componente.Load().FirstOrDefault(e => e.Nome.Equals(ecuNome, StringComparison.OrdinalIgnoreCase));
+        var componente = _state.Master.Componente.LoadSnapshot().FirstOrDefault(e => e.Nome.Equals(ecuNome, StringComparison.OrdinalIgnoreCase));
         if (componente == null) return risultato;
 
         var testCases = _state.TestCases.GetAll();
         var testDellaCoppia = testCases
             .Where(tc => tc.Componente.Contains(ecuNome, StringComparer.OrdinalIgnoreCase) && tc.RequisitoId.Contains(requisitoId, StringComparer.OrdinalIgnoreCase))
             .ToList();
-        var valutazioniDellaCoppia = _state.Master.ValutazioniRequisitoEcuVeicolo.Load()
+        var valutazioniDellaCoppia = _state.Master.ValutazioniRequisitoEcuVeicolo.LoadSnapshot()
             .Where(v => v.Componente.Equals(ecuNome, StringComparison.OrdinalIgnoreCase) && v.RequisitoId.Equals(requisitoId, StringComparison.OrdinalIgnoreCase))
             .ToList();
-        var risoluzioniDellaCoppia = _state.Master.RisoluzioniConflittoAudit.Load()
+        var risoluzioniDellaCoppia = _state.Master.RisoluzioniConflittoAudit.LoadSnapshot()
             .Where(r => r.Componente.Equals(ecuNome, StringComparison.OrdinalIgnoreCase) && r.RequisitoId.Equals(requisitoId, StringComparison.OrdinalIgnoreCase))
             .ToList();
 
@@ -789,7 +789,7 @@ public partial class AuditViewModel : ViewModelBase, IPaginaAggiornabile
         // Propagata, così una REV creata successivamente può superarlo per timestamp anche se salva prima.
         var dataConferma = DateTime.Now;
 
-        var ecuMaster = _state.Master.Componente.Load().FirstOrDefault(e => e.Nome.Equals(componente, StringComparison.OrdinalIgnoreCase));
+        var ecuMaster = _state.Master.Componente.LoadSnapshot().FirstOrDefault(e => e.Nome.Equals(componente, StringComparison.OrdinalIgnoreCase));
         if (ecuMaster == null || voci.Any(v => !ecuMaster.VeicoliAssociati.Contains(v.Veicolo, StringComparer.OrdinalIgnoreCase)))
         {
             MessaggioErrore = "Il componente o un veicolo selezionato non è più associato alla propagazione.";
@@ -798,7 +798,7 @@ public partial class AuditViewModel : ViewModelBase, IPaginaAggiornabile
         }
 
         var testCases = _state.TestCases.GetAll();
-        var risoluzioni = _state.Master.RisoluzioniConflittoAudit.Load();
+        var risoluzioni = _state.Master.RisoluzioniConflittoAudit.LoadSnapshot();
         var attese = voci.Select(v => new VocePropagazioneAuditAttesa(v.Veicolo, v.Candidato, v.ImprontaAttesa)).ToList();
         var ok = ValutazioneRequisitoEcuVeicoloService.PropagaVerificando(
             _state.Master.ValutazioniRequisitoEcuVeicolo, requisitoId, ecuMaster, attese,
@@ -832,10 +832,10 @@ public partial class AuditViewModel : ViewModelBase, IPaginaAggiornabile
             return new AnteprimaPropagazioneMassiva(Array.Empty<VocePropagazioneMassiva>(), Array.Empty<ConflittoPropagazioneMassiva>());
 
         using var letturaMaster = MasterLetturaScope.Apri();
-        var tutteLeEcu = _state.Master.Componente.Load();
-        var requisiti = _state.Master.Requisiti.Load();
-        var risoluzioni = _state.Master.RisoluzioniConflittoAudit.Load();
-        var valutazioni = _state.Master.ValutazioniRequisitoEcuVeicolo.Load();
+        var tutteLeEcu = _state.Master.Componente.LoadSnapshot();
+        var requisiti = _state.Master.Requisiti.LoadSnapshot();
+        var risoluzioni = _state.Master.RisoluzioniConflittoAudit.LoadSnapshot();
+        var valutazioni = _state.Master.ValutazioniRequisitoEcuVeicolo.LoadSnapshot();
         var testCases = _state.TestCases.GetAll();
 
         var ecuDaConsiderare = AuditMatriceService.EcuDelSottoveicolo(tutteLeEcu, SottoveicoloSelezionato)
@@ -869,14 +869,14 @@ public partial class AuditViewModel : ViewModelBase, IPaginaAggiornabile
         // Catturare la data sul confine della conferma, prima di rileggere le sorgenti e comporre il batch.
         var dataConferma = DateTime.Now;
 
-        var tutteLeEcu = _state.Master.Componente.Load();
+        var tutteLeEcu = _state.Master.Componente.LoadSnapshot();
         var ecuDaConsiderare = AuditMatriceService.EcuDelSottoveicolo(tutteLeEcu, SottoveicoloSelezionato)
             .Where(e => string.IsNullOrEmpty(ecuNome) || e.Equals(ecuNome, StringComparison.OrdinalIgnoreCase))
             .Select(nome => tutteLeEcu.First(e => e.Nome.Equals(nome, StringComparison.OrdinalIgnoreCase)))
             .ToList();
-        var requisitiAttivi = _state.Master.Requisiti.Load().Where(r => !r.Archiviata).ToList();
+        var requisitiAttivi = _state.Master.Requisiti.LoadSnapshot().Where(r => !r.Archiviata).ToList();
         var testCases = _state.TestCases.GetAll();
-        var risoluzioni = _state.Master.RisoluzioniConflittoAudit.Load();
+        var risoluzioni = _state.Master.RisoluzioniConflittoAudit.LoadSnapshot();
 
         var risultato = ValutazioneRequisitoEcuVeicoloService.PropagaMassiva(
             _state.Master.ValutazioniRequisitoEcuVeicolo, SottoveicoloSelezionato, ecuDaConsiderare, requisitiAttivi,
@@ -924,7 +924,7 @@ public partial class AuditViewModel : ViewModelBase, IPaginaAggiornabile
 
     private (IReadOnlyList<TestCase> TestCases, IReadOnlyList<RisoluzioneConflittoAudit> Risoluzioni)
         RileggiFontiAutorevoliPrimaDelCommit() =>
-        (RileggiTestAutorevoliPerPropagazione(), _state.Master.RisoluzioniConflittoAudit.Load());
+        (RileggiTestAutorevoliPerPropagazione(), _state.Master.RisoluzioniConflittoAudit.LoadSnapshot());
 
     /// <summary>Inserimento/correzione manuale con dimensione veicolo (Piano 6.3.1 §1 UI, punto 3): una
     /// singola coppia componente×veicolo, oppure un sottoinsieme/tutti i veicoli di un componente, sempre con nota
@@ -977,8 +977,8 @@ public partial class AuditViewModel : ViewModelBase, IPaginaAggiornabile
         try
         {
             using var letturaMaster = MasterLetturaScope.Apri();
-            var valutazioni = _state.Master.ValutazioniRequisitoEcuVeicolo.Load();
-            var legacy = _state.Master.RisoluzioniConflittoAudit.Load();
+            var valutazioni = _state.Master.ValutazioniRequisitoEcuVeicolo.LoadSnapshot();
+            var legacy = _state.Master.RisoluzioniConflittoAudit.LoadSnapshot();
             var testCases = _state.TestCases.GetAll(includeEliminati: true);
             MessaggioErrore = null;
             return ValutazioneRequisitoEcuVeicoloService.CostruisciStoricoCella(
@@ -1102,7 +1102,7 @@ public partial class AuditViewModel : ViewModelBase, IPaginaAggiornabile
 
         var attese = ValutazioneRequisitoEcuVeicoloService.CatturaApplicazioneManualeAudit(
             _state.Master.ValutazioniRequisitoEcuVeicolo, celle,
-            _state.TestCases.GetAll(), _state.Master.RisoluzioniConflittoAudit.Load());
+            _state.TestCases.GetAll(), _state.Master.RisoluzioniConflittoAudit.LoadSnapshot());
         return new AnteprimaApplicazioneManualeAudit(attese, nonModificabili);
     }
 
@@ -1201,10 +1201,10 @@ public partial class AuditViewModel : ViewModelBase, IPaginaAggiornabile
 
         try
         {
-            var tutteLeEcu = _state.Master.Componente.Load();
+            var tutteLeEcu = _state.Master.Componente.LoadSnapshot();
             var testCases = RileggiTestAutorevoliPerPropagazione();
-            var risoluzioni = _state.Master.RisoluzioniConflittoAudit.Load();
-            var valutazioni = _state.Master.ValutazioniRequisitoEcuVeicolo.Load();
+            var risoluzioni = _state.Master.RisoluzioniConflittoAudit.LoadSnapshot();
+            var valutazioni = _state.Master.ValutazioniRequisitoEcuVeicolo.LoadSnapshot();
             return ValutazioneRequisitoEcuVeicoloService.CatturaRimozioneValutazioniRigaAudit(
                 requisitoId, veicolo, tutteLeEcu, testCases, risoluzioni, valutazioni);
         }
@@ -1233,7 +1233,7 @@ public partial class AuditViewModel : ViewModelBase, IPaginaAggiornabile
             return false;
         }
 
-        bool RequisitoAttivo() => _state.Master.Requisiti.Load().Any(r =>
+        bool RequisitoAttivo() => _state.Master.Requisiti.LoadSnapshot().Any(r =>
             !r.Archiviata && r.Id.Equals(anteprima.RequisitoId, StringComparison.OrdinalIgnoreCase));
 
         if (!RequisitoAttivo())
@@ -1248,9 +1248,9 @@ public partial class AuditViewModel : ViewModelBase, IPaginaAggiornabile
 
         try
         {
-            var tutteLeEcu = _state.Master.Componente.Load();
+            var tutteLeEcu = _state.Master.Componente.LoadSnapshot();
             var testCases = RileggiTestAutorevoliPerPropagazione();
-            var risoluzioni = _state.Master.RisoluzioniConflittoAudit.Load();
+            var risoluzioni = _state.Master.RisoluzioniConflittoAudit.LoadSnapshot();
             var salvata = ValutazioneRequisitoEcuVeicoloService.RimuoviValutazioniRigaAudit(
                 _state.Master.ValutazioniRequisitoEcuVeicolo,
                 anteprima,
@@ -1265,9 +1265,9 @@ public partial class AuditViewModel : ViewModelBase, IPaginaAggiornabile
                     if (!RequisitoAttivo())
                         throw new InvalidOperationException("Il requisito è stato archiviato prima del commit.");
                     return new FontiRimozioneValutazioniRigaAudit(
-                        _state.Master.Componente.Load(),
+                        _state.Master.Componente.LoadSnapshot(),
                         RileggiTestAutorevoliPerPropagazione(),
-                        _state.Master.RisoluzioniConflittoAudit.Load());
+                        _state.Master.RisoluzioniConflittoAudit.LoadSnapshot());
                 });
 
             MessaggioErrore = errore == null ? null : string.Format(
@@ -1308,11 +1308,11 @@ public partial class AuditViewModel : ViewModelBase, IPaginaAggiornabile
             return ValutazioneRequisitoEcuVeicoloService.CatturaRimozioneValutazioniColonnaAudit(
                 componente,
                 veicolo,
-                _state.Master.Componente.Load(),
-                _state.Master.Requisiti.Load(),
+                _state.Master.Componente.LoadSnapshot(),
+                _state.Master.Requisiti.LoadSnapshot(),
                 RileggiTestAutorevoliPerPropagazione(),
-                _state.Master.RisoluzioniConflittoAudit.Load(),
-                _state.Master.ValutazioniRequisitoEcuVeicolo.Load());
+                _state.Master.RisoluzioniConflittoAudit.LoadSnapshot(),
+                _state.Master.ValutazioniRequisitoEcuVeicolo.LoadSnapshot());
         }
         catch (Exception ex)
         {
@@ -1347,18 +1347,18 @@ public partial class AuditViewModel : ViewModelBase, IPaginaAggiornabile
             var salvata = ValutazioneRequisitoEcuVeicoloService.RimuoviValutazioniColonnaAudit(
                 _state.Master.ValutazioniRequisitoEcuVeicolo,
                 anteprima,
-                _state.Master.Componente.Load(),
-                _state.Master.Requisiti.Load(),
+                _state.Master.Componente.LoadSnapshot(),
+                _state.Master.Requisiti.LoadSnapshot(),
                 RileggiTestAutorevoliPerPropagazione(),
-                _state.Master.RisoluzioniConflittoAudit.Load(),
+                _state.Master.RisoluzioniConflittoAudit.LoadSnapshot(),
                 _state.Config.OperatoreAttivo,
                 out var rimosse,
                 out var errore,
                 () => new FontiRimozioneValutazioniColonnaAudit(
-                    _state.Master.Componente.Load(),
-                    _state.Master.Requisiti.Load(),
+                    _state.Master.Componente.LoadSnapshot(),
+                    _state.Master.Requisiti.LoadSnapshot(),
                     RileggiTestAutorevoliPerPropagazione(),
-                    _state.Master.RisoluzioniConflittoAudit.Load()));
+                    _state.Master.RisoluzioniConflittoAudit.LoadSnapshot()));
 
             MessaggioErrore = errore == null ? null : string.Format(
                 LocalizationService.Instance.Traduci("SalvataggioNonRiuscitoModificheQuiFmt"), errore);

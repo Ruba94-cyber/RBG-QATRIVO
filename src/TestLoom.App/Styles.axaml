@@ -182,6 +182,23 @@
     <Setter Property="Margin" Value="8,2" />
   </Style>
 
+  <!-- FluentTheme riporta il testo al nero col mouse sopra o premuto: sui pulsanti scuri o colorati non si leggeva piu'.
+       Le varianti qui sotto (Link, SidebarLink) possono ancora cambiarlo. -->
+  <Style Selector="Button:pointerover /template/ ContentPresenter#PART_ContentPresenter">
+    <Setter Property="Foreground" Value="{TemplateBinding Foreground}" />
+  </Style>
+  <Style Selector="Button:pressed /template/ ContentPresenter#PART_ContentPresenter">
+    <Setter Property="Foreground" Value="{TemplateBinding Foreground}" />
+  </Style>
+  <!-- Pulsante con un colore suo (stato dell'archivio, Ticketing, account): il colore resta anche col mouse sopra. -->
+  <Style Selector="Button.Colorato:pointerover /template/ ContentPresenter#PART_ContentPresenter">
+    <Setter Property="Background" Value="{TemplateBinding Background}" />
+    <Setter Property="Opacity" Value="0.88" />
+  </Style>
+  <Style Selector="Button.Colorato:pressed /template/ ContentPresenter#PART_ContentPresenter">
+    <Setter Property="Background" Value="{TemplateBinding Background}" />
+  </Style>
+
   <Style Selector="Button.Primary">
     <Setter Property="Background" Value="{DynamicResource PrimaryButtonBrush}" />
     <Setter Property="Foreground" Value="White" />
@@ -255,6 +272,36 @@
     <Setter Property="Opacity" Value="0.5" />
   </Style>
 
+  <!-- Sola lettura dentro le tabelle: il valore di un pulsante disattivato resta leggibile, senza fondo grigio. -->
+  <Style Selector="DataGrid Button:disabled /template/ ContentPresenter">
+    <Setter Property="Background" Value="Transparent" />
+    <Setter Property="Foreground" Value="{DynamicResource TextMutedBrush}" />
+    <Setter Property="Opacity" Value="1" />
+  </Style>
+  <Style Selector="Button.Link:disabled /template/ ContentPresenter">
+    <Setter Property="Background" Value="Transparent" />
+  </Style>
+
+  <!-- Pulsanti a scelta (Assegnati a me, Tutte / Anomalie, Mostra campi vuoti): stessa forma dei pulsanti secondari;
+       il fondo pieno indica solo la scelta attiva. Prima il grigio di serie li faceva sembrare disattivati. -->
+  <Style Selector="ToggleButton.Scelta">
+    <Setter Property="Background" Value="Transparent" />
+    <Setter Property="BorderBrush" Value="{DynamicResource BorderStrongBrush}" />
+    <Setter Property="BorderThickness" Value="1" />
+    <Setter Property="CornerRadius" Value="6" />
+    <Setter Property="Padding" Value="12,6" />
+  </Style>
+  <Style Selector="ToggleButton.Scelta:pointerover /template/ ContentPresenter#PART_ContentPresenter">
+    <Setter Property="Background" Value="{DynamicResource SurfaceSubtleBrush}" />
+    <Setter Property="BorderBrush" Value="{DynamicResource BorderStrongBrush}" />
+    <Setter Property="Foreground" Value="{DynamicResource PrimaryTextBrush}" />
+  </Style>
+  <Style Selector="ToggleButton.Scelta:checked /template/ ContentPresenter#PART_ContentPresenter">
+    <Setter Property="Background" Value="{DynamicResource PrimaryButtonBrush}" />
+    <Setter Property="BorderBrush" Value="{DynamicResource PrimaryButtonBrush}" />
+    <Setter Property="Foreground" Value="White" />
+  </Style>
+
   <Style Selector="TextBox.Field">
     <Setter Property="Padding" Value="8,6" />
     <Setter Property="CornerRadius" Value="6" />
@@ -295,6 +342,10 @@
   <Style Selector="DataGridCell">
     <Setter Property="Foreground" Value="{DynamicResource PrimaryTextBrush}" />
     <Setter Property="Padding" Value="10,6" />
+  </Style>
+  <!-- Testo allineato all'intestazione: il margine di serie si sommava al padding della cella e tagliava date e nomi. -->
+  <Style Selector="DataGridCell TextBlock#CellTextBlock">
+    <Setter Property="Margin" Value="0" />
   </Style>
   <Style Selector="DataGridCell TextBlock">
     <Setter Property="TextTrimming" Value="CharacterEllipsis" />
@@ -343,6 +394,10 @@
     <Setter Property="CornerRadius" Value="6" />
     <Setter Property="HorizontalAlignment" Value="Stretch" />
     <Setter Property="HorizontalContentAlignment" Value="Left" />
+  </Style>
+  <Style Selector="Button.Field:disabled /template/ ContentPresenter">
+    <Setter Property="Background" Value="{DynamicResource TextControlBackgroundDisabled}" />
+    <Setter Property="Foreground" Value="{DynamicResource TextControlForegroundDisabled}" />
   </Style>
   <Style Selector="Button.Field:pointerover /template/ ContentPresenter">
     <Setter Property="Background" Value="{DynamicResource SurfaceMutedBrush}" />
@@ -424,6 +479,7 @@
     <Setter Property="Foreground" Value="{DynamicResource TextMutedBrush}" />
   </Style>
   <Style Selector="Button.SidebarLink:disabled /template/ ContentPresenter">
+    <Setter Property="Foreground" Value="#94A3B8" />
     <Setter Property="Opacity" Value="1" />
   </Style>
   <Style Selector="Button.SidebarVoce">

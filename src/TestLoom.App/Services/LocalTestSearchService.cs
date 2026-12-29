@@ -45,13 +45,13 @@ public static class LocalTestSearchService
             {
                 DataSource = databasePath,
                 Mode = SqliteOpenMode.ReadOnly,
-                Cache = SqliteCacheMode.Shared,
+                Cache = SqliteCacheMode.Private,
                 Pooling = true
             }.ToString());
             connection.Open();
             using (var setup = connection.CreateCommand())
             {
-                setup.CommandText = "PRAGMA busy_timeout=500; PRAGMA query_only=ON; PRAGMA cache_size=-131072; PRAGMA mmap_size=536870912;";
+                setup.CommandText = "PRAGMA busy_timeout=500; PRAGMA query_only=ON; PRAGMA cache_size=-32768; PRAGMA mmap_size=268435456;";
                 setup.ExecuteNonQuery();
             }
 
@@ -76,8 +76,8 @@ public static class LocalTestSearchService
             command.Parameters.AddWithValue("$query", BuildFtsQuery(query));
             command.Parameters.AddWithValue("$limit", Math.Clamp(limit, 1, 200));
 
-            using var reader = command.ExecuteReader();
             var result = new List<LocalTestSearchHit>();
+            using (var reader = command.ExecuteReader())
             while (reader.Read())
             {
                 if (!Guid.TryParseExact(reader.GetString(0), "N", out var uid)) continue;
@@ -90,6 +90,39 @@ public static class LocalTestSearchService
                     EcuTesto = reader.IsDBNull(4) ? "" : reader.GetString(4),
                     VeicoliTesto = reader.IsDBNull(5) ? "" : reader.GetString(5)
                 });
+            }
+            if (CodiceDtc(query) is { } guasto && result.Count < limit)
+            {
+                command.CommandText = """
+                    SELECT
+                        s.uid,
+                        s.id,
+                        s.descrizione_breve,
+                        s.descrizione,
+                        COALESCE((SELECT group_concat(e.value, ' · ') FROM test_ecu e WHERE e.test_uid = s.uid), ''),
+                        COALESCE((SELECT group_concat(v.value, ', ') FROM test_vehicle v WHERE v.test_uid = s.uid), '')
+                    FROM test_summary s
+                    WHERE s.uid IN (SELECT test_uid FROM test_dtc_operation WHERE instr(upper(guasto), upper($guasto)) > 0)
+                      AND s.eliminato = 0
+                    ORDER BY s.ultima_modifica_ticks DESC
+                    LIMIT $limit;
+                    """;
+                command.Parameters.AddWithValue("$guasto", guasto);
+                using var perDtc = command.ExecuteReader();
+                var visti = result.Select(h => h.Uid).ToHashSet();
+                while (result.Count < limit && perDtc.Read())
+                {
+                    if (!Guid.TryParseExact(perDtc.GetString(0), "N", out var uid) || !visti.Add(uid)) continue;
+                    result.Add(new LocalTestSearchHit
+                    {
+                        Uid = uid,
+                        Id = perDtc.GetString(1),
+                        DescrizioneBreve = perDtc.IsDBNull(2) ? "" : perDtc.GetString(2),
+                        Descrizione = perDtc.IsDBNull(3) ? "" : perDtc.GetString(3),
+                        EcuTesto = perDtc.IsDBNull(4) ? "" : perDtc.GetString(4),
+                        VeicoliTesto = perDtc.IsDBNull(5) ? "" : perDtc.GetString(5)
+                    });
+                }
             }
             return result;
         }
@@ -105,6 +138,15 @@ public static class LocalTestSearchService
         // Una CORRUZIONE non viene piu' inghiottita qui: propaga al coordinatore, che la raggruppa con le
         // altre richieste e ricostruisce una volta sola. Senza coordinatore il chiamante storico la
         // riconverte comunque in null (vedi l'overload pubblico a due parametri).
+    }
+
+    /// <summary>Testo che puo' essere un codice guasto ("P0123", "Guasto 9A0211"): da cercare anche tra le operazioni guasto dei Test.
+    /// Null se non lo e' (almeno 4 caratteri di codice e una cifra, per non allargare le ricerche di parole).</summary>
+    internal static string? CodiceDtc(string testo)
+    {
+        var c = testo.Trim();
+        if (c.StartsWith("Guasto ", StringComparison.OrdinalIgnoreCase)) c = c[4..].Trim();
+        return c.Length >= 4 && c.Any(char.IsDigit) && DtcOperazioneRegole.CodiceValido(c) ? c : null;
     }
 
     private static string BuildFtsQuery(string query)

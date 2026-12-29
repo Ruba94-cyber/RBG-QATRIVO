@@ -89,18 +89,40 @@ public sealed class ReportPage
             var top = Math.Max(cellaRect.Top, Math.Max(viewportRect.Top, finestraRect.Top));
             var right = Math.Min(cellaRect.Right, Math.Min(viewportRect.Right, finestraRect.Right));
             var bottom = Math.Min(cellaRect.Bottom, Math.Min(viewportRect.Bottom, finestraRect.Bottom));
+            // La finestra puo' proseguire sotto la barra delle applicazioni: li' il clic aprirebbe il menu di Windows.
+            // L'area di lavoro non basta: con la barra a scomparsa coincide con lo schermo intero.
+            if (GetWindowRect(FindWindow("Shell_TrayWnd", null), out var barra))
+                bottom = Math.Min(bottom, finestraRect.Bottom - (barra.Bottom - barra.Top) - 4);
             if (right - left < 2 || bottom - top < 2) return null;
 
             var hwnd = _window.FrameworkAutomationElement.NativeWindowHandle;
             if (hwnd == IntPtr.Zero) return null;
             SetForegroundWindow(hwnd);
-            if (GetForegroundWindow() != hwnd) return null;
+            if (GetForegroundWindow() != hwnd)
+            {
+                // Windows puo' negare il primo piano a un processo lanciato in background: si attiva con un clic sulla barra del titolo.
+                FlaUI.Core.Input.Mouse.LeftClick(new System.Drawing.Point(finestraRect.Left + finestraRect.Width / 2, finestraRect.Top + 12));
+                Thread.Sleep(200);
+                if (GetForegroundWindow() != hwnd) return null;
+            }
 
             var punto = new System.Drawing.Point(left + (right - left) / 2, top + (bottom - top) / 2);
             FlaUI.Core.Input.Mouse.RightClick(punto);
-            return ElementFinders.TryFindById(_window, automationIdVoce);
+            // Il menu compare con un attimo di ritardo: senza attesa il tentativo successivo scorre la pagina e lo richiude.
+            AutomationElement? voce = null;
+            Wait.TryForCondition(() => (voce = ElementFinders.TryFindById(_window, automationIdVoce)) != null, TimeSpan.FromSeconds(1.5));
+            return voce;
         }, $"voce di menu '{automationIdVoce}' dopo click destro sulla cella ({riga}, {colonna})", TimeSpan.FromSeconds(30));
     }
+
+    [StructLayout(LayoutKind.Sequential)]
+    private struct AreaSchermo { public int Left, Top, Right, Bottom; }
+
+    [DllImport("user32.dll", CharSet = CharSet.Unicode)]
+    private static extern IntPtr FindWindow(string classe, string? titolo);
+
+    [DllImport("user32.dll")]
+    private static extern bool GetWindowRect(IntPtr hWnd, out AreaSchermo area);
 
     [DllImport("user32.dll")]
     private static extern bool SetForegroundWindow(IntPtr hWnd);
@@ -132,6 +154,20 @@ public sealed class ReportPage
         ElementFinders.WaitTextBoxById(dialogo, "TextEdit_Content_TextBox").SetText(nota);
         ElementFinders.WaitButtonById(dialogo, "TextEdit_Save_Button").SafeInvoke();
         Wait.ForCondition(() => _app.IsWindowClosedByContent("TextEdit_Save_Button"), "chiusura dialogo nota N.A.");
+    }
+
+    /// <summary>Apre "Correggi stato…" sulla cella (seconda voce del menu, dopo "Segna N.A.") e restituisce la finestra.</summary>
+    public Window ApriCorreggiStato(string riga, string colonna)
+    {
+        ApriMenuCella(riga, colonna, "ReportMatrice_CorreggiStato_MenuItem");
+        Thread.Sleep(100);
+        for (var i = 0; i < 2; i++)
+        {
+            FlaUI.Core.Input.Keyboard.Press(FlaUI.Core.WindowsAPI.VirtualKeyShort.DOWN);
+            Thread.Sleep(100);
+        }
+        FlaUI.Core.Input.Keyboard.Press(FlaUI.Core.WindowsAPI.VirtualKeyShort.ENTER);
+        return _app.WaitForWindowByContent("CorreggiStato_Salva_Button");
     }
 
     /// <summary>Apre "Ordina colonne/righe…", seleziona il valore e lo sposta su di una posizione, conferma con OK.</summary>
@@ -224,15 +260,31 @@ public sealed class ReportPage
 
     // ---------- Filtro template e dimensioni della matrice ----------
 
+    /// <summary>Apre "Altri filtri (tipo di test, tempi, matrice)": dalla 7.15 la sezione e' chiusa finche' l'utente non la apre.</summary>
+    public void ApriAltriFiltri()
+    {
+        if (ElementFinders.ExistsById(_window, "Report_FiltroTemplate_Button")) return;
+        ElementFinders.WaitButtonById(_window, "Report_AltriFiltri_Mostra_Button").SafeInvoke();
+        Wait.ForCondition(() => ElementFinders.ExistsById(_window, "Report_FiltroTemplate_Button"), "altri filtri del Report aperti");
+    }
+
     /// <summary>Apre il flyout del filtro template (selezione multipla) e restituisce il contenuto.</summary>
     public FiltroMultiSelectPage ApriFiltroTemplate()
     {
+        ApriAltriFiltri();
         ElementFinders.WaitButtonById(_window, "Report_FiltroTemplate_Button").SafeInvoke();
         return new FiltroMultiSelectPage(_app);
     }
 
     /// <summary>Testo riepilogo del filtro template ("Tutti" o i nomi scelti).</summary>
-    public string TestoFiltroTemplate => ElementFinders.WaitById(_window, "Report_FiltroTemplate_Button").Name ?? string.Empty;
+    public string TestoFiltroTemplate
+    {
+        get
+        {
+            ApriAltriFiltri();
+            return ElementFinders.WaitById(_window, "Report_FiltroTemplate_Button").Name ?? string.Empty;
+        }
+    }
 
     /// <summary>Sceglie la modalità del contenuto delle celle per etichetta ("Stato %", "Stato", "Test %", "Tempo totale", "Tempo medio").</summary>
     public void ImpostaModalitaMatrice(string etichetta) =>
@@ -258,6 +310,7 @@ public sealed class ReportPage
     /// <summary>Filtro "Tempo operazione" del Report: operatore ("maggiore di" / "minore di") e minuti (vuoto = nessun filtro).</summary>
     public void ImpostaFiltroTempoOperazione(string operatore, string minuti)
     {
+        ApriAltriFiltri();
         ElementFinders.WaitComboBoxById(_window, "Report_FiltroTempoOperazione_ComboBox").SelectByText(operatore);
         ElementFinders.WaitTextBoxById(_window, "Report_FiltroTempoOperazione_TextBox").SetText(minuti);
     }
@@ -265,6 +318,7 @@ public sealed class ReportPage
     /// <summary>Filtro "Tempo totale Test" del Report: operatore ("maggiore di" / "minore di") e minuti (vuoto = nessun filtro).</summary>
     public void ImpostaFiltroTempoTotaleTest(string operatore, string minuti)
     {
+        ApriAltriFiltri();
         ElementFinders.WaitComboBoxById(_window, "Report_FiltroTempoTotaleTest_ComboBox").SelectByText(operatore);
         ElementFinders.WaitTextBoxById(_window, "Report_FiltroTempoTotaleTest_TextBox").SetText(minuti);
     }
@@ -287,6 +341,7 @@ public sealed class ReportPage
     /// <summary>Apre la sezione "Filtri avanzati" del Report (chiusa di default): pulsante con AutomationId Report_FiltriAvanzati_Apri_Button.</summary>
     public void ApriFiltriAvanzati()
     {
+        ApriAltriFiltri();
         if (ElementFinders.ExistsById(_window, "Report_FiltriAvanzati_Nascondi_Button"))
             return;
         var btn = ElementFinders.TryFindById(_window, "Report_FiltriAvanzati_Apri_Button");

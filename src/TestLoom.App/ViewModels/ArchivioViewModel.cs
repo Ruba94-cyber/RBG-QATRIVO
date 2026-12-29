@@ -34,6 +34,9 @@ public sealed class VoceArchivio
     public string? ChiaveTitoloConferma { get; init; }
     public string? ChiaveBottoneConferma { get; init; }
     public string? ChiaveMotivoSaltoSvuotamento { get; init; }
+    /// <summary>True se l'eliminazione lascia una copia ripristinabile nel cestino di recupero (Test, CR, NC); le voci dei
+    /// cataloghi no.</summary>
+    public bool RecuperabileDopoEliminazione { get; init; }
 }
 
 /// <summary>Archivio unificato. La consultazione è globalmente paginata: totali e offset sono a 64 bit,
@@ -392,6 +395,7 @@ public partial class ArchivioViewModel : ViewModelBase, IDisposable
             ModificatoDa = tc.ModificatoDa,
             Ripristina = () => Task.FromResult(RipristinaTest(tc)),
             EliminaDefinitivamente = () => Task.FromResult(EliminaTestDefinitivamente(tc)),
+            RecuperabileDopoEliminazione = true,
             AvvisoEliminazione = () => NcAgganciTestService.AvvisoEliminazioneDefinitiva(
                 tc.Id, _state.NonConformita.PeekAllReadOnly(), _state.Segnalazioni.GetAll(), tc.Uid),
         };
@@ -406,6 +410,7 @@ public partial class ArchivioViewModel : ViewModelBase, IDisposable
         ModificatoDa = cr.Changelog.LastOrDefault()?.Operatore ?? "",
         Ripristina = () => Task.FromResult(RipristinaCr(cr)),
         EliminaDefinitivamente = () => Task.FromResult(EliminaCrDefinitivamente(cr)),
+        RecuperabileDopoEliminazione = true,
     };
 
     private VoceArchivio CreaVoceNc(NonConformita nc)
@@ -425,7 +430,8 @@ public partial class ArchivioViewModel : ViewModelBase, IDisposable
             RipristinoDisponibile = false,
             Ripristina = () => Task.FromResult<string?>(LocalizationService.Instance.Traduci("ArchivioNcRipristinoNonDisponibile")),
             EliminaDefinitivamente = () => Task.FromResult(EliminaNcDefinitivamente(nc)),
-            // Irreversibile (solo il cestino di recupero tecnico): conferma esplicita sempre, e mai nello svuotamento massivo.
+            RecuperabileDopoEliminazione = true,
+            // Conferma esplicita sempre, e mai nello svuotamento massivo.
             AvvisoEliminazione = () => string.Format(LocalizationService.Instance.Traduci("ArchivioEliminaNcAvvisoFmt"), nc.Id),
             ChiaveTitoloConferma = "ArchivioEliminaNcTitolo",
             ChiaveBottoneConferma = "ArchivioEliminaNcConferma",
@@ -506,7 +512,7 @@ public partial class ArchivioViewModel : ViewModelBase, IDisposable
         {
             // La parte CR->CR è paginata; la parte NC verrà instradata sullo stesso entity-index nel successivo
             // step del refactor, mantenendo fin d'ora invariata la regola di integrità referenziale.
-            var referenziata = _state.NonConformita.GetAll().Any(n => n.ChangeRequestIds.Contains(cr.Id, StringComparer.OrdinalIgnoreCase))
+            var referenziata = _state.NonConformita.PeekAllReadOnly().Any(n => n.ChangeRequestIds.Contains(cr.Id, StringComparer.OrdinalIgnoreCase))
                 || _state.ChangeRequests.ReferenziataDaAltraCr(cr.Id);
             if (referenziata) return LocalizationService.Instance.Traduci("MasterDataEliminaReferenziata");
             _state.ChangeRequests.EliminaDefinitivamente(cr, _state.Config.OperatoreAttivo);
@@ -562,11 +568,13 @@ public partial class ArchivioViewModel : ViewModelBase, IDisposable
         IsBusy = true;
         try
         {
+            // Conferma SEMPRE, anche senza avvisi specifici: un solo clic non deve poter eliminare definitivamente una voce.
             var avviso = voce.AvvisoEliminazione?.Invoke();
-            if (avviso != null &&
-                !await ConfirmService.Chiedi(
-                    LocalizationService.Instance.Traduci(voce.ChiaveTitoloConferma ?? "EliminaTestConNcTitolo"), avviso,
-                    LocalizationService.Instance.Traduci(voce.ChiaveBottoneConferma ?? "EliminaTestConNcConferma"), LocalizationService.Instance.Traduci("Annulla")))
+            var loc = LocalizationService.Instance;
+            if (!await ConfirmService.Chiedi(
+                    loc.Traduci(avviso == null ? "ArchivioEliminaVoceTitolo" : voce.ChiaveTitoloConferma ?? "EliminaTestConNcTitolo"),
+                    TestoConfermaEliminazione(voce, avviso),
+                    loc.Traduci(avviso == null ? "ArchivioEliminaNcConferma" : voce.ChiaveBottoneConferma ?? "EliminaTestConNcConferma"), loc.Traduci("Annulla")))
                 return;
             if (!PuoModificare) return;
             var esito = await voce.EliminaDefinitivamente();
@@ -578,6 +586,17 @@ public partial class ArchivioViewModel : ViewModelBase, IDisposable
             IsBusy = false;
             if (_disposeRequested) DisposeSorgentiArchivio();
         }
+    }
+
+    /// <summary>Cosa viene eliminato, cosa si perde e se si puo' tornare indietro, diverso per tipo di voce.</summary>
+    internal static string TestoConfermaEliminazione(VoceArchivio voce, string? avviso)
+    {
+        var loc = LocalizationService.Instance;
+        return GuidaDecisioni.Componi(
+            avviso ?? string.Format(loc.Traduci("ArchivioEliminaVoceCosaFmt"), voce.TipoEntita, voce.Etichetta),
+            avviso == null ? loc.Traduci("ArchivioEliminaVocePerditaMsg") : null,
+            voce.RecuperabileDopoEliminazione ? GuidaDecisioni.IndietroRecordEliminato : GuidaDecisioni.IndietroVoceCatalogo,
+            loc.Traduci("ArchivioEliminaVoceConsiglioMsg"));
     }
 
     [RelayCommand(CanExecute = nameof(PuoEseguireSvuotamentoArchivio))]

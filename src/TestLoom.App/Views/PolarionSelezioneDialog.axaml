@@ -26,11 +26,11 @@
         </Grid>
 
         <StackPanel Grid.Row="2" Orientation="Horizontal" HorizontalAlignment="Right" Spacing="10" Margin="0,14,0,0">
-            <Button x:Name="AnnullaButton" Classes="Secondary" AutomationProperties.AutomationId="PolarionSelezione_Annulla_Button"
+            <Button x:Name="AnnullaButton" IsCancel="True" Classes="Secondary" AutomationProperties.AutomationId="PolarionSelezione_Annulla_Button"
                     Content="{Binding Source={x:Static services:LocalizationService.Instance}, Path=Lingua, Converter={x:Static services:TraduciConverter.Instance}, ConverterParameter=Annulla}" />
             <Button x:Name="PreparaBrowserButton" Classes="Secondary"
                     AutomationProperties.AutomationId="PolarionSelezione_PreparaEstaBrowser_Button"
-                    Content="Prepara TICKET nel browser dalla NC/CR" />
+                    Content="{Binding Source={x:Static services:LocalizationService.Instance}, Path=Lingua, Converter={x:Static services:TraduciConverter.Instance}, ConverterParameter=PolarionPreparaBrowserBtn}" />
             <Button x:Name="GeneraButton" Classes="Primary" AutomationProperties.AutomationId="PolarionSelezione_Genera_Button"
                     Content="{Binding Source={x:Static services:LocalizationService.Instance}, Path=Lingua, Converter={x:Static services:TraduciConverter.Instance}, ConverterParameter=PolarionGeneraBtn}" />
         </StackPanel>

@@ -370,8 +370,19 @@ public class TestCaseRepository
                         });
                         continue;
                     }
-                    nuovaCache[path] = (mtime, tc);
+                    var newHash = TestCaseFingerprint.GetStored(tc) ?? TestCaseFingerprint.Compute(tc);
+                    if (fotografia.TryGetValue(path, out var esistente) &&
+                        fotografiaHash.TryGetValue(path, out var oldHash) &&
+                        oldHash.Equals(newHash, StringComparison.OrdinalIgnoreCase))
+                    {
+                        nuovaCache[path] = (mtime, esistente.TestCase);
+                    }
+                    else
+                    {
+                        nuovaCache[path] = (mtime, tc);
+                    }
                     nuoveLunghezze[path] = length;
+                    risultati[i] = default;
                 }
             }
 
@@ -938,15 +949,11 @@ public class TestCaseRepository
                 if (historyExtendedBySafety) tc.Esecuzioni = historyBeforeSafety;
                 journal.Cancel(journalPending);
 
-                // Punto 3 della correzione concorrenza: il lock di commit copre per intero questo PC, ma fra
-                // due PC diversi (copie locali distinte della stessa cartella OneDrive/SharePoint) resta
-                // possibile che la scrittura atomica (temp + File.Move) urti una scrittura concorrente
-                // dell'altra postazione proprio in questa finestra. Prima di questa correzione ne usciva una
-                // IOException/UnauthorizedAccessException NON gestita (osservato nella 6.3.1); ora diventa un
-                // conflitto di revisione con lo stesso contratto già gestito dall'editor. I dati su disco sono
-                // sempre integri: WriteAtomic scrive su un file temporaneo e rinomina solo a scrittura riuscita,
-                // quindi non c'è mai un file a metà scrittura da questo lato.
-                if (ex is (IOException or UnauthorizedAccessException) and not ConflittoRevisioneException)
+                // Punto 3 della correzione concorrenza: traduciamo in conflitto di revisione soltanto una reale
+                // contesa concorrente sulla destinazione (destinazione cambiata o violazione di condivisione/accesso
+                // sul singolo file con radice sana). Errori di radice persa/spostata, cartella assente, disco pieno o
+                // perdita della condivisione devono propagarsi integri (e NON diventare un falso conflitto di merge).
+                if (IsConflittoScritturaConcorrente(ex, _paths.Root))
                 {
                     var revisioneCorrenteOsservata =
                         TryLeggiRevisioneCorrente(path) ??
@@ -989,10 +996,34 @@ public class TestCaseRepository
             AggiornaLookupDopoSalvataggio(pathPrecedente, path, copiaInCache, idPrecedenteSuDisco);
             InvalidaViste();
             TryLocalIndex(() => _localIndex?.Upsert(path, info.LastWriteTimeUtc, info.Length, copiaInCache), "save");
+            var pathRollback = pathPrecedente.Equals(path, StringComparison.OrdinalIgnoreCase)
+                ? new[] { path } : new[] { path, pathPrecedente };
+            WorkflowTransactionService.DeferAfterRollback(() => RefreshPaths(pathRollback));
             ScheduleJournalPublish(journalPending);
             if (isNew) AvviaPuliziaClaimSeDovuta();
             DiagnosticTraceService.Registra("TestCase.Save", $"{tc.Id} nuovo={isNew} revisione={tc.RevisioneDati}");
         }
+    }
+
+    internal static bool IsConflittoScritturaConcorrente(Exception ex, string root)
+    {
+        if (ex is DestinazioneModificataDuranteScritturaException) return true;
+        if (ex is ConflittoRevisioneException or WorkspaceRootChangedException or
+            DirectoryNotFoundException or DriveNotFoundException or PathTooLongException or
+            NegazioneFileCondivisoException)
+            return false;
+        if (SharedWriteLossMonitor.EsitoPerdita(root) != null) return false;
+        if (ex is IOException io)
+        {
+            var win32 = io.HResult & 0xFFFF;
+            // Disco pieno (Win32 ERROR_HANDLE_DISK_FULL=0x27, ERROR_DISK_FULL=0x70) o radice non più presente.
+            if (win32 is 0x27 or 0x70) return false;
+            if (!Directory.Exists(root)) return false;
+            return true;
+        }
+        if (ex is UnauthorizedAccessException)
+            return Directory.Exists(root);
+        return false;
     }
 
     /// <summary>Pulizia opportunistica dei claim ID scaduti (P2.8), chiamata dopo ogni nuovo Test salvato. La decisione è in
@@ -1189,6 +1220,7 @@ public class TestCaseRepository
             RicostruisciLookup();
             InvalidaViste();
             TryLocalIndex(() => _localIndex?.Upsert(newPath, info.LastWriteTimeUtc, info.Length, copiaInCache), "soft delete");
+            WorkflowTransactionService.DeferAfterRollback(() => RefreshPaths(new[] { oldPath, newPath }));
             ScheduleJournalPublish(pending);
             DiagnosticTraceService.Registra("TestCase.SoftDelete", tc.Id);
 
@@ -1282,6 +1314,7 @@ public class TestCaseRepository
             RicostruisciLookup();
             InvalidaViste();
             TryLocalIndex(() => _localIndex?.Upsert(newPath, info.LastWriteTimeUtc, info.Length, copiaInCache), "restore");
+            WorkflowTransactionService.DeferAfterRollback(() => RefreshPaths(new[] { oldPath, newPath }));
             ScheduleJournalPublish(pending);
 
             void RestoreMutationState()
@@ -1335,6 +1368,7 @@ public class TestCaseRepository
             RicostruisciLookup();
             InvalidaViste();
             TryLocalIndex(() => _localIndex?.Remove(path), "eliminazione definitiva");
+            WorkflowTransactionService.DeferAfterRollback(() => RefreshPaths(new[] { path }));
             ScheduleJournalPublish(pending);
             DiagnosticTraceService.Registra("TestCase.EliminaDefinitivamente", tc.Id);
         }

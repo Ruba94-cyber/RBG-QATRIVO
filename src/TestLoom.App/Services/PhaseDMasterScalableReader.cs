@@ -24,7 +24,7 @@ public sealed class PhaseDMasterScalableReader
         {
             DataSource = _materializer.DatabasePath,
             Mode = SqliteOpenMode.ReadOnly,
-            Cache = SqliteCacheMode.Shared,
+            Cache = SqliteCacheMode.Private,
             Pooling = true
         }.ToString();
     }
@@ -307,7 +307,7 @@ public sealed class PhaseDMasterScalableReader
         var connection = new SqliteConnection(_connectionString);
         connection.Open();
         using var pragma = connection.CreateCommand();
-        pragma.CommandText = "PRAGMA query_only=ON; PRAGMA busy_timeout=1500; PRAGMA cache_size=-131072; PRAGMA mmap_size=536870912;";
+        pragma.CommandText = "PRAGMA query_only=ON; PRAGMA busy_timeout=1500; PRAGMA cache_size=-32768; PRAGMA mmap_size=268435456;";
         pragma.ExecuteNonQuery();
         return connection;
     }

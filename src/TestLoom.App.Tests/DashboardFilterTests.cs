@@ -183,4 +183,23 @@ public class DashboardFilterTests
         var r = Assert.Single(risultato);
         Assert.Equal("TC-1", r.Id);
     }
+
+    [Fact]
+    public void Corrisponde_E_Applica_SonoCoerentiSuCaseInsensitivityECategoriaNull()
+    {
+        var tc = CasoBase();
+        var filtroCase = new DashboardFilter
+        {
+            Gamma = new List<string> { "lcv diesel" },
+            Componente = new List<string> { "componente-test-bcm" },
+            Operatore = new List<string> { "operatore a" },
+            Assegnatario = new List<string> { "operatore b" },
+        };
+        Assert.True(filtroCase.Corrisponde(tc, GammaDi));
+        Assert.Single(filtroCase.Applica(new[] { tc }, GammaDi));
+
+        var filtroCat = new DashboardFilter { CategoriaFunzionalita = new List<string> { "Motore" } };
+        Assert.False(filtroCat.Corrisponde(tc, GammaDi, categorieDiFunzionalita: null));
+        Assert.Empty(filtroCat.Applica(new[] { tc }, GammaDi, categorieDiFunzionalita: null));
+    }
 }

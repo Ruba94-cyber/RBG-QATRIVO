@@ -74,15 +74,46 @@ public static class NonConformitaExportService
         ct.ThrowIfCancellationRequested();
         var selezionate = elenco.ConAnnullamento(ct).ToList();
         var testCases = testCasesSnapshot ?? state.TestCases.GetAll();
-        var testPerId = testCases.ToDictionary(t => t.Id, StringComparer.OrdinalIgnoreCase);
-        var gammaPerVeicolo = (veicoliSnapshot ?? state.Master.Veicoli.Load())
-            .ToDictionary(v => v.Nome, v => v.GammaNome, StringComparer.OrdinalIgnoreCase);
+        var testPerUid = new Dictionary<Guid, TestCase>();
+        var testPerId = new Dictionary<string, TestCase>(StringComparer.OrdinalIgnoreCase);
+        foreach (var t in testCases)
+        {
+            if (t.Uid != Guid.Empty) testPerUid.TryAdd(t.Uid, t);
+            if (!string.IsNullOrWhiteSpace(t.Id)) testPerId.TryAdd(t.Id, t);
+        }
+        var gammaPerVeicolo = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+        foreach (var v in veicoliSnapshot ?? state.Master.Veicoli.Load())
+        {
+            if (!string.IsNullOrWhiteSpace(v.Nome))
+                gammaPerVeicolo.TryAdd(v.Nome, v.GammaNome);
+        }
         foreach (var nc in selezionate.ConAnnullamento(ct))
         {
-            var testCollegato = string.IsNullOrWhiteSpace(nc.TestCaseId) ? null : testPerId.GetValueOrDefault(nc.TestCaseId);
+            TestCase? testCollegato = null;
+            if (nc.TestUid is { } tcUid && testPerUid.TryGetValue(tcUid, out var perUid))
+                testCollegato = perUid;
+            else if (!string.IsNullOrWhiteSpace(nc.TestCaseId))
+                testCollegato = testPerId.GetValueOrDefault(nc.TestCaseId);
+
             var proveCollegate = nc.ProveCollegate.Select(p => p.TestId).Append(nc.TestCaseId)
                 .Where(id => !string.IsNullOrWhiteSpace(id)).Distinct(StringComparer.OrdinalIgnoreCase);
-            var testCorrelati = proveCollegate.Select(id => testPerId.GetValueOrDefault(id)).Where(t => t != null).Cast<TestCase>().ToList();
+
+            var testCorrelati = new List<TestCase>();
+            var uidVisti = new HashSet<Guid>();
+            void AggiungiTest(TestCase? t)
+            {
+                if (t == null) return;
+                if (t.Uid != Guid.Empty ? uidVisti.Add(t.Uid) : !testCorrelati.Contains(t))
+                    testCorrelati.Add(t);
+            }
+            AggiungiTest(testCollegato);
+            foreach (var p in nc.ProveCollegate)
+            {
+                if (p.TestUid is { } pUid && testPerUid.TryGetValue(pUid, out var pt))
+                    AggiungiTest(pt);
+                else if (!string.IsNullOrWhiteSpace(p.TestId))
+                    AggiungiTest(testPerId.GetValueOrDefault(p.TestId));
+            }
             var veicoli = nc.VeicoliSegnalati.Concat(testCorrelati.SelectMany(t => t.VeicoliEffettivi))
                 .Where(v => !string.IsNullOrWhiteSpace(v)).Distinct(StringComparer.OrdinalIgnoreCase).ToList();
             var gamma = veicoli.Select(v => gammaPerVeicolo.GetValueOrDefault(v, ""))
@@ -103,7 +134,7 @@ public static class NonConformitaExportService
             {
                 nc.Id, nc.Uid.ToString(), nc.SchemaVersion, nc.RevisioneDati, nc.TestUid?.ToString() ?? "",
                 nc.CondizioneOrigineUid?.ToString() ?? "", nc.GruppoSegnalazioneUid?.ToString() ?? "",
-                nc.Stato.Label(), nc.StatoWorkflow.Label(), nc.StatoDettaglio?.Label() ?? "", nc.Severita?.ToString() ?? "",
+                nc.Stato.Label(), nc.StatoWorkflow.Label(), nc.StatoDettaglio?.Label() ?? "", nc.Severita?.Label() ?? "",
                 nc.Priorita.Label(), nc.Owner, nc.Destinatario?.Label() ?? "", nc.EsecuzioneIterazione,
                 string.Join(", ", veicoli), string.Join(", ", gamma), string.Join(", ", ambitoVeicoloGamma),
                 string.Join(", ", componente), string.Join(", ", funzionalita), string.Join(", ", strumenti),

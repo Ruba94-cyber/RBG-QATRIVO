@@ -149,7 +149,7 @@
 
         <!-- RowHeight fisso: senza, il pannello virtualizzante stima l'altezza dalle sole righe realizzate e
              su un catalogo ad alta crescita la scrollbar può "saltare" invece di scorrere con continuità. -->
-        <DataGrid x:Name="GridPrincipale" BeginningEdit="OnGridBeginningEdit" services:TableLayoutPreferences.TableId="componente" CanUserResizeColumns="True" Grid.Row="3" MinHeight="200" Margin="0,16,0,0" ItemsSource="{Binding ItemsAttivi}" IsReadOnly="{Binding !InModifica}"
+        <DataGrid x:Name="GridPrincipale" services:GrigliaStabile.Attiva="True" BeginningEdit="OnGridBeginningEdit" services:TableLayoutPreferences.TableId="componente" CanUserResizeColumns="True" Grid.Row="3" MinHeight="200" Margin="0,16,0,0" ItemsSource="{Binding ItemsAttivi}" IsReadOnly="{Binding !InModifica}"
                   SelectedItem="{Binding ElementoSelezionato}"
                   RowHeight="48"
                   AutoGenerateColumns="False" GridLinesVisibility="Horizontal" HeadersVisibility="Column">

@@ -221,7 +221,7 @@ public partial class MasterUnioneViewModel<T> : ViewModelBase where T : MasterEn
 
     /// <summary>Conteggio "a secco" per l'anteprima obbligatoria (spec punto 4), nessuna mutazione.</summary>
     public MasterRiferimentiService.RisultatoImpatto Anteprima(string valore) =>
-        MasterRiferimentiService.ContaImpatto(_catalogo, valore, _state.TestCases.GetAll(), _state.NonConformita.GetAll(), _state.ChangeRequests.PeekAllReadOnly());
+        MasterRiferimentiService.ContaImpatto(_catalogo, valore, _state.TestCases.GetAll(), _state.NonConformita.PeekAllReadOnly(), _state.ChangeRequests.PeekAllReadOnly());
 
     /// <summary>Aggiunge al messaggio di conferma la riga sulle collisioni della matrice Audit (Piano 6.3.1
     /// §1, review 2026-09-24: "l'anteprima deve mostrare quante collisioni verranno consolidate"), solo se

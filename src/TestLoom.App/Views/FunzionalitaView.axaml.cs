@@ -117,7 +117,7 @@ public partial class FunzionalitaView : UserControl
         var checkBoxes = new Dictionary<string, CheckBox>();
 
         if (disponibili.Count == 0)
-            panel.Children.Add(new TextBlock { Text = "Nessuna categoria censita.", Classes = { "Muted" } });
+            panel.Children.Add(new TextBlock { Text = TestLoom.App.Services.LocalizationService.Instance.Scegli("Nessuna categoria censita.", "No categories defined yet.", "Aucune catégorie définie."), Classes = { "Muted" } });
 
         // Ricerca solo oltre soglia (feedback utente 2026-08-21), stessa soglia di ListaOltreSogliaConverter.
         TextBox? ricerca = null;

@@ -21,10 +21,11 @@ public static class ReportService
         CancellationToken ct, ExportConfigurazione? scelta = null, bool pivotStandardInQuestoFile = true)
     {
         ct.ThrowIfCancellationRequested();
-        configurazioneMatrice ??= new ConfigurazioneMatriceReport();
+        configurazioneMatrice = ReportMatriceService.ConfigurazionePerFiltro(configurazioneMatrice, filtro);
         if (righeOrigine?.TestCasesMatrice != null && !SnapshotExtraReportUguale(state, righeOrigine,
                 righeOrigine.FirmaNc ?? string.Empty))
             throw new InvalidOperationException("Snapshot completo del report non disponibile. Ripetere la preparazione.");
+        using var letturaMaster = righeOrigine?.TestCasesMatrice == null ? MasterLetturaScope.Apri() : null;
         var tutti = righeOrigine?.TestCasesVista?.ToList() ?? state.TestCases.GetAll();
         if (righeOrigine?.TestCasesVista is { } testCasesVistaSnapshot)
             tutti = testCasesVistaSnapshot.ToList();
@@ -32,9 +33,9 @@ public static class ReportService
         // I criteri globali filtrano l'universo; i criteri di durata per operazione sono valutati dalla matrice,
         // così come nella vista interattiva (la configurazione porta gli stessi valori del ViewModel).
         var testCasesMatrice = righeOrigine?.TestCasesMatrice?.ToList() ?? tutti.Where(filtro.CorrispondeMatrice).ToList();
-        var requisiti = righeOrigine?.RequisitiSnapshot?.ToList() ?? state.Master.Requisiti.Load();
-        var ncTutte = righeOrigine?.NonConformitaCompletaSnapshot?.ToList() ?? state.NonConformita.GetAll();
-        if (righeOrigine?.NonConformitaCompletaSnapshot is { } ncs && !SnapshotNonConformitaUguale(ncs, state.NonConformita.GetAll()))
+        var requisiti = righeOrigine?.RequisitiSnapshot?.ToList() ?? state.Master.Requisiti.LoadSnapshot().ToList();
+        var ncTutte = righeOrigine?.NonConformitaCompletaSnapshot?.ToList() ?? state.NonConformita.PeekAllReadOnly().ToList();
+        if (righeOrigine?.NonConformitaCompletaSnapshot is { } ncs && !SnapshotNonConformitaUguale(ncs, state.NonConformita.PeekAllReadOnly()))
             throw new InvalidOperationException("Le NC sono cambiate durante la preparazione del report. Riprovare.");
         using var wb = new XLWorkbook();
 
@@ -52,13 +53,12 @@ public static class ReportService
         // gli stessi Test effettivamente presenti nell'origine della matrice.
         var testUidsVista = matricePreparata.TestUidsVista;
         var testCasesGrafici = testCasesGraficiGlobali.Where(tc => testUidsVista.Contains(tc.Uid)).ToList();
-        var graficiNativi = ScriviGrafici(wb, state, filtro, requisiti, testCasesGrafici, tutti.Count, ncTutte, operatoreGenerazione, ct,
+        var totaleGlobale = righeOrigine?.FirmeTestCompleti?.Count ?? righeOrigine?.TestCasesCompletiSnapshot?.Count ?? state.TestCases.GetAll().Count;
+        var filtriAttivi = filtro.HaFiltriAttivi || configurazioneMatrice.Filtri.Values.Any(v => v.Count > 0);
+        var graficiNativi = ScriviGrafici(wb, state, filtro, requisiti, testCasesGrafici, totaleGlobale, filtriAttivi, ncTutte, operatoreGenerazione, ct,
             etichetteCampi: righeOrigine?.CampiDettagliSnapshot == null || righeOrigine.CampiPianificazioneSnapshot == null ? null
                 : CampoSistemaCatalogoService.EtichettePerChiave(righeOrigine.CampiPianificazioneSnapshot, righeOrigine.CampiDettagliSnapshot));
         if (righeOrigine?.TestCasesMatrice is not null && !SnapshotExtraReportUguale(state, righeOrigine, righeOrigine.FirmaNc ?? string.Empty))
-            throw new InvalidOperationException("I dati sono cambiati durante la generazione. Riprovare.");
-        if (righeOrigine?.TestCasesMatrice is not null && !SnapshotExtraReportUguale(state, righeOrigine,
-                righeOrigine.FirmaNc ?? string.Empty))
             throw new InvalidOperationException("I dati sono cambiati durante la generazione. Riprovare.");
         var descrizioneFiltriMatrice = string.Join("; ", configurazioneMatrice.Filtri
             .Where(x => x.Value.Count > 0)
@@ -114,15 +114,15 @@ public static class ReportService
                 FiltroTempoOperazione = configurazioneMatrice.FiltroTempoOperazione,
                 FiltroTempoTotaleTest = configurazioneMatrice.FiltroTempoTotaleTest,
             };
-            var funzioniPivot = righeOrigine?.FunzionalitaSnapshot ?? state.Master.Funzionalita.Load();
+            var funzioniPivot = righeOrigine?.FunzionalitaSnapshot ?? state.Master.Funzionalita.LoadSnapshot();
             ReportMatriceService.MatricePreparata? matricePivot = null;
             try
             {
                 matricePivot = ReportMatriceService.Prepara(testCasesMatrice, configPivot,
-                    righeOrigine?.VeicoliSnapshot ?? state.Master.Veicoli.Load(), funzioniPivot,
-                    righeOrigine?.TemplatesSnapshot ?? state.Master.TestTemplate.Load(),
-                    righeOrigine?.EcuSnapshot ?? state.Master.Componente.Load(),
-                    righeOrigine?.StatiManualiSnapshot ?? state.Master.StatiFunzionalitaEcuVeicolo.Load(), filtro: filtro, ct: ct, limiteUniversoExport: 1_048_575);
+                    righeOrigine?.VeicoliSnapshot ?? state.Master.Veicoli.LoadSnapshot(), funzioniPivot,
+                    righeOrigine?.TemplatesSnapshot ?? state.Master.TestTemplate.LoadSnapshot(),
+                    righeOrigine?.EcuSnapshot ?? state.Master.Componente.LoadSnapshot(),
+                    righeOrigine?.StatiManualiSnapshot ?? ReportMatriceService.DecisioniInVigore(state), filtro: filtro, ct: ct, limiteUniversoExport: 1_048_575);
             }
             catch (LimiteUniversoExportSuperatoException)
             {
@@ -272,7 +272,7 @@ public static class ReportService
         && snapshot.FirmeTuttiMaster != null
         && snapshot.FirmeTuttiMaster.All(x => !string.IsNullOrWhiteSpace(x.Value)
             && string.Equals(x.Value, FirmaMasterCorrente(state, x.Key), StringComparison.Ordinal))
-        && string.Equals(firmaNc, SnapshotNonConformitaFirma(state.NonConformita.GetAll()), StringComparison.Ordinal)
+        && string.Equals(firmaNc, SnapshotNonConformitaFirma(state.NonConformita.PeekAllReadOnly()), StringComparison.Ordinal)
         && snapshot.RequisitiSnapshot != null && snapshot.VeicoliSnapshot != null
         && snapshot.FunzionalitaSnapshot != null && snapshot.TemplatesSnapshot != null
         && snapshot.EcuSnapshot != null && snapshot.StatiManualiSnapshot != null
@@ -299,30 +299,37 @@ public static class ReportService
     public static byte[] GeneraExcel(ReportFilter filtro, AppState state, string operatoreGenerazione, ConfigurazioneMatriceReport? configurazioneMatrice = null, CancellationToken ct = default)
     {
         ct.ThrowIfCancellationRequested();
+        using var letturaMaster = MasterLetturaScope.Apri();
         var tuttiTestCases = state.TestCases.GetAll();
         var testCases = tuttiTestCases.Where(filtro.Corrisponde).ToList();
+        configurazioneMatrice = ReportMatriceService.ConfigurazionePerFiltro(configurazioneMatrice, filtro);
         // TIME (6.6.1): la matrice e la sua origine ricevono i Test dei criteri non TIME e del totale; la durata delle operazioni la applica
         // la matrice per combinazione, Test o tentativo, come sulla vista (vedi ReportViewModel.CalcolaGiro).
         var testCasesMatrice = tuttiTestCases.Where(filtro.CorrispondeMatrice).ToList();
-        var requisiti = state.Master.Requisiti.Load();
-        var nonConformita = state.NonConformita.GetAll();
-        var templates = state.Master.TestTemplate.Load();
+        var requisiti = state.Master.Requisiti.LoadSnapshot().ToList();
+        var nonConformita = state.NonConformita.PeekAllReadOnly();
+        var templates = state.Master.TestTemplate.LoadSnapshot().ToList();
 
         using var wb = new XLWorkbook();
 
+        // Con un filtro attivo gli elenchi di anomalie e Change Request riguardano la stessa selezione dei Test (come nel PDF).
+        var ncElenchi = NonConformitaPertinenti(nonConformita, filtro, tuttiTestCases, testCases);
+        var crElenchi = state.ChangeRequests.PeekAllReadOnly()
+            .Where(c => AmbitoCompatibile(filtro.Veicoli, c.VeicoliImpattati) && AmbitoCompatibile(filtro.Componente, c.EcuImpattate)).ToList();
+
         ScriviLegenda(wb, operatoreGenerazione);
-        ScriviAnomalieEsta(wb, nonConformita, ct);
-        ScriviChangeRequest(wb, state.ChangeRequests.GetAll(), templates, ct);
+        ScriviAnomalieEsta(wb, ncElenchi, ct);
+        ScriviChangeRequest(wb, crElenchi, templates, ct);
         ScriviCaricoOperatori(wb, testCases);
         ScriviCopertura(wb, requisiti, testCases, nonConformita, ct);
         ScriviAuditConformita(wb, requisiti, testCases, ct);
         ScriviFogliTemplate(wb, testCases, templates, CampiUdtStrumentoReale(state), ct);
         ScriviTestCollegati(wb, testCases, templates, ct);
-        ScriviNonConformita(wb, nonConformita, ct);
-        var graficiNativi = ScriviGrafici(wb, state, filtro, requisiti, testCases, tuttiTestCases.Count(), nonConformita, operatoreGenerazione, ct);
-        ScriviMatriceConfigurabile(wb, testCasesMatrice, state, configurazioneMatrice ?? new ConfigurazioneMatriceReport(), filtro, ct);
+        ScriviNonConformita(wb, ncElenchi, ct);
+        var graficiNativi = ScriviGrafici(wb, state, filtro, requisiti, testCases, tuttiTestCases.Count(), filtro.HaFiltriAttivi, nonConformita, operatoreGenerazione, ct);
+        ScriviMatriceConfigurabile(wb, testCasesMatrice, state, configurazioneMatrice, filtro, ct);
         // 6.4.3: "Filtri" e "Origine" della vista appena esportata (stessa configurazione, stessi filtri).
-        ReportOrigineExportService.Scrivi(wb, testCasesMatrice, state, filtro, configurazioneMatrice ?? new ConfigurazioneMatriceReport(),
+        ReportOrigineExportService.Scrivi(wb, testCasesMatrice, state, filtro, configurazioneMatrice,
             operatoreGenerazione, DateTime.Now, ct: ct);
 
         ct.ThrowIfCancellationRequested();
@@ -346,10 +353,10 @@ public static class ReportService
         var campiX = configurazione.CampiX;
         var campiY = configurazione.CampiY;
         var marcature = marcatureSnapshot ?? MatriceNonApplicabileService.Leggi(state.Config, campiX, campiY);
-        var catalogoEcu = configurazione.ModalitaCella != ModalitaCellaMatrice.TestPercentuale ? (ecuSnapshot ?? state.Master.Componente.Load()) : null;
-        var preparata = ReportMatriceService.Prepara(testCases, configurazione, veicoliSnapshot ?? state.Master.Veicoli.Load(),
-            funzSnapshot ?? state.Master.Funzionalita.Load(), templatesSnapshot ?? state.Master.TestTemplate.Load(), catalogoEcu,
-            configurazione.ModalitaCella != ModalitaCellaMatrice.TestPercentuale ? (manualiSnapshot ?? state.Master.StatiFunzionalitaEcuVeicolo.Load()) : null,
+        var catalogoEcu = configurazione.ModalitaCella != ModalitaCellaMatrice.TestPercentuale ? (ecuSnapshot ?? state.Master.Componente.LoadSnapshot()) : null;
+        var preparata = ReportMatriceService.Prepara(testCases, configurazione, veicoliSnapshot ?? state.Master.Veicoli.LoadSnapshot(),
+            funzSnapshot ?? state.Master.Funzionalita.LoadSnapshot(), templatesSnapshot ?? state.Master.TestTemplate.LoadSnapshot(), catalogoEcu,
+            configurazione.ModalitaCella != ModalitaCellaMatrice.TestPercentuale ? (manualiSnapshot ?? ReportMatriceService.DecisioniInVigore(state)) : null,
             filtro: filtro, ct: ct, limiteUniversoExport: 1_048_575);
         var risultato = preparata.Completa(marcature);
         // Overlay N.A. (decisione utente 6.4.0, punto 4): applicato DOPO il calcolo, in un servizio separato
@@ -546,6 +553,7 @@ public static class ReportService
         StatoCellaMatrice.NonTestato => XLColor.FromHtml("#F1F5F9"),
         StatoCellaMatrice.Misto => XLColor.FromHtml("#EDE9FE"),
         StatoCellaMatrice.DaDecidere => XLColor.FromHtml("#FFF7ED"),
+        StatoCellaMatrice.NonRilasciato => XLColor.FromHtml("#FED7AA"),
         _ => XLColor.NoColor,
     };
 
@@ -561,6 +569,7 @@ public static class ReportService
             (StatoCellaMatrice.DaEseguire, "MatriceLegendaDaEseguire"),
             (StatoCellaMatrice.NonTestato, "MatriceLegendaNonTestato"),
             (StatoCellaMatrice.Misto, "MatriceLegendaMisto"),
+            (StatoCellaMatrice.NonRilasciato, "MatriceLegendaNonRilasciato"),
         };
         for (var i = 0; i < voci.Length; i++)
         {
@@ -651,7 +660,7 @@ public static class ReportService
         var r = 2;
         foreach (var a in anomalie.OrderByDescending(a => a.DataApertura).ConAnnullamento(ct))
         {
-            ws.Cell(r, 1).Value = a.Id; ws.Cell(r, 2).Value = a.StatoWorkflow.Label(); ws.Cell(r, 3).Value = a.Severita?.ToString() ?? "DA DEFINIRE";
+            ws.Cell(r, 1).Value = a.Id; ws.Cell(r, 2).Value = a.StatoWorkflow.Label(); ws.Cell(r, 3).Value = a.Severita?.Label() ?? "DA DEFINIRE";
             ws.Cell(r, 4).Value = a.Priorita.Label(); ws.Cell(r, 5).Value = a.Owner;
             ws.Cell(r, 6).Value = string.Join(", ", a.ProveCollegate.Select(p => p.TestId).Append(a.TestCaseId).Where(x => !string.IsNullOrWhiteSpace(x)).Distinct());
             ws.Cell(r, 7).Value = string.Join(", ", a.CollegamentiPolarion.Select(p => p.Codice)); ws.Cell(r, 8).Value = a.Scadenza?.ToString("dd/MM/yyyy") ?? "";
@@ -684,6 +693,34 @@ public static class ReportService
             ws.Cell(r, 7).Value = g.Count(t => t.DaFare); r++;
         }
         ws.Columns().AdjustToContents();
+    }
+
+    /// <summary>Anomalie della selezione corrente. Senza filtri: tutte. Con filtri: quelle legate a un Test della selezione; quelle senza
+    /// un Test in archivio restano se il veicolo e il componente segnalati sono compatibili (non indicato = non si puo' escludere, resta).</summary>
+    internal static IReadOnlyList<NonConformita> NonConformitaPertinenti(IReadOnlyList<NonConformita> tutte, ReportFilter filtro,
+        IEnumerable<TestCase> archivio, IReadOnlyCollection<TestCase> selezionati)
+    {
+        if (!filtro.HaFiltriAttivi) return tutte;
+        var uidArchivio = new HashSet<Guid>();
+        var idArchivio = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        foreach (var tc in archivio) { uidArchivio.Add(tc.Uid); idArchivio.Add(tc.Id); }
+        var uidScelti = selezionati.Select(t => t.Uid).ToHashSet();
+        var idScelti = selezionati.Select(t => t.Id).ToHashSet(StringComparer.OrdinalIgnoreCase);
+        return tutte.Where(nc =>
+        {
+            if (!AmbitoCompatibile(filtro.Veicoli, nc.VeicoliSegnalati) || !AmbitoCompatibile(filtro.Componente, nc.EcuSegnalate)) return false;
+            var ids = nc.ProveCollegate.Select(p => p.TestId).Append(nc.TestCaseId).Where(x => !string.IsNullOrWhiteSpace(x)).ToList();
+            var haUid = nc.TestUid is { } u && u != Guid.Empty && uidArchivio.Contains(u);
+            if (!haUid && !ids.Any(idArchivio.Contains)) return true;
+            return haUid && uidScelti.Contains(nc.TestUid!.Value) || ids.Any(idScelti.Contains);
+        }).ToList();
+    }
+
+    private static bool AmbitoCompatibile(IReadOnlyCollection<string> richiesti, IEnumerable<string> dichiarati)
+    {
+        if (richiesti.Count == 0) return true;
+        var valori = dichiarati.Where(v => !string.IsNullOrWhiteSpace(v)).ToList();
+        return valori.Count == 0 || valori.Any(v => richiesti.Contains(v, StringComparer.OrdinalIgnoreCase));
     }
 
     private static void ScriviLegenda(XLWorkbook wb, string autore)
@@ -782,7 +819,7 @@ public static class ReportService
     /// <summary>Campi dello strumento UnitLogger nel catalogo reale (6.6.1): servono a leggere le colonne UnitLogger del template che lo strumento
     /// non ha con quel nome. Null se lo strumento non c'e' nel catalogo.</summary>
     private static IReadOnlyList<DefinizioneCampoStrumento>? CampiUdtStrumentoReale(AppState state) =>
-        state.Master.Strumenti.Load().FirstOrDefault(s => s.Nome.Equals(RisolutoreCampiUdt.NomeStrumento, StringComparison.OrdinalIgnoreCase))?.Campi;
+        state.Master.Strumenti.LoadSnapshot().FirstOrDefault(s => s.Nome.Equals(RisolutoreCampiUdt.NomeStrumento, StringComparison.OrdinalIgnoreCase))?.Campi;
 
     /// <summary>Sostituisce i 4 fogli hard-coded (Test On Bench/guasto Injection/Test a Veicolo/UnitLogger) con un foglio
     /// per ogni FoglioReportTemplate dichiarato da ciascun TestTemplate (Addendum redesign 2026-08, punto 2):
@@ -986,7 +1023,7 @@ public static class ReportService
     /// filtro dell'export. In testa filtri attivi e data di generazione; per ogni grafico l'immagine ad alta risoluzione
     /// (scala almeno 2, almeno 1600 px) e sotto la tabella dei dati da cui il grafico e' calcolato.</summary>
     private static List<GraficoNativoSpec> ScriviGrafici(XLWorkbook wb, AppState state, ReportFilter filtro, IReadOnlyList<Requisito> requisiti,
-        IReadOnlyList<TestCase> testCases, int totaleTestCases, IReadOnlyList<NonConformita> nonConformita, string operatoreGenerazione, CancellationToken ct,
+        IReadOnlyList<TestCase> testCases, int totaleTestCases, bool filtriAttivi, IReadOnlyList<NonConformita> nonConformita, string operatoreGenerazione, CancellationToken ct,
         IReadOnlyDictionary<string, string>? etichetteCampi = null)
     {
         ct.ThrowIfCancellationRequested();
@@ -1002,9 +1039,25 @@ public static class ReportService
         ws.Column(4).Width = 14;
 
         // Stesse regole della Home: copertura su tutti i test del filtro, anomalie dei test del filtro (senza filtro: tutte).
-        var ncFiltrate = testCases.Count == totaleTestCases
-            ? nonConformita
-            : state.NonConformita.GetByTestIds(testCases.Select(tc => tc.Id).ToList());
+        // Usa sempre lo snapshot nonConformita passato (mai una rilettura live di state.NonConformita).
+        IReadOnlyList<NonConformita> ncFiltrate;
+        if (!filtriAttivi && testCases.Count == totaleTestCases)
+        {
+            ncFiltrate = nonConformita;
+        }
+        else
+        {
+            var testUids = new HashSet<Guid>(testCases.Where(tc => tc.Uid != Guid.Empty).Select(tc => tc.Uid));
+            var testIds = new HashSet<string>(testCases.Where(tc => !string.IsNullOrWhiteSpace(tc.Id)).Select(tc => tc.Id), StringComparer.OrdinalIgnoreCase);
+            ncFiltrate = nonConformita.Where(nc =>
+                (nc.TestUid is { } u && u != Guid.Empty
+                    ? testUids.Contains(u)
+                    : !string.IsNullOrWhiteSpace(nc.TestCaseId) && testIds.Contains(nc.TestCaseId)) ||
+                nc.ProveCollegate.Any(p =>
+                    p.TestUid is { } pu && pu != Guid.Empty
+                        ? testUids.Contains(pu)
+                        : !string.IsNullOrWhiteSpace(p.TestId) && testIds.Contains(p.TestId))).ToList();
+        }
         var grafici = GraficiDatiService.PerReport(requisiti, testCases, ncFiltrate);
 
         var dimensioni = GraficoRenderer.DimensioniEsportazione(FoglioLarghezzaGraficoDip, FoglioAltezzaGraficoDip);
@@ -1124,6 +1177,7 @@ public static class ReportService
         if (nc.Count == 0) return new();
         var inizio = nc.Min(n => n.DataApertura).Date;
         var fine = DateTime.Now.Date;
+        if (inizio > fine) fine = inizio;
         // Giorno di apertura e di chiusura calcolati una sola volta per NC (numero di giorno dal 1/1/0001; "non chiusa" e'
         // un giorno che nessun punto del grafico raggiunge). Ogni punto e' cosi' un confronto fra interi invece di due Count
         // LINQ che riscrivono .Date su tutto l'archivio: stesso risultato, senza rileggere 100k NC per ciascuno dei ~20 punti.
@@ -1132,12 +1186,16 @@ public static class ReportService
         for (var i = 0; i < nc.Count; i++)
         {
             aperturaGiorno[i] = nc[i].DataApertura.Date.Ticks / TimeSpan.TicksPerDay;
-            chiusuraGiorno[i] = nc[i].DataChiusura is { } chiusura ? chiusura.Date.Ticks / TimeSpan.TicksPerDay : long.MaxValue;
+            DateTime? dataChiusuraEffettiva = nc[i].DataChiusura
+                ?? (nc[i].Stato == StatoNonConformita.Chiusa ? nc[i].DataArchiviazione ?? nc[i].DataApertura : null);
+            chiusuraGiorno[i] = dataChiusuraEffettiva is { } chiusura ? chiusura.Date.Ticks / TimeSpan.TicksPerDay : long.MaxValue;
         }
         var punti = new List<(DateTime, int, int)>();
-        for (var d = inizio; d <= fine; d = d.AddDays(Math.Max(1, (fine - inizio).Days / 20)))
+        var passo = Math.Max(1, (fine - inizio).Days / 20);
+        DateTime ultimoGiorno = DateTime.MinValue;
+        void AggiungiPunto(DateTime data)
         {
-            var giorno = d.Ticks / TimeSpan.TicksPerDay;
+            var giorno = data.Ticks / TimeSpan.TicksPerDay;
             var aperte = 0;
             var chiuse = 0;
             for (var i = 0; i < aperturaGiorno.Length; i++)
@@ -1145,8 +1203,13 @@ public static class ReportService
                 if (aperturaGiorno[i] <= giorno && chiusuraGiorno[i] > giorno) aperte++;
                 if (chiusuraGiorno[i] <= giorno) chiuse++;
             }
-            punti.Add((d, aperte, chiuse));
+            punti.Add((data, aperte, chiuse));
+            ultimoGiorno = data;
         }
+        for (var d = inizio; d <= fine; d = d.AddDays(passo))
+            AggiungiPunto(d);
+        if (ultimoGiorno < fine)
+            AggiungiPunto(fine);
         return punti;
     }
 

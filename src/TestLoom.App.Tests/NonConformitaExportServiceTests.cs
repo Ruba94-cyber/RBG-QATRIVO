@@ -191,4 +191,30 @@ public class NonConformitaExportServiceTests : IDisposable
             .Select(r => r.Cell(4).GetString()));
         Assert.Equal(nc.Descrizione, testoCompleto);
     }
+
+    [Fact]
+    public void GeneraExcel_ConIdTestEVeicoloDuplicati_NonCrashEPreferisceUid()
+    {
+        var tcA = new TestCase { Uid = Guid.NewGuid(), Id = "TC-DUP-1", Componente = "BCM", Veicolo = "VeicoloDup" };
+        var tcB = new TestCase { Uid = Guid.NewGuid(), Id = "TC-DUP-1", Componente = "ECM", Veicolo = "VeicoloB" };
+        var veicoli = new List<Veicolo>
+        {
+            new() { Nome = "VeicoloDup", GammaNome = "GammaA" },
+            new() { Nome = "VeicoloDup", GammaNome = "GammaB" },
+            new() { Nome = "VeicoloB", GammaNome = "GammaC" }
+        };
+        var nc = new NonConformita
+        {
+            Id = "NC-DUP-1",
+            TestUid = tcB.Uid,
+            TestCaseId = "TC-DUP-1",
+            Descrizione = "test duplicati"
+        };
+
+        var righe = NonConformitaExportService.RigheDati(new[] { nc }, _state, testCasesSnapshot: new[] { tcA, tcB }, veicoliSnapshot: veicoli).ToList();
+        var riga = Assert.Single(righe);
+        // Colonna Veicolo (index 15) deve risolvere tcB tramite TestUid, non tcA.
+        Assert.Equal("VeicoloB", riga[15]);
+        Assert.Equal("GammaC", riga[16]);
+    }
 }

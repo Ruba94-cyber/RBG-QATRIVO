@@ -276,7 +276,7 @@ public sealed class SegnalazioneRepository
             if (_duplicateUids.Contains(item.Uid))
                 throw new InvalidDataException($"La segnalazione {item.Uid:N} ha un fork OneDrive aperto. Salvataggio bloccato.");
 
-            Directory.CreateDirectory(_paths.SegnalazioniDir);
+            WorkspaceRootGuard.CreateDirectoryUnderRoot(_paths.SegnalazioniDir);
             var path = _paths.SegnalazioneFile(item.Uid);
             using var commitLock = DomainRecordCommitLock.Acquire("Segnalazione", item.Uid.ToString("N"), path);
             VisibleConflictWriteGuard.EnsureNoVisibleFork(path, item.Uid, null,
@@ -326,13 +326,51 @@ public sealed class SegnalazioneRepository
                 RecordJournal?.Cancel(journalPending);
                 throw;
             }
-            if (journalPending != null) RecordJournal!.Publish(journalPending);
+            ScheduleJournalPublish(journalPending);
 
             var snapshot = EntityStateFingerprint.Clone(item);
             _cache[path] = (File.GetLastWriteTimeUtc(path), snapshot);
             _hashByPath[path] = EntityStateFingerprint.Compute(snapshot);
             _uniquePathByUid[item.Uid] = path;
+            WorkflowTransactionService.DeferAfterRollback(() => RefreshPaths(new[] { path }));
             DiagnosticTraceService.Registra("Segnalazione.Save", $"{item.Uid:N} revisione={item.RevisioneDati}");
+        }
+    }
+
+    private void ScheduleJournalPublish(DomainRecordJournalService.PendingCommit? pending)
+    {
+        if (pending == null || RecordJournal == null) return;
+        if (WorkflowTransactionService.DeferAfterCommit(() => RecordJournal.Publish(pending)))
+        {
+            WorkflowTransactionService.DeferAfterRollback(() => RecordJournal.Cancel(pending));
+            return;
+        }
+        RecordJournal.Publish(pending);
+    }
+
+    /// <summary>Riallinea la cache ai soli file indicati dopo un rollback di transazione o modifica esterna.</summary>
+    public void RefreshPaths(IEnumerable<string> changedPaths)
+    {
+        lock (_gate)
+        {
+            var toccati = changedPaths.Where(p => !string.IsNullOrWhiteSpace(p)).Distinct(StringComparer.OrdinalIgnoreCase).ToList();
+            foreach (var path in toccati)
+            {
+                if (!File.Exists(path) || WorkflowTransactionVisibilityService.IsCommittedTombstone(_paths, path))
+                {
+                    if (_cache.TryGetValue(path, out var rimossa))
+                        _uniquePathByUid.Remove(rimossa.Item.Uid);
+                    _cache.Remove(path);
+                    _hashByPath.Remove(path);
+                    continue;
+                }
+                var item = JsonIo.TryRead<SegnalazioneDaClassificare>(path, out _);
+                if (item == null) continue;
+                _cache[path] = (File.GetLastWriteTimeUtc(path), item);
+                _hashByPath[path] = EntityStateFingerprint.Compute(item);
+                if (!_duplicateUids.Contains(item.Uid))
+                    _uniquePathByUid[item.Uid] = path;
+            }
         }
     }
 }

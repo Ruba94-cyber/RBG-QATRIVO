@@ -87,11 +87,13 @@ public sealed class TestListPage
     /// riavvio di TestLoom, dove l'Id del Test creato in una sessione precedente è già noto.</summary>
     public TestEditorPage OpenRowById(string id, TimeSpan? timeout = null)
     {
-        var idCell = Wait.Until(
-            () => _scope.FindAllDescendants(cf => cf.ByAutomationId("TestList_Row_Id_Text")).FirstOrDefault(e => e.AsLabel().Text == id),
-            e => e != null, timeout, $"riga Test con Id='{id}'")!;
-        var row = FindRowContainer(idCell);
-        ElementFinders.WaitByIdWithinRow(row, "TestList_Open_Button").AsButton().SafeInvoke();
+        // Cella, riga e pulsante si cercano insieme: se la tabella si aggiorna a meta' (dopo una ricerca) si riparte dalla cella nuova.
+        var apri = Wait.ForElement(() =>
+        {
+            var cella = _scope.FindAllDescendants(cf => cf.ByAutomationId("TestList_Row_Id_Text")).FirstOrDefault(e => e.AsLabel().Text == id);
+            return cella == null ? null : FindRowContainer(cella).FindFirstDescendant(cf => cf.ByAutomationId("TestList_Open_Button"));
+        }, $"riga Test con Id='{id}'", timeout);
+        apri.AsButton().SafeInvoke();
         return new TestEditorPage(_window);
     }
 

@@ -83,8 +83,12 @@ public sealed class DtcRequisitiSchedeTests : IDisposable
         Assert.False(std.MostraPannelloDtc);
         Assert.False(std.ESchedaD4d);
         await std.SalvaCommand.ExecuteAsync(null);
+        // il lock condiviso si rilascia in background: senza attesa la Extra puo' non entrare in modifica
+        if (std.RilascioSessioneLockInCorso is { } rilascio)
+            await rilascio.WaitAsync(TimeSpan.FromSeconds(10));
 
         extra.IniziaModificaCommand.AttendiModifica();
+        Assert.True(extra.InModifica, "la scheda Extra deve poter entrare in modifica dopo il rilascio del lock della Standard");
         extra.NuovoCommand.Execute(null);
         extra.ElementoSelezionato!.Id = "D2"; extra.ElementoSelezionato.Testo = "nuovo extra";
         Assert.True(extra.MostraPannelloDtc);

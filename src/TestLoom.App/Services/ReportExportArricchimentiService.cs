@@ -353,6 +353,8 @@ public static class ReportExportArricchimentiService
         if (stati.Count == 0)
             ws.Cell(riga, 1).Value = loc.Scegli("Nessuna combinazione per i filtri selezionati.", "No combinations for the selected filters.", "Aucune combinaison pour les filtres sélectionnés.");
         ws.Column(1).Width = 32;
+        // Larghezza leggibile: con quella predefinita i nomi lunghi delle intestazioni erano tagliati.
+        if (xs.Count > 0) ws.Columns(2, xs.Count + 1).Width = 20;
         ws.SheetView.FreezeColumns(1);
     }
 
@@ -420,6 +422,8 @@ public static class ReportExportArricchimentiService
         if (colonne.Count == 0)
             ws.Cell(riga, 1).Value = loc.Scegli("Nessuna combinazione per i filtri selezionati.", "No combinations for the selected filters.", "Aucune combinaison pour les filtres sélectionnés.");
         ws.Column(1).Width = 32;
+        // Larghezza leggibile: con quella predefinita i nomi lunghi delle intestazioni erano tagliati.
+        if (colonne.Count > 0) ws.Columns(2, colonne.Count + 1).Width = 20;
         ws.SheetView.FreezeColumns(1);
     }
 

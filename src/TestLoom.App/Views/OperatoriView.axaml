@@ -134,7 +134,7 @@
         </ScrollViewer>
 
 
-        <DataGrid x:Name="GridPrincipale" BeginningEdit="OnGridBeginningEdit" SelectionChanged="OnSelezioneOperatoreCambiata" HorizontalScrollBarVisibility="Auto" services:TableLayoutPreferences.TableId="operators" CanUserResizeColumns="True" Grid.Row="3" MinHeight="200" Margin="0,16,0,0" ItemsSource="{Binding ItemsAttivi}" IsReadOnly="{Binding !InModifica}"
+        <DataGrid x:Name="GridPrincipale" services:GrigliaStabile.Attiva="True" BeginningEdit="OnGridBeginningEdit" SelectionChanged="OnSelezioneOperatoreCambiata" HorizontalScrollBarVisibility="Auto" services:TableLayoutPreferences.TableId="operators" CanUserResizeColumns="True" Grid.Row="3" MinHeight="200" Margin="0,16,0,0" ItemsSource="{Binding ItemsAttivi}" IsReadOnly="{Binding !InModifica}"
                   SelectedItem="{Binding ElementoSelezionato}"
                   AutoGenerateColumns="False" GridLinesVisibility="Horizontal" HeadersVisibility="Column">
             <DataGrid.Columns>
@@ -168,7 +168,7 @@
                         </DataTemplate>
                     </DataGridTemplateColumn.CellTemplate>
                 </DataGridTemplateColumn>
-                <DataGridTextColumn Header="{Binding Source={x:Static services:LocalizationService.Instance}, Path=Lingua, Converter={x:Static services:TraduciConverter.Instance}, ConverterParameter=ColUltimaModifica}" Binding="{Binding UltimaModifica, Mode=OneWay, StringFormat={}{0:dd/MM/yyyy HH:mm}}" Width="140" MinWidth="140" IsReadOnly="True" />
+                <DataGridTextColumn Header="{Binding Source={x:Static services:LocalizationService.Instance}, Path=Lingua, Converter={x:Static services:TraduciConverter.Instance}, ConverterParameter=ColUltimaModifica}" Binding="{Binding UltimaModifica, Mode=OneWay, StringFormat={}{0:dd/MM/yyyy HH:mm}}" Width="150" MinWidth="148" IsReadOnly="True" />
                 <DataGridTextColumn Header="{Binding Source={x:Static services:LocalizationService.Instance}, Path=Lingua, Converter={x:Static services:TraduciConverter.Instance}, ConverterParameter=ColDa}" Binding="{Binding ModificatoDa}" Width="120" MinWidth="120" IsReadOnly="True" />
                 <DataGridTemplateColumn Width="Auto">
                     <DataGridTemplateColumn.CellTemplate>

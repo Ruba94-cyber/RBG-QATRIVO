@@ -19,6 +19,7 @@ company-specific vocabulary with neutral words, so the two share the same code a
 - **Executions** recorded per operation with a quick, keyboard-driven editor, evidence and history.
 - **Anomalies and change requests** with classification, links to tests and a recovery bin.
 - **Audit and coverage matrices**, dashboards and charts, interactive Excel export of lists, matrices and reports.
+- **Ready-made reports** per product: bench validation, product validation, fault diagnosis, or all three in one archive.
 - **Master data** (products, product families, components, functions) with import from spreadsheets.
 - **Shared folder, several users.** The data lives as files in a folder that several PCs open at the same time (a
   network share or a folder kept in sync by a sync client). Writers are coordinated with locks and journals, a local

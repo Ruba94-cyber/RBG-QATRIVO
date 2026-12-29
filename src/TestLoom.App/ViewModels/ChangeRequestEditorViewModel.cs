@@ -292,13 +292,11 @@ public partial class ChangeRequestEditorViewModel : ViewModelBase, IScorciatoieP
     private static string TF(string chiave, params object[] args) => string.Format(LocalizationService.Instance.Traduci(chiave), args);
 
     public string TitoloPagina => IsNew ? T("CrEdNuova") : ChangeRequest.Id;
-    public string StatoTesto => ChangeRequest.Stato switch
-    {
-        StatoChangeRequest.DaValidare => T("CrEdDaValidare"), _ => ChangeRequest.Stato.ToString()
-    };
+    public string StatoTesto => (string)WorkflowLabelConverter.Instance.Convert(ChangeRequest.Stato, typeof(string), null, System.Globalization.CultureInfo.CurrentCulture)!;
     /// <summary>Sola lettura: impostato una sola volta alla creazione (vedi ChangeRequest.CreatoDa), non è mai
     /// modificabile dall'editor come invece lo è Responsabile.</summary>
     public string CreatoDa => ChangeRequest.CreatoDa;
+    public string CreatoDaTesto => TF("CrEdCreatoDaFmt", CreatoDa);
     public string Titolo { get => ChangeRequest.Titolo; set { if (value == ChangeRequest.Titolo) return; ChangeRequest.Titolo = value; OnPropertyChanged(); ModificheNonSalvate = true; } }
     public string DescrizioneBreve { get => ChangeRequest.DescrizioneBreve; set { if (value == ChangeRequest.DescrizioneBreve) return; ChangeRequest.DescrizioneBreve = value; OnPropertyChanged(); ModificheNonSalvate = true; } }
     public string Descrizione { get => ChangeRequest.Descrizione; set { if (value == ChangeRequest.Descrizione) return; ChangeRequest.Descrizione = value; OnPropertyChanged(); ModificheNonSalvate = true; } }
@@ -360,8 +358,13 @@ public partial class ChangeRequestEditorViewModel : ViewModelBase, IScorciatoieP
         OnPropertyChanged(nameof(PuoRecuperareBozzaLocale));
     }
 
+    private Guid? _campiCrTemplateUid;
+    private StatoChangeRequest? _campiCrStato;
+
     private void CaricaCampiCr()
     {
+        _campiCrTemplateUid = TemplateSelezionato?.Uid;
+        _campiCrStato = ChangeRequest.Stato;
         CampiCr.Clear();
         foreach (var campo in TemplateSelezionato?.CampiPianificazione.Concat(TemplateSelezionato.Sezioni.SelectMany(s => s.Campi)).Where(c => c.Tipo == TipoCampoTemplate.CampoLibero).OrderBy(c => c.Ordine) ?? Enumerable.Empty<CampoTemplate>())
         {
@@ -753,7 +756,12 @@ public partial class ChangeRequestEditorViewModel : ViewModelBase, IScorciatoieP
         TestCase? test = null;
         try
         {
-            using var tx = WorkflowTransactionService.Begin(_state.Paths, $"create-validation-test:{ChangeRequest.Id}");
+            var idPerTitolo = string.IsNullOrWhiteSpace(ChangeRequest.Id)
+                ? _state.ChangeRequests.NextId()
+                : ChangeRequest.Id;
+            using var tx = WorkflowTransactionService.Begin(_state.Paths, $"create-validation-test:{idPerTitolo}");
+            if (!string.IsNullOrWhiteSpace(ChangeRequest.Id))
+                WorkflowTransactionService.ProteggiUltimoFile(_state.Paths.ChangeRequestFile(ChangeRequest.Id));
 
             // Un Test di validazione e il link nella CR sono una sola operazione logica. Prima il Test veniva
             // persistito da solo e un conflitto sulla CR lasciava un orfano. Ora qualunque errore successivo
@@ -771,7 +779,7 @@ public partial class ChangeRequestEditorViewModel : ViewModelBase, IScorciatoieP
                 Veicoli = new(ChangeRequest.VeicoliImpattati),
                 StrumentiUsati = new(ChangeRequest.StrumentiImpattati),
                 DescrizioneBreve = string.IsNullOrWhiteSpace(ChangeRequest.DescrizioneBreve)
-                    ? $"Validazione {ChangeRequest.Id}: {ChangeRequest.Titolo}"
+                    ? $"Validazione {idPerTitolo}: {ChangeRequest.Titolo}"
                     : ChangeRequest.DescrizioneBreve,
                 Descrizione = ChangeRequest.Descrizione
             };
@@ -1063,7 +1071,10 @@ public partial class ChangeRequestEditorViewModel : ViewModelBase, IScorciatoieP
         if (!await ConfirmService.Chiedi(T("CrEdArchiviaTitolo"), TF("CrEdArchiviaBodyFmt", ChangeRequest.Id), T("CrEdArchiviaBtn"), T("Annulla"))) return;
         if (!AssicuraGiroCompletato()) return;
         _state.ChangeRequests.Archivia(ChangeRequest, _state.Config.OperatoreAttivo);
-        _torna();
+        ModificheNonSalvate = false;
+        AbbandonoConfermato = true;
+        try { _torna(); }
+        finally { AbbandonoConfermato = false; }
     }
     /// <summary>Salvataggio fail-closed: fallimento (conflitto di revisione, I/O) = messaggio localizzato in Errore
     /// e NESSUN cambiamento alla CR mostrata (vedi SalvaInternoOrThrow). Ritorna false se non e' stato persistito.</summary>
@@ -1442,7 +1453,8 @@ public partial class ChangeRequestEditorViewModel : ViewModelBase, IScorciatoieP
         OnPropertyChanged(nameof(PuoRecuperareBozza));
         OnPropertyChanged(nameof(PuoRecuperareBozzaNuova));
         OnPropertyChanged(nameof(PuoRecuperareBozzaLocale));
-        CaricaCampiCr();
+        if (_campiCrTemplateUid != TemplateSelezionato?.Uid || _campiCrStato != ChangeRequest.Stato)
+            CaricaCampiCr();
     }
     [RelayCommand] private void TornaAllaLista() => _torna();
 
@@ -1452,7 +1464,7 @@ public partial class ChangeRequestEditorViewModel : ViewModelBase, IScorciatoieP
     /// farebbe perdere lavoro. Da rivalutare se/quando anche questo editor avra' la conferma di abbandono.</summary>
     bool IScorciatoiePagina.SalvaDaTastiera()
     {
-        if (!PuoModificare) return false;
+        if (!PuoSalvare) return false;
         SalvaCommand.Execute(null);
         return true;
     }

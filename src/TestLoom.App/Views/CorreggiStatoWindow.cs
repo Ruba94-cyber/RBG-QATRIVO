@@ -15,7 +15,7 @@ namespace TestLoom.App.Views;
 public sealed class CorreggiStatoWindow : Window
 {
     private readonly ReportViewModel _vm;
-    private readonly List<(RigaCorrezioneStato Riga, ComboBox Esito, CheckBox? Propaga)> _controlli = new();
+    private readonly List<(RigaCorrezioneStato Riga, ComboBox Esito, CheckBox? Propaga, CalendarDatePicker DueDate)> _controlli = new();
     private readonly TextBox _nota;
     private readonly TextBlock _messaggio;
     private readonly Button _salva;
@@ -37,6 +37,10 @@ public sealed class CorreggiStatoWindow : Window
         if (!master)
             corpo.Children.Add(new TextBlock { Text = Testo("MatriceCorreggiSoloLettura"), Foreground = Brushes.DarkOrange, TextWrapping = TextWrapping.Wrap });
 
+        if (righe.Any(r => r.AmmetteRilascio))
+            corpo.Children.Add(new TextBlock { Text = Testo("MatriceCorreggiRilascioGuida"), Opacity = 0.75, TextWrapping = TextWrapping.Wrap });
+        if (righe.Count > 1) corpo.Children.Add(CreaApplicaATutte(master, righe.Any(r => r.AmmetteRilascio)));
+
         var elenco = new StackPanel { Spacing = 10 };
         for (var i = 0; i < righe.Count; i++)
         {
@@ -45,20 +49,29 @@ public sealed class CorreggiStatoWindow : Window
             var veicolo = string.IsNullOrEmpty(riga.Veicolo) ? "—" : riga.Veicolo;
             blocco.Children.Add(new TextBlock
             {
-                Text = $"{riga.Funzionalita} › {riga.Componente} › {veicolo}  ·  {EtichettaStato(riga.Stato)}",
+                Text = $"{riga.Funzionalita} › {riga.Componente} › {veicolo}  ·  {ReportMatriceService.EtichettaStatoDisponibile(riga.Stato)}",
                 FontWeight = FontWeight.SemiBold,
                 TextWrapping = TextWrapping.Wrap,
             });
-            var comandi = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 8 };
+            if (riga.ManualeVincente && riga.Decisione is { Rilascio: not null } decisione)
+                blocco.Children.Add(new TextBlock
+                {
+                    Text = string.Format(Testo("MatriceCorreggiAttuale"), ReportMatriceService.CreaTestManuale(decisione).Descrizione),
+                    Opacity = 0.75, TextWrapping = TextWrapping.Wrap,
+                });
+            var comandi = new WrapPanel { Orientation = Orientation.Horizontal, ItemSpacing = 8, LineSpacing = 4 };
             var esito = new ComboBox
             {
                 Width = 240,
                 IsEnabled = master,
-                ItemsSource = new[] { Testo("MatriceCorreggiInvariato"), Esito.Conforme.Label(), Esito.NonConforme.Label(), Esito.ConformeConDeviazioni.Label() },
+                ItemsSource = Scelte(riga.AmmetteRilascio),
                 SelectedIndex = 0,
             };
             AutomationProperties.SetAutomationId(esito, $"CorreggiStato_Esito_{i}");
             comandi.Children.Add(esito);
+            var dueDate = CreaDueDate(master, $"CorreggiStato_DueDate_{i}");
+            dueDate.SelectedDate = riga.Decisione?.DueDate;
+            comandi.Children.Add(dueDate);
             CheckBox? propaga = null;
             if (riga.Propagabile && riga.Fonte != null)
             {
@@ -80,8 +93,8 @@ public sealed class CorreggiStatoWindow : Window
             }
             blocco.Children.Add(comandi);
             elenco.Children.Add(blocco);
-            _controlli.Add((riga, esito, propaga));
-            esito.SelectionChanged += (_, _) => AggiornaSalva();
+            _controlli.Add((riga, esito, propaga, dueDate));
+            esito.SelectionChanged += (_, _) => { dueDate.IsVisible = RilascioScelto(esito) != null; AggiornaSalva(); };
             if (propaga != null) propaga.IsCheckedChanged += (_, _) => AggiornaSalva();
         }
         corpo.Children.Add(new ScrollViewer { Content = elenco, MaxHeight = 360 });
@@ -106,18 +119,62 @@ public sealed class CorreggiStatoWindow : Window
         AggiornaSalva();
     }
 
-    private static string Testo(string chiave) => LocalizationService.Instance.Traduci(chiave);
-
-    /// <summary>Etichetta dello stato con la stessa resa della cella (testo di StatiMatrice, localizzato).</summary>
-    private static string EtichettaStato(StatoCombinazioneMatrice stato) => (stato switch
+    /// <summary>Le prime voci sono gli esiti (indici 1-3); "Non rilasciato" e "Da eseguire" (4-5) solo dove manca un esito eseguito.</summary>
+    private static string[] Scelte(bool conRilascio)
     {
-        StatoCombinazioneMatrice.Conforme => new StatiMatrice(1, 0, 0, 0, 0, 0),
-        StatoCombinazioneMatrice.NonConforme => new StatiMatrice(0, 1, 0, 0, 0, 0),
-        StatoCombinazioneMatrice.ConformeConDeviazioni => new StatiMatrice(0, 0, 1, 0, 0, 0),
-        StatoCombinazioneMatrice.DaEseguire => new StatiMatrice(0, 0, 0, 1, 0, 0),
-        StatoCombinazioneMatrice.DaDecidere => new StatiMatrice(0, 0, 0, 0, 0, 1),
-        _ => new StatiMatrice(0, 0, 0, 0, 1, 0),
-    }).Testo;
+        var esiti = new[] { Testo("MatriceCorreggiInvariato"), Esito.Conforme.Label(), Esito.NonConforme.Label(), Esito.ConformeConDeviazioni.Label() };
+        return conRilascio ? [.. esiti, StatoRilascio.NonRilasciato.Label(), StatoRilascio.DaEseguire.Label()] : esiti;
+    }
+
+    private static StatoRilascio? RilascioScelto(ComboBox scelta) => scelta.SelectedIndex switch
+    {
+        4 => StatoRilascio.NonRilasciato,
+        5 => StatoRilascio.DaEseguire,
+        _ => null,
+    };
+
+    private static CalendarDatePicker CreaDueDate(bool master, string automationId)
+    {
+        var data = new CalendarDatePicker
+        {
+            Width = 210, IsEnabled = master, IsVisible = false, PlaceholderText = Testo("MatriceCorreggiDueDate"),
+            SelectedDateFormat = CalendarDatePickerFormat.Custom, CustomDateFormatString = "dd/MM/yyyy",
+        };
+        AutomationProperties.SetAutomationId(data, automationId);
+        AutomationProperties.SetName(data, Testo("MatriceCorreggiDueDate"));
+        return data;
+    }
+
+    /// <summary>Stessa scelta (e due date) su tutte le righe in cui e' disponibile: utile per una funzionalita' su piu' veicoli.</summary>
+    private Control CreaApplicaATutte(bool master, bool conRilascio)
+    {
+        var scelta = new ComboBox { Width = 240, IsEnabled = master, ItemsSource = Scelte(conRilascio), SelectedIndex = 0 };
+        AutomationProperties.SetAutomationId(scelta, "CorreggiStato_Tutte_Esito");
+        var data = CreaDueDate(master, "CorreggiStato_Tutte_DueDate");
+        // La data comune riguarda solo le righe che hanno ancora la scelta comune: non annulla le modifiche fatte su una riga.
+        void Applica(bool soloData)
+        {
+            foreach (var c in _controlli)
+            {
+                if (scelta.SelectedIndex >= c.Esito.ItemCount || (soloData && c.Esito.SelectedIndex != scelta.SelectedIndex)) continue;
+                c.Esito.SelectedIndex = scelta.SelectedIndex;
+                if (RilascioScelto(scelta) != null) c.DueDate.SelectedDate = data.SelectedDate;
+            }
+        }
+        scelta.SelectionChanged += (_, _) => { data.IsVisible = RilascioScelto(scelta) != null; Applica(soloData: false); };
+        data.SelectedDateChanged += (_, _) => Applica(soloData: true);
+        return new StackPanel
+        {
+            Spacing = 4,
+            Children =
+            {
+                new TextBlock { Text = Testo("MatriceCorreggiTutte"), FontWeight = FontWeight.SemiBold },
+                new WrapPanel { Orientation = Orientation.Horizontal, ItemSpacing = 8, LineSpacing = 4, Children = { scelta, data } },
+            },
+        };
+    }
+
+    private static string Testo(string chiave) => LocalizationService.Instance.Traduci(chiave);
 
     /// <summary>Salvataggio abilitato solo con motivazione e almeno una scelta (Master).</summary>
     private void AggiornaSalva()
@@ -129,7 +186,7 @@ public sealed class CorreggiStatoWindow : Window
     private void Salva()
     {
         var scelte = new List<CorrezioneRigaStato>();
-        foreach (var (riga, esito, propaga) in _controlli)
+        foreach (var (riga, esito, propaga, dueDate) in _controlli)
         {
             var propagare = propaga?.IsChecked == true && riga.Fonte != null;
             Esito? manuale = propagare ? null : esito.SelectedIndex switch
@@ -139,8 +196,10 @@ public sealed class CorreggiStatoWindow : Window
                 3 => Esito.ConformeConDeviazioni,
                 _ => null,
             };
-            if (manuale == null && !propagare) continue;
-            scelte.Add(new CorrezioneRigaStato(riga.Funzionalita, riga.Componente, riga.Veicolo, manuale, propagare, propagare ? riga.Fonte : null));
+            var rilascio = propagare ? null : RilascioScelto(esito);
+            if (manuale == null && !propagare && rilascio == null) continue;
+            scelte.Add(new CorrezioneRigaStato(riga.Funzionalita, riga.Componente, riga.Veicolo, manuale, propagare, propagare ? riga.Fonte : null,
+                rilascio, rilascio != null ? dueDate.SelectedDate : null));
         }
         if (scelte.Count == 0)
         {

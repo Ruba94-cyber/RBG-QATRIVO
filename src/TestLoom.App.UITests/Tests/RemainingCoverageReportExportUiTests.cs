@@ -53,12 +53,12 @@ public sealed class RemainingCoverageReportExportUiTests : UiTestBase
             new() { Nome = Funz1, Categorie = { CatBase }, ModificatoDa = "UITests" },
             new() { Nome = Funz2, Categorie = { CatAvanzata }, ModificatoDa = "UITests" },
         });
-        SalvaTest(state, "TC-RX-0001", Componente1, Veicolo1, Funz1, Esito.Conforme);
-        SalvaTest(state, "TC-RX-0002", Componente2, Veicolo2, Funz2, Esito.NonConforme);
+        SalvaTest(state, "TC-RX-0001", Componente1, Veicolo1, Funz1, Esito.Conforme, unitlogger: true);
+        SalvaTest(state, "TC-RX-0002", Componente2, Veicolo2, Funz2, Esito.NonConforme, unitlogger: true);
         return ws;
     }
 
-    private static void SalvaTest(AppState state, string id, string componente, string veicolo, string funz, Esito esito)
+    private static void SalvaTest(AppState state, string id, string componente, string veicolo, string funz, Esito esito, bool unitlogger = false)
     {
         var tc = new TestCase { Id = id, Componente = componente, Veicolo = veicolo, Funzionalita = { funz } };
         tc.Esecuzioni.Add(new Esecuzione
@@ -66,6 +66,11 @@ public sealed class RemainingCoverageReportExportUiTests : UiTestBase
             Data = DateTime.Now,
             Condizioni = { new Condizione { Funzionalita = funz, Esito = esito } },
         });
+        if (unitlogger)
+        {
+            tc.StrumentiUsati.Add("UnitLogger");
+            tc.Esecuzioni[0].ValoriStrumenti["UnitLogger::Licenza"] = "0000001";
+        }
         state.TestCases.Save(tc, true);
     }
 

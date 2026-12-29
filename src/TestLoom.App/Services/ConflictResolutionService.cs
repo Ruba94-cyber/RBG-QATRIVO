@@ -97,16 +97,16 @@ public static class ConflictResolutionService
 
     // ---------------------------------------------------------------- percorso comune
 
-    internal static string Anteprima(byte[] bytes)
+    internal static string Anteprima(byte[] bytes, bool completa = false)
     {
-        if (bytes.Length == 0) return "Contenuto non disponibile.";
+        if (bytes.Length == 0) return LocalizationService.Instance.Scegli("Contenuto non disponibile.", "Content not available.", "Contenu non disponible.");
         try
         {
             if (JsonNode.Parse(bytes) is JsonObject o)
             {
                 var copia = (JsonObject)o.DeepClone();
                 foreach (var k in copia.Select(p => p.Key).Where(k => k.StartsWith("_ditm", StringComparison.OrdinalIgnoreCase)).ToList()) copia.Remove(k);
-                return RecordValueFormatter.Format(copia);
+                return completa ? RecordValueFormatter.FormatCompleto(copia) : RecordValueFormatter.Format(copia);
             }
         }
         catch (JsonException) { }
@@ -259,7 +259,7 @@ public static class ConflictResolutionService
             case DomainRecoveryCategory.NonConformita:
                 return state.NonConformita.GetByUid(uid) is { } nc ? state.NonConformita.FilePathOf(nc) : null;
             case DomainRecoveryCategory.ChangeRequest:
-                return state.ChangeRequests.GetAll(includeArchiviate: true).FirstOrDefault(x => x.Uid == uid) is { } cr
+                return state.ChangeRequests.PeekAllReadOnly(includeArchiviate: true).FirstOrDefault(x => x.Uid == uid) is { } cr
                     ? state.Paths.ChangeRequestFile(cr.Id) : null;
             case DomainRecoveryCategory.Segnalazione:
                 var p = state.Paths.SegnalazioneFile(uid);

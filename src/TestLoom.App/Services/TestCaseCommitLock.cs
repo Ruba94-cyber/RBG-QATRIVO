@@ -114,12 +114,12 @@ public static class TestCaseCommitLock
             try
             {
                 var dir = Path.GetDirectoryName(lockPath);
-                if (!string.IsNullOrEmpty(dir)) Directory.CreateDirectory(dir);
+                if (!string.IsNullOrEmpty(dir)) WorkspaceRootGuard.CreateDirectoryUnderRoot(dir);
                 var stream = new FileStream(lockPath, FileMode.OpenOrCreate, FileAccess.ReadWrite, FileShare.None,
                     1, FileOptions.DeleteOnClose);
                 return new Handle(stream);
             }
-            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+            catch (Exception ex) when (ex is (IOException or UnauthorizedAccessException) and not WorkspaceRootChangedException)
             {
                 ultimoErrore = ex;
             }

@@ -7,7 +7,7 @@ public sealed record FonteStatoPropagato(string VeicoloSorgente, string TestIdSo
 
 /// <summary>Decisione per una singola triade: manuale oppure propagazione selezionata dal Master.</summary>
 public sealed record DecisioneStatoFunzionale(string Funzionalita, string Componente, string Veicolo,
-    Esito? EsitoManuale = null, FonteStatoPropagato? Fonte = null);
+    Esito? EsitoManuale = null, FonteStatoPropagato? Fonte = null, StatoRilascio? Rilascio = null, DateTime? DueDate = null);
 
 /// <summary>Correzione manuale dello stato delle combinazioni funzionalità × componente × veicolo nel Report (6.6.1, fase 2).
 /// Stessa architettura dell'Audit (<see cref="ValutazioneRequisitoEcuVeicoloService"/>): catalogo master condiviso con Phase D,
@@ -104,7 +104,7 @@ public static class StatoFunzionaleManualeService
         {
             if (string.IsNullOrWhiteSpace(richiesta.Funzionalita) || string.IsNullOrWhiteSpace(richiesta.Componente)
                 || string.IsNullOrWhiteSpace(richiesta.Veicolo)
-                || (richiesta.EsitoManuale.HasValue == (richiesta.Fonte != null))
+                || (richiesta.EsitoManuale.HasValue ? 1 : 0) + (richiesta.Fonte != null ? 1 : 0) + (richiesta.Rilascio.HasValue ? 1 : 0) != 1
                 || (richiesta.EsitoManuale is { } esito && !esito.EEseguito())
                 || (richiesta.Fonte is { } fonte && (!fonte.EsitoSorgente.EEseguito()
                     || string.IsNullOrWhiteSpace(fonte.VeicoloSorgente)
@@ -129,7 +129,8 @@ public static class StatoFunzionaleManualeService
                 valori.Add(new StatoFunzionalitaEcuVeicolo
                 {
                     Funzionalita = richiesta.Funzionalita, Componente = richiesta.Componente, Veicolo = richiesta.Veicolo,
-                    Esito = fonte?.EsitoSorgente ?? richiesta.EsitoManuale!.Value,
+                    Esito = fonte?.EsitoSorgente ?? richiesta.EsitoManuale ?? Esito.DaEseguire,
+                    Rilascio = richiesta.Rilascio, DueDate = richiesta.Rilascio.HasValue ? richiesta.DueDate?.Date : null,
                     Origine = propagata ? OrigineStatoFunzionalita.Propagata : OrigineStatoFunzionalita.Manuale,
                     SorgenteVeicolo = fonte?.VeicoloSorgente ?? "",
                     SorgenteTestId = fonte?.TestIdSorgente ?? "",
@@ -199,7 +200,7 @@ public static class StatoFunzionaleManualeService
                     Data = scartata.UltimaModifica,
                     Operatore = "(riparazione automatica)",
                     Campo = "(consolidamento collisione combinazione)",
-                    ValorePrecedente = $"valore di {autore} del {scartata.UltimaModifica:dd/MM/yyyy} ({scartata.Esito})",
+                    ValorePrecedente = $"valore di {autore} del {scartata.UltimaModifica:dd/MM/yyyy} ({scartata.Rilascio?.ToString() ?? scartata.Esito.ToString()})",
                     ValoreNuovo = "consolidato in questo valore (modifica piu' recente)",
                 });
                 valori.Remove(scartata);

@@ -193,13 +193,19 @@ public static class AuditReportService
         reqD4d = reqD4d.Where(rq => RequisitoApplicabilita.SiApplicaAlSottoveicolo(rq, veicoloNome)).ToList();
         var requisitiAttivi = reqStandard.Concat(reqD4d).ToList();
         var rigaCorrente = 2;
+        if (reqD4d.Count > 0 && dtcPerReq != null)
+        {
+            ws.Cell(1, ecuColonne.Count + 3).Value = "Guasto completi (Extra)";
+            ws.Cell(1, ecuColonne.Count + 3).Style.Font.SetBold().Fill.SetBackgroundColor(XLColor.LightGreen);
+        }
         for (var r = 0; r < requisitiAttivi.Count; r++)
         {
             ct.ThrowIfCancellationRequested();
             var req = requisitiAttivi[r];
             if (r == reqStandard.Count && reqD4d.Count > 0)
             {
-                ScriviTotaleBlocco(ws, rigaCorrente++, "Totale Standard", reqStandard, ecuColonne, perCella);
+                if (reqStandard.Count > 0)
+                    ScriviTotaleBlocco(ws, rigaCorrente++, "Totale Standard", reqStandard, ecuColonne, perCella);
                 ws.Cell(rigaCorrente, 1).Value = "Requisiti Extra";
                 ws.Range(rigaCorrente, 1, rigaCorrente, ecuColonne.Count + 2).Style.Font.SetBold().Fill.SetBackgroundColor(XLColor.LightGreen);
                 rigaCorrente++;
@@ -208,8 +214,6 @@ public static class AuditReportService
             if (r >= reqStandard.Count && dtcPerReq != null && dtcPerReq.TryGetValue(req.Id, out var dtcReq))
             {
                 ws.Cell(riga, ecuColonne.Count + 3).Value = $"{dtcReq.Completi}/{dtcReq.Totale}";
-                ws.Cell(1, ecuColonne.Count + 3).Value = "Guasto completi (Extra)";
-                ws.Cell(1, ecuColonne.Count + 3).Style.Font.SetBold().Fill.SetBackgroundColor(XLColor.LightGreen);
             }
             ws.Cell(riga, 1).Value = req.Id;
             ws.Cell(riga, 2).Value = req.Testo;

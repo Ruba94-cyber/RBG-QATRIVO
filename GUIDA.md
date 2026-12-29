@@ -39,7 +39,12 @@ creato nulla in una cartella che contiene già dati.
 - **Esecuzioni:** registrate per operazione con un editor veloce da tastiera, evidenze e storico.
 - **Anomalie e richieste di modifica:** classificazione, collegamenti ai test, cestino di recupero.
 - **Audit e copertura:** matrici di copertura, dashboard e grafici.
-- **Report:** esportazione Excel interattiva di elenchi, matrici e report.
+- **Report:** esportazione Excel interattiva di elenchi, matrici e report; matrici con le viste salvate, personali o
+  condivise con la squadra. I **report pronti** (validazione al banco, validazione sul prodotto, diagnosi dei guasti,
+  oppure tutti e tre in un archivio .zip) chiedono prima il prodotto.
+- **Elenchi:** la ricerca dei test trova anche i codici di guasto delle operazioni; le azioni sui test scelti stanno
+  sotto la tabella. Tornando a un elenco si ritrova la riga dove si era. La rotella del mouse scorre la pagina e non
+  cambia mai il valore di un campo chiuso.
 - **Backup e archivio** dei dati dell'area di lavoro.
 - **Lingue:** inglese, italiano e francese; si cambia dalle impostazioni.
 
@@ -50,11 +55,13 @@ creato nulla in una cartella che contiene già dati.
 - Un indice SQLite locale su ogni PC mantiene veloci gli archivi grandi. Si ricostruisce dai file condivisi e non li
   sostituisce mai: i file nella cartella sono i dati di riferimento.
 - Se un client di sincronizzazione produce copie in conflitto, RBG - QATRIVO le unisce invece di perdere modifiche.
+  Quando serve una scelta, spiega cosa è successo e cosa comporta ogni opzione.
 - Usa una cartella sempre raggiungibile e fai backup regolari.
 
 ## 5. Buone pratiche
 
 - Fai un backup prima di aggiornare RBG - QATRIVO e porta alla stessa versione tutti i PC che condividono la cartella.
+  Dopo un cambio del formato dei dati un PC con una versione precedente può aprire la cartella solo in lettura.
 - Chiunque abbia accesso alla cartella può leggerne il contenuto: nomi di tester e responsabili, note, file di evidenza
   e traccia di audit.
 - È una versione pubblica iniziale: considerala un'anteprima e conserva i backup.

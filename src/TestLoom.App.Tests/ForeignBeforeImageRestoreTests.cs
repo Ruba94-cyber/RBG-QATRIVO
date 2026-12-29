@@ -100,13 +100,29 @@ public sealed class ForeignBeforeImageRestoreTests
         using var env = new ChaosEnv(25, 1);
         var (id, _, _) = TornPair(env);
         var marker = env.ReadMarker(id);
-        var e = marker.Entries!.First(x => !string.IsNullOrEmpty(x.BeforeImageBase64));
+        var e = Voce(marker, env.TcPath(0)); // il file gia' scritto, quello da ripristinare
         e.BeforeImageBase64 = Convert.ToBase64String(System.Text.Encoding.UTF8.GetBytes("{}"));
         var torn = File.ReadAllBytes(env.TcPath(0));
         var r = ForeignTransactionResolver.TryRestoreBeforeImages(env.Paths, marker, () => true);
         Assert.False(r.Restored);
         Assert.Equal(torn, File.ReadAllBytes(env.TcPath(0)));
     }
+
+    /// <summary>Il file dichiarato in anticipo e mai scritto e' gia' alla versione precedente: la sua copia, anche alterata, non va mai scritta.</summary>
+    [Fact]
+    public void TamperedBeforeImage_DelFileMaiScritto_NonFinisceNeiDati()
+    {
+        using var env = new ChaosEnv(27, 1);
+        var (id, _, _) = TornPair(env);
+        var marker = env.ReadMarker(id);
+        Voce(marker, env.NcPath(0)).BeforeImageBase64 = Convert.ToBase64String(System.Text.Encoding.UTF8.GetBytes("{}"));
+        var nc = File.ReadAllBytes(env.NcPath(0));
+        ForeignTransactionResolver.TryRestoreBeforeImages(env.Paths, marker, () => true);
+        Assert.Equal(nc, File.ReadAllBytes(env.NcPath(0)));
+    }
+
+    private static WorkflowTransactionMarkerEntry Voce(WorkflowTransactionMarker marker, string path) =>
+        marker.Entries!.Single(x => x.RelativePath.EndsWith(Path.GetFileName(path), StringComparison.OrdinalIgnoreCase));
 
     [Fact]
     public void ReceiptPresent_MeansCommitted_NothingIsRestored()

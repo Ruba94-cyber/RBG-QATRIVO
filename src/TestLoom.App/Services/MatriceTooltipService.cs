@@ -42,6 +42,7 @@ public static class MatriceTooltipService
             StatoCellaMatrice.NonTestato => "MatriceTooltipValoreNonTestato",
             StatoCellaMatrice.DaDecidere => "MatriceTooltipValoreDaDecidere",
             StatoCellaMatrice.Misto => "MatriceTooltipValoreMisto",
+            StatoCellaMatrice.NonRilasciato => "MatriceTooltipValoreNonRilasciato",
             _ => "MatriceTooltipValoreVuoto",
         });
         return stato == StatoCellaMatrice.Misto

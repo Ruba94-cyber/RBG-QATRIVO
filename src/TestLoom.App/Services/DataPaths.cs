@@ -26,7 +26,7 @@ public class DataPaths
     public string ValutazioniRequisitoEcuVeicoloFile => Path.Combine(Root, "audit-valutazioni-requisito-componente-veicolo.json");
     public string StatiFunzionalitaEcuVeicoloFile => Path.Combine(Root, "report-stato-funzionalita-componente-veicolo.json");
 
-    /// <summary>Memoria delle associazioni dell'import UDTOperations: un file per PC (non autorevole, solo suggerimenti).</summary>
+    /// <summary>Memoria delle associazioni dell'import: un file per PC (non autorevole, solo suggerimenti).</summary>
     public string UdtImportMemoriaDir => Path.Combine(Root, "unitlogger-import-memoria");
 
     public string TestCasesDir => Path.Combine(Root, "testcases");

@@ -127,6 +127,9 @@ public sealed class RecordMergeWindow : Window
     {
         var b = new Button { Content = testo, Classes = { "Secondary" } };
         AutomationProperties.SetAutomationId(b, id);
+        ToolTip.SetTip(b, scelta == RecordFieldChoice.Mia
+            ? T("Per tutti i campi resta la versione a sinistra: ciò che c'è di diverso a destra non entra nel record.", "The left version stays for all fields: whatever differs on the right does not go into the record.", "La version de gauche reste pour tous les champs : ce qui diffère à droite n'entre pas dans l'enregistrement.")
+            : T("Per tutti i campi vale la versione a destra: ciò che c'è di diverso a sinistra non entra nel record.", "The right version applies to all fields: whatever differs on the left does not go into the record.", "La version de droite s'applique à tous les champs : ce qui diffère à gauche n'entre pas dans l'enregistrement."));
         b.Click += (_, _) =>
         {
             foreach (var f in _plan.Differences) _scelte.Scelte[f.Name] = scelta;

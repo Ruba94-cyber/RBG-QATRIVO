@@ -31,6 +31,10 @@ public static class WindowSizeClamp
         return Math.Max(minimoValido, Math.Min(richiesta, massimo));
     }
 
+    /// <summary>Minimo della finestra, mai oltre l'area di lavoro meno la cornice.</summary>
+    public static double Minimo(double minimo, int areaPixel, double scala, double margine = MargineCornice) =>
+        Math.Min(minimo, Math.Max(1, areaPixel / (scala > 0 ? scala : 1) - margine));
+
     /// <summary>Applica il limite alla finestra alla prima apertura, usando lo schermo che la contiene (o il primario).</summary>
     public static void Applica(Window finestra)
     {
@@ -43,6 +47,9 @@ public static class WindowSizeClamp
                 var area = schermo.WorkingArea;
                 var larghezza = finestra.Width > 0 ? finestra.Width : finestra.Bounds.Width;
                 var altezza = finestra.Height > 0 ? finestra.Height : finestra.Bounds.Height;
+                // Con lo schermo ingrandito (1366x768 al 150% = 911x512) il minimo supererebbe lo schermo: bordi e pulsanti fuori vista.
+                finestra.MinWidth = Minimo(finestra.MinWidth, area.Width, schermo.Scaling);
+                finestra.MinHeight = Minimo(finestra.MinHeight, area.Height, schermo.Scaling);
                 if (larghezza > 0)
                     finestra.Width = Dimensione(larghezza, finestra.MinWidth, area.Width, schermo.Scaling);
                 if (altezza > 0)
